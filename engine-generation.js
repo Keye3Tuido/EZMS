@@ -176,6 +176,87 @@ function makeMinesGeneration(board,model,inference) {
     return blocks?{givens,split,parts,geometry:{points,w:width,h:height}}:{givens,split};
   }
 
+  // 每个数字都可继续向外接。新数字同时接到多个已有数字时，保留所有接缝。
+  function growClues({w,h},ns,count,seed,sharedCount) {
+    const r=random(seed);
+    const givens=[], weights=new Map(), degree=new Map(), owners=new Map();
+    function add(v,weight,contacts) {
+      givens.push(v);
+      weights.set(v,weight);
+      degree.set(v,contacts.length);
+      for(const u of contacts) degree.set(u,degree.get(u)+1);
+      for(const cell of ns[v]) {
+        if(!owners.has(cell)) owners.set(cell,[]);
+        owners.get(cell).push(v);
+      }
+    }
+    const x=Math.floor(w/2)+r(3)-1, y=Math.floor(h/2)+r(3)-1;
+    const first=x+y*w;
+    add(first,1,[]);
+    if(sharedCount) {
+      // 三个或四个数字共同覆盖两个未开格。第四个数字把共享格的系数抵消到零。
+      const horizontal=r(2), signX=r(2)?1:-1, signY=r(2)?1:-1;
+      const a=horizontal?signX:signX*w, b=horizontal?2*signY*w:2*signY;
+      if(x+(horizontal?signX:2*signY)<0 || x+(horizontal?signX:2*signY)>=w ||
+        y+(horizontal?2*signY:signX)<0 || y+(horizontal?2*signY:signX)>=h) return;
+      add(first+a,-1,[first]);
+      add(first+b,-1,[first,first+a]);
+      if(sharedCount===4) add(first+a+b,1,[first,first+a,first+b]);
+    }
+    const frontier=new Map();
+    let remainingProposals=30000;
+    function contactAt(v) {
+      if(owners.has(v) || weights.has(v)) return;
+      const seams=new Map();
+      let weight=0;
+      for(const cell of ns[v]) {
+        const covered=owners.get(cell);
+        if(!covered) continue;
+        const [u]=covered, opposite=-weights.get(u);
+        // 保留已连接的交集。所有新接缝都必须能用同一个系数相消。
+        if(covered.length!==1 || weight && opposite!==weight) return;
+        weight=opposite;
+        seams.set(u,(seams.get(u)??0)+1);
+      }
+      if(seams.size && [...seams.values()].every(size=>size>=2)) return {v,weight,contacts:[...seams.keys()]};
+    }
+    function updateFrontier(clue) {
+      const x=clue%w, y=Math.floor(clue/w);
+      // 两格之外的落点不会与新数字共享未开格，接缝判断可以复用。
+      for(let py=Math.max(0,y-2);py<=Math.min(h-1,y+2);py++) {
+        for(let px=Math.max(0,x-2);px<=Math.min(w-1,x+2);px++) {
+          if(--remainingProposals<0) return false;
+          const v=px+py*w, contact=contactAt(v);
+          if(contact) frontier.set(v,contact);
+          else frontier.delete(v);
+        }
+      }
+      return true;
+    }
+    for(const v of givens) if(!updateFrontier(v)) return;
+    let fused=false;
+    const begin=givens.length;
+    while(givens.length<count) {
+      if(!frontier.size) return;
+      const choices=[...frontier.values()], branches=[], fusions=[];
+      for(const contact of choices) {
+        if(contact.contacts.length>1) fusions.push(contact);
+        else if(degree.get(contact.contacts[0])>=2) branches.push(contact);
+      }
+      const canFuse=givens.length>=begin+3 && fusions.length>0;
+      const pool=canFuse && r(fused?4:2)===0 ? fusions : branches.length && r(3)===0 ? branches : choices;
+      const {v,weight,contacts}=pool[r(pool.length)];
+      add(v,weight,contacts);
+      if(contacts.length>1) fused=true;
+      if(givens.length<count && !updateFrontier(v)) return;
+    }
+    return {givens,weights:givens.map(v=>weights.get(v)),route:sharedCount?'shared-transfer':'grown-transfer'};
+  }
+
+  function usesAllClues(sources,givens) {
+    return sources?.length===givens.length && givens.every(v=>sources.includes(v));
+  }
+
   function seedComposed(p,ns,seed,mines,shape,balanced) {
     if(!shape || !mines || shape.givens.length>=ns.length-mines) return [];
     const {givens}=shape, opened=new Set(givens), config={...p,mines};
@@ -184,17 +265,19 @@ function makeMinesGeneration(board,model,inference) {
     const memberships=new Map([...frontier].map(v=>[v,[]]));
     for(const [i,row] of neighbors.entries()) for(const v of row) memberships.get(v).push(i);
     const r=random(seed^0xbc1);
-    for(let attempt=0;attempt<8;attempt++) {
-      const signs=givens.map(()=>r(2)?1:-1), coefficients=new Int8Array(ns.length);
-      if(balanced) {
+    const {weights,route}=shape;
+    for(let attempt=0;attempt<(weights?4:8);attempt++) {
+      const signs=weights ? weights.map(weight=>attempt%2===0?weight:-weight) : givens.map(()=>r(2)?1:-1);
+      const coefficients=new Int8Array(ns.length);
+      if(balanced && !weights) {
         const queue=[0], seen=new Set(queue);
         for(const i of queue) for(const v of neighbors[i]) for(const j of memberships.get(v)) {
           if(!seen.has(j)) {signs[j]=-signs[i];seen.add(j);queue.push(j);}
         }
       }
       for(const [i,row] of neighbors.entries()) for(const v of row) coefficients[v]+=signs[i];
-      // 改善接缝上的相消，同时用不同初值探索环和分支上的不同取向。
-      for(let i=r(givens.length),n=0;n<2*givens.length;n++,i=(i+1)%givens.length) {
+      // 未预设系数的线索图用不同初值探索接缝上的相消。
+      for(let i=r(givens.length),n=0;!weights && n<2*givens.length;n++,i=(i+1)%givens.length) {
         const direction=2*signs[i], row=neighbors[i];
         const delta=row.reduce((sum,v)=>sum+Math.abs(coefficients[v]-direction)-Math.abs(coefficients[v]),0);
         if(delta<0) {
@@ -248,7 +331,8 @@ function makeMinesGeneration(board,model,inference) {
       const move=analyze(config,view,new Set(),{ns}).move;
       if(!move) continue;
       const proof=openingProof(config,view,move,ns,judgment,{minimumBudget:24000});
-      if(proof.positionMinimum && proof.sources.length>=3) return [{map,view,judgment,givens,composed:true}];
+      const sufficient=weights ? usesAllClues(proof.sources,givens) : proof.sources.length>=3;
+      if(proof.positionMinimum && sufficient) return [{map,view,judgment,givens,composed:true,route}];
     }
     return [];
   }
@@ -1131,8 +1215,9 @@ function makeMinesGeneration(board,model,inference) {
       return false;
     }
     const progress=tried=>({target,tried,passed,constructed,closest:closestMetrics,candidate:closest});
-    function certify(board,tried,trace=false) {
-      const report=verify(board,p,{certify:true,trace});
+    function certify(board,tried,trace=false,requiredGivens) {
+      const report=verify(board,p,{certify:true,trace:trace || !!requiredGivens});
+      if(requiredGivens && !usesAllClues(report.trace[0]?.sources,requiredGivens)) return;
       if(report.status==='passed' && report.steps) {
         passed++;
         if(report.openingMinimum && !fits(report) && (!closest || compareClosest(report,closest.report)<0)) {
@@ -1196,6 +1281,43 @@ function makeMinesGeneration(board,model,inference) {
       const interior=!compact && k%4!==0;
       const route=compact || k>96 && k%8===0 ? openingPlans[((seed>>>0)+k-1)%openingPlans.length]:plan;
       const directed=hard && k%4!==0 ? hard : null;
+      const refineShaped=!linkRounds && directed && (target.average>1 || target.multiPercent>0);
+      let shapedCandidate;
+      function evaluateRefinement(refined,requiredGivens) {
+        constructed++;
+        if(!duplicate(refined)) return certify(refined,k,true,requiredGivens);
+      }
+      function evaluateShaped(start,mineCount) {
+        const requiredGivens=start.route?start.givens:undefined;
+        const route=start.route??(start.composed?'composed-transfer':'cycle-transfer');
+        for(const board of shapedCompletions(p,ns,mineCount,start,id)) {
+          if(duplicate(board)) continue;
+          constructed++;
+          const report=certify(board,k,!!refineShaped,requiredGivens);
+          if(report?.status!=='passed' || !report.steps) continue;
+          if(fits(report)) return {board,report:{...report,trace:[]},target,tried:k,passed,constructed,route};
+          if(refineShaped && report.clues>=target.peak &&
+            (!shapedCandidate || compareClosest(report,shapedCandidate.report)<0)) {
+            shapedCandidate={board,report,start,route,requiredGivens};
+          }
+        }
+      }
+      // 保留不同构造路线的轮次，并让部分种子先尝试随机生长。
+      const profile=((seed>>>0)+k-1)%4;
+      const growthSize=composition?.target??0;
+      if(profile<2 && target.peak>=10 && growthSize>=6 && growthSize<=Math.floor((area-1)/2)) {
+        const sharedFirst=3+Number(((seed>>>2)+Math.floor((k-1)/4))%2===0);
+        for(let attempt=0;attempt<2;attempt++) {
+          const sharedCount=profile===1 ? (attempt?7-sharedFirst:sharedFirst) : 0;
+          const shape=growClues(p,ns,growthSize,id^Math.imul(attempt+1,0x9e3779b9),sharedCount);
+          if(!shape) continue;
+          const growthMines=p.mines??natural;
+          const [start]=seedComposed(p,ns,id,growthMines,shape,false);
+          if(!start) continue;
+          const result=evaluateShaped(start,growthMines);
+          if(result) {yield result;return;}
+        }
+      }
       let starts=[];
       if(cycleRound) {
         const length=2*Math.ceil(cycleSize/2);
@@ -1204,34 +1326,18 @@ function makeMinesGeneration(board,model,inference) {
       }
       const ringStarts=starts;
       const composed=clueSize>=3 ? seedComposed(p,ns,id,mines,composition.shape,composition.balanced) : [];
-      // 先尝试几种低成本续局，再交给通用构造器补足更高的多步难度。
-      const refineShaped=!linkRounds && directed && (target.average>1 || target.multiPercent>0);
-      function evaluateRefinement(refined) {
-        constructed++;
-        if(!duplicate(refined)) return certify(refined,k,true);
-      }
-      let shapedCandidate;
-      for(const start of [...composed,...(clueSize>=12?ringStarts:[])]) for(const board of shapedCompletions(p,ns,mines,start,id)) {
-        if(duplicate(board)) continue;
-        constructed++;
-        const report=certify(board,k,!!refineShaped);
-        if(report.status!=='passed' || !report.steps) continue;
-        if(fits(report)) {
-          yield {board,report:{...report,trace:[]},target,tried:k,passed,constructed,route:start.composed?'composed-transfer':'cycle-transfer'};
-          return;
-        }
-        if(refineShaped && report.clues>=target.peak &&
-          (!shapedCandidate || compareClosest(report,shapedCandidate.report)<0)) shapedCandidate={board,report,start};
+      for(const start of [...composed,...(clueSize>=12?ringStarts:[])]) {
+        const result=evaluateShaped(start,mines);
+        if(result) {yield result;return;}
       }
       const linked=improveLaterRounds(k);
       if(linked) {yield linked;return;}
       if(shapedCandidate) {
-        const {board,report,start}=shapedCandidate;
+        const {board,report,start,route,requiredGivens}=shapedCandidate;
         const candidate=refine(p,board,report,start,(a,b)=>Number(fits(b))-Number(fits(a)) || compareClosest(a,b),
-          fits,directed,evaluateRefinement,1);
+          fits,directed,refined=>evaluateRefinement(refined,requiredGivens),1);
         if(fits(candidate.report)) {
-          yield {board:candidate.board,report:{...candidate.report,trace:[]},target,tried:k,passed,constructed,
-            route:start.composed?'composed-transfer':'cycle-transfer'};
+          yield {board:candidate.board,report:{...candidate.report,trace:[]},target,tried:k,passed,constructed,route};
           return;
         }
       }
@@ -1264,7 +1370,7 @@ function makeMinesGeneration(board,model,inference) {
   }
 
   // 从全开状态逆向构造。只撤回一个能用余下线索重新证明安全的格。
-  return {composeClues,difficultyDefaults,generationRanking,generationSchedule,composeClueSearch,generate};
+  return {composeClues,growClues,difficultyDefaults,generationRanking,generationSchedule,composeClueSearch,generate};
 }
 
 if(typeof module!=='undefined') module.exports=makeMinesGeneration;

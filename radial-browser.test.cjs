@@ -499,6 +499,35 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       assert.deepEqual(await snapshot(),playing);
     });
 
+    await t.test('可行的数字种子能切换为标雷，也能直接载入游戏',async()=>{
+      const seed='S#2!!o###6$3$F$W%V%h%{';
+      await loadGame();
+      await click('editMode');
+      const importDraft=async()=>{
+        await page(`q('importPosition').click();
+          q('positionSeedText').value=${JSON.stringify(seed)};q('confirmImport').click()`);
+        await until(()=>page("!q('seedDialog').open && !q('numberTools').hidden && !q('playPosition').disabled"),
+          '数字草稿未生成可用雷图');
+        assert.equal(await page("q('reasonStatus').dataset.state"),'deducible');
+        assert.equal(await page("q('currentSafe').textContent"),'8');
+        assert.equal(await page("q('currentMines').textContent"),'4');
+      };
+      const digits=()=>page(`[...q('board').querySelectorAll('[data-cell]')]
+        .filter(cell=>/^[0-8]$/.test(cell.textContent)).map(cell=>[cell.dataset.cell,cell.textContent])`);
+      await importDraft();
+      const opening=await digits();
+      assert.equal(opening.length,9);
+      await page(`q('editTools').querySelector('[data-draft="mine"]').click()`);
+      await until(()=>page("!q('mineTools').hidden"),'数字草稿未能切换到标雷');
+      assert.equal(await page("q('board').querySelectorAll('.edit-mine').length"),16);
+      assert.deepEqual(await digits(),opening);
+      await importDraft();
+      await click('playPosition');
+      await until(()=>page("q('editorSettings').hidden && !q('reasonMenu').disabled"),'数字草稿未能载入游戏');
+      assert.equal(await page("q('board').querySelectorAll('[data-cell]').length"),49);
+      assert.deepEqual(await digits(),opening);
+    });
+
     await t.test('超矮全屏中提示圆弧和关闭推导可点击',async()=>{
       await loadGame();
       await click('fullscreenToggle');

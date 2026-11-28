@@ -541,11 +541,30 @@ function makeMinesInference(board,model) {
     return transferRows(ids.map(()=>-1),{rows:abstractRows,local:active,unknown:ids},16000).status==='complete';
   }
 
+  // 去掉任意一个数字后仍保留总雷数。若每个未开格仍可取两值，所有更小的线索子集也成立。
+  function sharedTransferMinimum(visible,context,move,budget) {
+    const {local,rows,unknown}=context;
+    const {sources,kind,slack}=move;
+    if(kind!=='linear' || slack!==0 || sources.length<3 || sources.length!==local.length ||
+      !local.every(({source})=>sources.includes(source))) return false;
+    const owners=new Map();
+    for(const {vs} of local) for(const v of vs) owners.set(v,(owners.get(v)??0)+1);
+    if(![...owners.values()].some(count=>count>2)) return false;
+    return local.every(removed=>{
+      const weakened={local:local.filter(row=>row!==removed),rows:rows.filter(row=>row!==removed),unknown};
+      const {status,state,nodes}=transferRows(visible,weakened,Math.min(budget,16000));
+      budget-=nodes;
+      return status==='complete' && unknown.every(v=>state[v]==='either');
+    });
+  }
+
   function minimizeMove(p,visible,marks,move,ns,judgment,{minimumBudget=120000,skip,knownSafe}={}) {
     // The elementary pass checks every one- and two-row deduction first.
     if(move.level<=1) return {...move,minimum:true,positionMinimum:true};
     const context=constraints(p,visible,marks,ns,knownSafe);
-    if(transferMinimum(context,move)) return {...move,minimum:true,positionMinimum:true};
+    if(transferMinimum(context,move) || sharedTransferMinimum(visible,context,move,minimumBudget)) {
+      return {...move,minimum:true,positionMinimum:true};
+    }
     let best=minimumProof(p,visible,marks,move,{ns,budget:minimumBudget,target:move.vs.find(v=>!skip?.has(v)),knownSafe});
     if(best.minimum && best.sources.length<=2) return {...best,positionMinimum:true};
     judgment??=classifyRows(visible,context,minimumBudget,true);
@@ -882,7 +901,7 @@ function makeMinesInference(board,model) {
 
   function publicBoard(p,visible,nodeBudget=150000) {
     const ns=adj(p.w,p.h);
-    const result=classifyRows(visible,constraints(p,visible,new Set(),ns),nodeBudget,false,true);
+    const result=classifyRows(visible,constraints(p,visible,new Set(),ns),nodeBudget,true,true);
     if(!result.bombs) return {status:result.status};
     const {bombs}=result, opening=visible.flatMap((x,i)=>x>=0?[i]:[]);
     const clues=ns.map(row=>row.reduce((s,v)=>s+Number(bombs[v]),0));

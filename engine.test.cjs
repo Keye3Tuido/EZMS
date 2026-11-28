@@ -1935,7 +1935,7 @@ test('二分搜索保留已验证候选，达标后采用合成棋局', () => {
   let accepted;
   for(let i=before.length;i<12 && !accepted?.board;i++) accepted=generator.next().value;
   const {board,report,route}=accepted;
-  assert.equal(route,'composed-transfer');
+  assert.ok(['composed-transfer','grown-transfer','shared-transfer'].includes(route));
   assert.ok(engine.generationRanking(p).fits(report));
   assert.deepEqual(engine.verify(board,p,{certify:true}),report);
 });
@@ -1999,4 +1999,85 @@ test('高峰值生成续接困难回合，新揭示的数字使原本不确定�
   const withoutDigit=engine.transfer(board,visible,{knownSafe:new Set([source]),proven:flags});
   assert.equal(withoutDigit.status,'complete');
   assert.equal(withoutDigit.state[target],'either');
+});
+
+test('随机生长能让十五条必要线索形成多分叉、闭环及三或四线索共享区', () => {
+  const p={w:20,h:20,minPeakClues:15,minAverage:1,minMultiPercent:0};
+  for(const [seed,route,sharedCount] of [[0,'grown-transfer',2],[9,'shared-transfer',4],[17,'shared-transfer',3]]) {
+    const result=engine.generate(p,seed,undefined,{originalTarget:true}).next().value;
+    assert.equal(result.route,route,`种子 ${seed}`);
+    const {board}=result;
+    const report=engine.verify(board,p,{certify:true,trace:true});
+    assert.equal(report.status,'passed');
+    assert.ok(engine.generationRanking(p).fits(report));
+    const opening=new Set(board.opening), {sources,positionMinimum}=report.trace[0];
+    assert.equal(sources.length,15);
+    assert.deepEqual(new Set(sources),opening);
+    assert.ok(positionMinimum);
+    const groups=new Map(), links=new Map(sources.map(v=>[v,new Set()]));
+    for(const [v,row] of board.ns.entries()) {
+      if(opening.has(v)) continue;
+      const owners=row.filter(u=>opening.has(u));
+      if(owners.length<2) continue;
+      const key=owners.join(',');
+      if(!groups.has(key)) groups.set(key,{owners,count:0});
+      groups.get(key).count++;
+      for(const a of owners) for(const b of owners) if(a!==b) links.get(a).add(b);
+    }
+    const degrees=[...links.values()].map(neighbors=>neighbors.size);
+    const shared=[...groups.values()].filter(group=>group.count>=2);
+    assert.equal(Math.max(...shared.map(group=>group.owners.length)),sharedCount);
+    // 把共享区缩成一个节点，只统计生长后产生的闭环。
+    const core=new Set(shared.find(group=>group.owners.length>2)?.owners);
+    const connected=new Map(sources.map(v=>[v,core.has(v)?core.values().next().value:v]));
+    function root(v) {
+      while(connected.get(v)!==v) v=connected.get(v);
+      return v;
+    }
+    let cycle=false;
+    for(const {owners:[a,b]} of shared.filter(group=>group.owners.length===2)) {
+      if(core.has(a) && core.has(b)) continue;
+      if(root(a)===root(b)) cycle=true;
+      else connected.set(root(a),root(b));
+    }
+    assert.ok(cycle,`种子 ${seed} 的生长支路形成闭环`);
+    if(sharedCount===4) {
+      assert.ok(degrees.filter(n=>n===1).length>4);
+      assert.ok(degrees.filter(n=>n>=3).length>=2);
+    }
+    if(sharedCount>2) for(const v of sources) {
+      const visible=engine.opening(board);
+      visible[v]=-1;
+      // 去掉数字仍知道这格安全，也仍知道全盘雷数。
+      const weakened=engine.transfer(board,visible,{knownSafe:new Set([v])});
+      assert.equal(weakened.status,'complete');
+      assert.ok(weakened.state.every(state=>state!=='mine' && state!=='safe'),`种子 ${seed} 去掉线索 ${v}`);
+    }
+  }
+});
+
+test('首个共享开局通过局部检查但未达标时，同一轮尝试另一种共享开局', () => {
+  const p={w:12,h:12,minPeakClues:12,minAverage:1.25,minMultiPercent:10};
+  const result=engine.generate(p,21,undefined,{originalTarget:true}).next().value;
+  assert.equal(result.route,'shared-transfer');
+  assert.ok(engine.generationRanking(p).fits(result.report));
+});
+
+test('随机生长的预算不会在第 72 个线索处耗尽', () => {
+  const board=require('./engine-board')();
+  const generation=require('./engine-generation')(board,{},{});
+  const dimensions={w:40,h:40}, ns=board.adj(dimensions.w,dimensions.h);
+  assert.equal(generation.growClues(dimensions,ns,73,7,0)?.givens.length,73);
+});
+
+test('可行的 7×7 数字草稿可在默认预算内生成完整雷图', () => {
+  const {board:config,visible,flags}=positionSeeds.decode('S#2!!o###6$3$F$W%V%h%{');
+  assert.equal(engine.inspect(config,visible,[],flags).status,'deducible');
+  const {status,board}=engine.publicBoard(config,visible);
+  assert.equal(status,'complete');
+  assert.equal(board.bombs.filter(Boolean).length,16);
+  for(const [v,value] of visible.entries()) if(value>=0) {
+    assert.equal(board.bombs[v],false);
+    assert.equal(board.clues[v],value);
+  }
 });

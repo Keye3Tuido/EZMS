@@ -61,7 +61,7 @@ function makeMinesConstraints(board) {
     return transferRows(visible,constraints(p,visible,proven,adj(p.w,p.h),knownSafe),nodeBudget);
   }
 
-  function transferRows(visible,{rows,local,unknown,invalid},budget) {
+  function transferRows(visible,{rows,local,unknown,invalid},budget,witnessOnly=false) {
     const state=visible.map(v=>v>=0?'open':'unknown');
     let nodes=0, reverseEdges=0;
     const result=status=>({status,state,nodes,depth:0,maxDepth:0});
@@ -171,7 +171,7 @@ function makeMinesConstraints(board) {
     const prefix=[1n], suffix=Array(tables.length+1);
     suffix[tables.length]=allCounts(outside.length)&countMask;
     if(total!==undefined) {
-      for(const table of tables) {
+      if(!witnessOnly) for(const table of tables) {
         const support=combine(prefix.at(-1),table.end.counts);
         if(support===null) return result('budget');
         prefix.push(support);
@@ -182,6 +182,31 @@ function makeMinesConstraints(board) {
         suffix[i]=support;
       }
       if(!(suffix[0]&(1n<<BigInt(total)))) return result('invalid');
+    }
+    if(witnessOnly) {
+      const bombs=Array(visible.length).fill(false);
+      let remaining=total;
+      for(const [i,{layers,end}] of tables.entries()) {
+        let wanted=counts(end.counts).find(n=>remaining===undefined ||
+          n<=remaining && (suffix[i+1] & (1n<<BigInt(remaining-n))));
+        if(remaining!==undefined) remaining-=wanted;
+        let state=end;
+        // 从可行总雷数反推各组的雷数，再任选组内相应数量的格子。
+        for(let j=layers.length-1;j>=0;j--) {
+          const {states,cells}=layers[j];
+          findEdge: for(const from of states.values()) for(const {to,k} of from.edges) {
+            reverseEdges--;
+            nodes++;
+            if(to!==state || k>wanted || !(from.counts & (1n<<BigInt(wanted-k)))) continue;
+            for(let v=0;v<k;v++) bombs[cells[v]]=true;
+            state=from;
+            wanted-=k;
+            break findEdge;
+          }
+        }
+      }
+      for(let i=0;i<(remaining??0);i++) bombs[outside[i]]=true;
+      return {...result('complete'),bombs};
     }
     // 后向只保留能抵达整盘合法总雷数的路径，逐组汇总可行取值。
     const projections=[];
@@ -230,7 +255,7 @@ function makeMinesConstraints(board) {
 
   function classifyRows(visible,context,nodeBudget,grouped=false,witnessOnly=false) {
     if(!grouped || nodeBudget<=0) return searchRows(visible,context,nodeBudget,grouped,witnessOnly);
-    const result=transferRows(visible,context,Math.min(nodeBudget,120000));
+    const result=transferRows(visible,context,Math.min(nodeBudget,120000),witnessOnly);
     if(result.status!=='budget') return result;
     const fallback=searchRows(visible,context,nodeBudget-result.nodes,grouped,witnessOnly);
     return {...fallback,nodes:fallback.nodes+result.nodes};
