@@ -44,3 +44,78 @@ test('数字草稿调整尺寸时重映射数字和标记，原棋局保留',()=
   assert.equal(editor.parkedGame.board.w,3);
   assert.equal(editor.draft,game);
 });
+
+test('游戏加红标、清除同格的蓝绿标和确认进度一起撤销重做',()=>{
+  const notes=makeMarkHistory();
+  const green={symbol:'o',level:0}, blue={symbol:'//',level:4};
+  notes.edit('archivedBlue',[[0,green],[1,green]]);
+  notes.edit('blue',[[0,blue],[1,blue]]);
+  const batch=makeManualBatch(['mine','safe'],new Set(),engine.confirmationTargets,notes);
+  assert.equal(batch.record([0],'safe').wrong,0);
+  assert.deepEqual(notes.layers.blue.get(0),blue);
+  assert.deepEqual(notes.layers.archivedBlue.get(0),green);
+
+  batch.record([0],'mine');
+  assert.deepEqual([...batch.marked],[[0,'mine']]);
+  assert.deepEqual([...notes.layers.blue],[[1,blue]]);
+  assert.deepEqual([...notes.layers.archivedBlue],[[1,green]]);
+  assert.equal(notes.undo(),'confirmation');
+  assert.equal(batch.marked.size,0);
+  assert.deepEqual(notes.layers.blue.get(0),blue);
+  assert.deepEqual(notes.layers.archivedBlue.get(0),green);
+  assert.equal(notes.redo(),'confirmation');
+  assert.equal(batch.marked.get(0),'mine');
+  assert.equal(notes.layers.blue.has(0),false);
+  assert.equal(notes.layers.archivedBlue.has(0),false);
+});
+
+test('编辑器单格红标和整笔红标分别与同格蓝绿标一起撤销重做',()=>{
+  const notes=makeMarkHistory();
+  const blue={symbol:'v',level:3}, green={symbol:'/',level:0};
+  const mine={symbol:'x',level:0}, safe={symbol:'/',level:0};
+  notes.edit('blue',[[0,blue],[1,blue],[2,blue]]);
+  notes.edit('archivedBlue',[[0,green],[1,green],[2,green]]);
+  notes.edit('red',[[0,mine]]);
+  const stroke=notes.stroke('red',1,safe);
+  for(const cell of [1,2]) assert.equal(stroke.visit(cell),true);
+  stroke.finish();
+  assert.equal(notes.layers.blue.size,0);
+  assert.equal(notes.layers.archivedBlue.size,0);
+  assert.equal(notes.edit('blue',[[1,blue]]),false);
+  assert.equal(notes.edit('archivedBlue',[[2,green]]),false);
+  notes.undo();
+  assert.deepEqual([...notes.layers.red],[[0,mine]]);
+  assert.deepEqual([...notes.layers.blue],[[1,blue],[2,blue]]);
+  assert.deepEqual([...notes.layers.archivedBlue],[[1,green],[2,green]]);
+  notes.undo();
+  assert.equal(notes.layers.red.size,0);
+  assert.deepEqual(notes.layers.blue.get(0),blue);
+  assert.deepEqual(notes.layers.archivedBlue.get(0),green);
+  notes.redo();
+  notes.redo();
+  assert.equal(notes.layers.red.size,3);
+  assert.equal(notes.layers.blue.size,0);
+  assert.equal(notes.layers.archivedBlue.size,0);
+});
+
+test('提交回合后，剩余笔记的撤销重做不会恢复已确认格的旧蓝绿标',()=>{
+  const game=gameModel.positionGame(seeds.create(3,2,'100000'));
+  const green={symbol:'o',level:0}, blue={symbol:'v',level:3};
+  game.notes.edit('archivedBlue',[[0,green],[2,green]]);
+  game.notes.edit('blue',[[0,blue],[2,blue]]);
+  game.manual=makeManualBatch(['mine','both','both','both','both','both'],game.flags,engine.confirmationTargets,game.notes);
+  game.manual.record([0],'mine');
+  assert.equal(game.manual.done,true);
+  game.flags=gameModel.prepareCommit(game).flags;
+  gameModel.resetConfirmation(game);
+
+  game.notes.undo();
+  game.notes.undo();
+  assert.equal(game.notes.layers.blue.size,0);
+  assert.equal(game.notes.layers.archivedBlue.size,0);
+  game.notes.redo();
+  game.notes.redo();
+  assert.deepEqual([...game.notes.layers.blue],[[2,blue]]);
+  assert.deepEqual([...game.notes.layers.archivedBlue],[[2,green]]);
+  assert.deepEqual([...game.flags],[0]);
+});

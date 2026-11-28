@@ -6,6 +6,7 @@ function makeBoardInput({$,icon,say,canAct,getGame,changed,confirmationChanged,s
   const advanced=s=>['v','ʌ','e','//'].includes(s), buttons=new Map();
   let selected='',level=2,hold,suppress,stroke,red=false;
   const color=()=>red?'red':'blue';
+  const canMarkCell=(game,i,pen)=>game.visible[i]<0 && (pen==='red' || !game.manual?.marked.has(i));
   const redLabels={x:'标记为雷（笔记）','/':'标记为安全（笔记）'};
   function history() {
     const notes=getGame()?.notes;
@@ -114,7 +115,7 @@ function makeBoardInput({$,icon,say,canAct,getGame,changed,confirmationChanged,s
     if(canAct()) {
       endStroke();
       const g=getGame(), notes=g.notes;
-      if(g.visible[i]>=0) {sound('click');return true;}
+      if(!canMarkCell(g,i,color())) {sound('click');return true;}
       g.focus=i;
       const existing=notes.layers[color()].get(i), levelForMark=advanced(selected)?level:0;
       const mark=erase || existing?.symbol===selected && existing?.level===levelForMark?undefined:{symbol:selected,level:levelForMark};
@@ -136,7 +137,7 @@ function makeBoardInput({$,icon,say,canAct,getGame,changed,confirmationChanged,s
     if(!stroke || stroke.game!==getGame() || !canAct()) {endStroke();return;}
     const marked=[];
     for(const i of cells) {
-      if(stroke.game.visible[i]>=0) continue;
+      if(!canMarkCell(stroke.game,i,stroke.color)) continue;
       stroke.edit??=stroke.game.notes.stroke(stroke.color,i,stroke.mark);
       if(stroke.edit.visit(i)) marked.push(i);
     }

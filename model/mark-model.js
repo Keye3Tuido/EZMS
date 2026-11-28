@@ -7,29 +7,42 @@ function makeMarkHistory() {
     past.push(change); future.length=0; return true;
   }
   function write(change,undo=false) {
-    if(!Array.isArray(change)) {
-      change.apply(undo);
-      return 'confirmation';
-    }
-    for(const [color,cell,before,after] of change) {
+    const confirmation=!Array.isArray(change);
+    if(confirmation) change.apply(undo);
+    const edits=confirmation?change.edits:change;
+    for(const [color,cell,before,after] of edits) {
       const value=undo?before:after;
       if(value) layers[color].set(cell,value); else layers[color].delete(cell);
     }
-    return true;
+    return confirmation?'confirmation':true;
+  }
+  function removeNotesAt(cell) {
+    const edits=[];
+    for(const color of ['blue','archivedBlue']) {
+      const before=layers[color].get(cell);
+      if(before) edits.push([color,cell,before,undefined]);
+    }
+    return edits;
+  }
+  function cellEdits(color,cell,after) {
+    if(color!=='red' && after && layers.red.has(cell)) return [];
+    const before=layers[color].get(cell);
+    if(same(before,after)) return [];
+    const edits=[[color,cell,before,after]];
+    if(color==='red' && after) edits.push(...removeNotesAt(cell));
+    return edits;
   }
   function edit(color,entries) {
-    const change=[];
-    for(const [cell,after] of entries) {
-      const before=layers[color].get(cell);
-      if(!same(before,after)) change.push([color,cell,before,after]);
-    }
+    const change=entries.flatMap(([cell,after])=>cellEdits(color,cell,after));
     write(change); return record(change);
   }
   return {
     layers,edit,
-    recordConfirmation(apply) {
-      apply(false);
-      record({apply});
+    recordConfirmation(apply,cells=[]) {
+      const edits=[...cells].flatMap(removeNotesAt);
+      const change={apply,edits};
+      write(change);
+      record(change);
     },
     discardConfirmations() {
       for(const stack of [past,future]) for(let i=stack.length-1;i>=0;i--) {
@@ -45,10 +58,11 @@ function makeMarkHistory() {
         visit(cell) {
           if(finished || seen.has(cell)) return false;
           seen.add(cell);
-          const before=layers[color].get(cell);
-          if(same(before,after)) return false;
-          const entry=[color,cell,before,after];
-          change.push(entry);write([entry]);return true;
+          const edits=cellEdits(color,cell,after);
+          if(!edits.length) return false;
+          change.push(...edits);
+          write(edits);
+          return true;
         },
         finish() {if(!finished) {finished=true;return record(change);}}
       };
@@ -60,10 +74,15 @@ function makeMarkHistory() {
       const discarded=new Set(cells);
       for(const layer of Object.values(layers)) for(const cell of discarded) layer.delete(cell);
       // Opening a cell must not bring its marks back through undo or redo.
+      const retained=([,cell])=>!discarded.has(cell);
       for(const stack of [past,future]) for(let i=stack.length-1;i>=0;i--) {
-        if(!Array.isArray(stack[i])) continue;
-        const change=stack[i].filter(([,cell])=>!discarded.has(cell));
-        if(change.length) stack[i]=change; else stack.splice(i,1);
+        const change=stack[i];
+        if(!Array.isArray(change)) {
+          change.edits=change.edits.filter(retained);
+          continue;
+        }
+        const edits=change.filter(retained);
+        if(edits.length) stack[i]=edits; else stack.splice(i,1);
       }
     },
     clear(color) {return edit(color,[...layers[color].keys()].map(i=>[i]));},
@@ -131,7 +150,7 @@ function makeManualBatch(state,flags,selectTargets,history) {
           if(undo) marked.delete(i); else marked.set(i,kind);
         }
       };
-      if(history) history.recordConfirmation(apply); else apply(false);
+      if(history) history.recordConfirmation(apply,additions.keys()); else apply(false);
     }
     return {done:done(),total:targets.size};
   }

@@ -70,9 +70,9 @@ test('restored confirmations retain their batch but do not duplicate open cells 
   ]);
 });
 
-test('red strokes overwrite or erase in one undoable operation without touching blue marks', () => {
+test('red strokes overwrite or erase in one undoable operation and clear overlapping blue marks', () => {
   const h=require('./board-input')(), cross={symbol:'x',level:0}, slash={symbol:'/',level:0};
-  h.edit('blue',[[1,cross]]);
+  h.edit('blue',[[0,cross],[1,cross],[4,cross]]);
   h.edit('red',[[1,slash]]);
   const draw=h.stroke('red',0,cross);
   [0,1,1,2].forEach(draw.visit); draw.finish();
@@ -82,31 +82,36 @@ test('red strokes overwrite or erase in one undoable operation without touching 
   assert.deepEqual([...h.layers.red],[[2,cross]]);
   h.undo(); assert.equal(h.layers.red.size,3);
   h.undo(); assert.deepEqual([...h.layers.red],[[1,slash]]);
+  assert.deepEqual(h.layers.blue,new Map([[0,cross],[4,cross]]));
   h.redo(); h.clear('red');
   assert.equal(h.layers.red.size,0);
   h.undo(); assert.equal(h.layers.red.size,3);
-  assert.deepEqual([...h.layers.blue],[[1,cross]]);
+  assert.deepEqual([...h.layers.blue],[[4,cross]]);
 });
 
 test('opening cells prunes all mark layers and both history stacks without losing other cells in a stroke', () => {
   const h=require('./board-input')(), cross={symbol:'x',level:0}, slash={symbol:'/',level:0};
-  const draw=h.stroke('red',1,cross);
-  [1,2].forEach(draw.visit); draw.finish();
-  h.edit('archivedBlue',[[1,slash]]);
+  h.edit('archivedBlue',[[1,slash],[2,slash]]);
   h.edit('blue',[[1,slash],[2,slash]]);
+  const draw=h.stroke('red',1,cross);
+  [1,3].forEach(draw.visit); draw.finish();
   h.undo();
   h.discardCells([1]);
   for(const layer of Object.values(h.layers)) assert.equal(layer.has(1),false);
   assert.equal(h.canUndo,true);
   h.redo();
+  assert.deepEqual([...h.layers.red],[[3,cross]]);
   assert.deepEqual([...h.layers.blue],[[2,slash]]);
+  assert.deepEqual([...h.layers.archivedBlue],[[2,slash]]);
+  h.undo();
+  for(const layer of Object.values(h.layers)) assert.equal(layer.has(1),false);
   h.undo(); h.undo();
-  assert.equal(h.layers.red.size,0);
+  assert.equal(h.layers.red.size+h.layers.blue.size+h.layers.archivedBlue.size,0);
   assert.equal(h.canUndo,false);
-  h.redo();
-  assert.deepEqual([...h.layers.red],[[2,cross]]);
-  h.redo();
+  h.redo(); h.redo(); h.redo();
+  assert.deepEqual([...h.layers.red],[[3,cross]]);
   assert.deepEqual([...h.layers.blue],[[2,slash]]);
+  assert.deepEqual([...h.layers.archivedBlue],[[2,slash]]);
 });
 
 test('Base92 folds the dimensions and position type into a short header', () => {
@@ -717,10 +722,10 @@ test('fewest clues and every conclusion from those clues match an independent or
   assert.ok(mixed>0 && advanced>0,`mixed ${mixed}, advanced ${advanced}`);
 });
 
-test('mark history keeps colors separate and treats clears as one action', () => {
+test('mark history keeps marks on other cells separate and treats clears as one action', () => {
   const h=require('./board-input.js')();
   const mark=(symbol,level=0)=>({symbol,level});
-  h.edit('red',[[0,mark('x')]]);
+  h.edit('red',[[4,mark('x')]]);
   h.edit('blue',[[0,mark('v',3)],[1,mark('//',3)],[2,mark('ʌ',2)],[3,mark('ʌ',3)]]);
   h.clearDeductions();
   assert.deepEqual([...h.layers.blue.keys()],[0,2]);
@@ -728,9 +733,9 @@ test('mark history keeps colors separate and treats clears as one action', () =>
   h.redo(); assert.equal(h.layers.blue.size,2);
   h.clear('blue'); assert.equal(h.layers.red.size,1);
   h.undo(); assert.equal(h.layers.blue.size,2);
-  h.edit('red',[[0,mark('s')]]); assert.equal(h.canRedo,false);
-  h.undo(); assert.equal(h.layers.red.get(0).symbol,'x');
-  h.edit('red',[[0]]); assert.equal(h.layers.red.size,0);
+  h.edit('red',[[4,mark('s')]]); assert.equal(h.canRedo,false);
+  h.undo(); assert.equal(h.layers.red.get(4).symbol,'x');
+  h.edit('red',[[4]]); assert.equal(h.layers.red.size,0);
   h.undo(); assert.equal(h.layers.red.size,1);
   assert.equal(h.layers.blue.get(0).symbol,'v');
 });
@@ -800,7 +805,7 @@ test('archiving does not add marks in the same action that clears the last green
 test('clear blue removes the ordinary layer first and the archive on a separate action', () => {
   const h=require('./board-input')();
   const x={symbol:'x',level:0}, v={symbol:'v',level:2};
-  h.edit('red',[[0,x]]);
+  h.edit('red',[[1,x]]);
   h.edit('blue',[[0,x]]);
   h.archiveBlue();
   h.edit('blue',[[0,v]]);
@@ -832,11 +837,12 @@ test('clearing second-level deductions preserves assumptions and other layers', 
 test('a blue stroke writes, overwrites or erases each visited cell in one history entry', () => {
   const h=require('./board-input')();
   const x={symbol:'x',level:0}, v={symbol:'v',level:3};
-  h.edit('red',[[1,x]]);
+  h.edit('red',[[3,x]]);
   h.edit('blue',[[1,x]]);
   const paint=h.stroke('blue',0,v);
   assert.equal(paint.visit(0),true);
   assert.equal(paint.visit(1),true);
+  assert.equal(paint.visit(3),false);
   assert.equal(paint.visit(0),false);
   assert.equal(h.layers.blue.get(1),v);
   assert.equal(paint.finish(),true);
@@ -849,7 +855,7 @@ test('a blue stroke writes, overwrites or erases each visited cell in one histor
   for(const cell of [1,2,0,2]) erase.visit(cell);
   erase.finish();
   assert.equal(h.layers.blue.size,0);
-  assert.equal(h.layers.red.get(1),x);
+  assert.equal(h.layers.red.get(3),x);
   h.undo(); assert.equal(h.layers.blue.size,3);
   assert.equal(h.layers.blue.get(2),x);
   h.redo(); assert.equal(h.layers.blue.size,0);

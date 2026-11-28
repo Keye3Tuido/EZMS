@@ -6,8 +6,10 @@ function makeGameModel({engine,seeds,makeMarkHistory,makeSelectionHistory}) {
     const opened=visible.filter(n=>n>=0).length;
     const history=makeMarkHistory();
     for (const [i,color] of noteColors.entries()) {
-      for(const [cell,mark] of notes[i]??[]) history.layers[color].set(cell,
-        color==='red' && mark.symbol==='s'?{...mark,symbol:'/'}:mark);
+      for(const [cell,mark] of notes[i]??[]) {
+        if(color!=='red' && history.layers.red.has(cell)) continue;
+        history.layers[color].set(cell,color==='red' && mark.symbol==='s'?{...mark,symbol:'/'}:mark);
+      }
     }
     return {board,original:board,originalVisible:visible,originalFlags:[...flags],p:{...p,w:board.w,h:board.h,mines:board.mines},
       numbers,visible,flags:new Set(flags),notes:history,proven:new Set(),opened,
@@ -51,8 +53,11 @@ function makeGameModel({engine,seeds,makeMarkHistory,makeSelectionHistory}) {
   }
 
   function resetConfirmation(g) {
+    const confirmed=g.manual?.marked;
     g.manual=null;
     g.notes.discardConfirmations();
+    // 已结束的确认不能再由更早的笔记操作恢复同格标记。
+    if(confirmed?.size) g.notes.discardCells(confirmed.keys());
   }
 
   function markWon(g,now) {

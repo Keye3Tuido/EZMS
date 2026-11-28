@@ -129,6 +129,66 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
     await click('reasonMenu');
     assert.equal(await page("q('reasonFlower').inert"),true);
 
+    await t.test('红标清除同格蓝绿标，撤销重做有效，提交回合后清理历史',async()=>{
+      const seed=await page(`(() => {
+        const codec=makePositionSeeds(makeMinesEngine().adj);
+        return codec.encode(codec.create(5,5,'21000'+'11000'+'00100'+'0'.repeat(10)));
+      })()`);
+      await loadGame(seed);
+      await page(`q('board').querySelector('[data-cell="1"]').id='overlapCell';
+        for(const [symbol,id] of [['x','overlapBlue'],['+','overlapArchive']]) {
+          q('markFlower').querySelector('[data-ink="'+symbol+'"]').id=id;
+        }`);
+      const marksOnCell=`(() => {
+        const cell=q('overlapCell');
+        return [cell.ariaLabel.includes('已确认有雷'),Boolean(q('board').querySelector('.board-ink .blue')),
+          Boolean(cell.querySelector('.archived-note'))];
+      })()`;
+      async function chooseBlue() {
+        await waitForHits(['markMenu'],'蓝笔开关未就位');
+        await click('markMenu');
+        await waitForHits(['markMenu','overlapBlue'],'蓝笔未展开');
+        await click('overlapBlue');
+      }
+      await chooseBlue();
+      await click('overlapCell');
+      const [x,y,target]=await page("center('overlapArchive')");
+      assert.equal(target,'overlapArchive');
+      await send('Input.dispatchMouseEvent',{type:'mousePressed',x,y,button:'left',clickCount:1});
+      await until(()=>page("q('overlapCell').querySelector('.archived-note')!==null"),'长按加号后没有生成绿标');
+      await send('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,button:'left',clickCount:1});
+      await click('overlapCell');
+      assert.deepEqual(await page(marksOnCell),[false,true,true]);
+      await click('markMenu');
+      async function confirmMine(id) {
+        const [x,y,hit]=await page(`center('${id}')`);
+        assert.equal(hit,id);
+        for(const type of ['mousePressed','mouseReleased']) {
+          await send('Input.dispatchMouseEvent',{type,x,y,button:'right',clickCount:1});
+        }
+        await until(()=>page(`q('${id}').ariaLabel.includes('已确认有雷')`),'未确认雷格');
+      }
+      await confirmMine('overlapCell');
+      assert.deepEqual(await page(marksOnCell),[true,false,false]);
+      await chooseBlue();
+      await click('overlapCell');
+      assert.deepEqual(await page(marksOnCell),[true,false,false]);
+      await click('markMenu');
+      await click('undoMark');
+      assert.deepEqual(await page(marksOnCell),[false,true,true]);
+      await click('redoMark');
+      assert.deepEqual(await page(marksOnCell),[true,false,false]);
+      for(const cell of [5,6]) {
+        const id=`confirmMine${cell}`;
+        await page(`q('board').querySelector('[data-cell="${cell}"]').id='${id}'`);
+        await confirmMine(id);
+      }
+      await click('commitMarks');
+      await until(()=>page("q('overlapCell').classList.contains('flagged')"),'回合未提交');
+      assert.deepEqual(await page(marksOnCell),[false,false,false]);
+      assert.equal(await page("q('undoMark').disabled && q('redoMark').disabled"),true);
+    });
+
     async function openFullscreen() {
       await loadGame();
       await click('fullscreenToggle');
