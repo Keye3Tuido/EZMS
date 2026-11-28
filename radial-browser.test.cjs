@@ -395,6 +395,30 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       assert.equal(await page(geometry),before);
     });
 
+    await t.test('连续结论按第二行上色，坐标仍可单独预览',async()=>{
+      await loadGame();
+      await page("q('reasonMenu').click(); q('hint').click()");
+      await until(()=>page("!!q('proof').querySelector('.conclusion-safe .formula-chain')"),'连续结论未渲染');
+      const preview=await page(`(() => {
+        const board=q('board');
+        const [first,second]=q('proof').querySelector('.conclusion-safe .formula-chain').children;
+        const hover=target=>target.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
+        const cells=()=>[...board.querySelectorAll('.cell.proof-preview')].map(cell=>Number(cell.dataset.cell));
+        const fill=kind=>{const path=board.querySelector('.board-proof path.'+kind+':not(.boundary)');
+          return path ? getComputedStyle(path).fill : null;};
+        hover(first);
+        const whole={cells:cells(),positive:fill('positive'),negative:fill('negative')};
+        hover(first.querySelector('.proof-cell'));
+        const answer=cells();
+        hover(second.querySelector('.proof-cell'));
+        return {whole,answer,term:cells()};
+      })()`);
+      assert.deepEqual(preview,{
+        whole:{cells:[3,4,8,11,15,20,21],positive:'rgb(169, 117, 233)',negative:'rgb(241, 206, 70)'},
+        answer:[9],term:[11]
+      });
+    });
+
     await t.test('点击棋盘坐标按矩形增加或减去选区',async()=>{
       await loadGame();
       await page(`window.axis=name=>q('board').querySelector('button.axis[aria-label="'+name+'"]');

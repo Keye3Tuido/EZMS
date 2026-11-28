@@ -5,9 +5,16 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
     return {areas:areas.map(vs=>new Set(vs)),cells:new Set(areas.flat()),total,weights};
   }
 
-  function signedProofPreview(terms,weights) {
-    const positive=terms.filter(term=>term.coefficient>0).flatMap(term=>term.cells);
-    const negative=terms.filter(term=>term.coefficient<0).flatMap(term=>term.cells);
+  function signedProofPreview(terms) {
+    const weights=new Map();
+    for(const {cells,coefficient} of terms) {
+      for(const cell of cells) weights.set(cell,(weights.get(cell)??0)+coefficient);
+    }
+    const positive=[], negative=[];
+    for(const [cell,weight] of weights) {
+      if(weight>0) positive.push(cell);
+      else if(weight<0) negative.push(cell);
+    }
     return proofPreview([[],positive,negative],false,weights);
   }
 
@@ -100,9 +107,9 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
         return token;
       });
     }
-    function appendDerived(formula,kind,terms,weights,note,refs) {
+    function appendDerived(formula,kind,comparisonPreview,note,refs) {
       const line=element('li',`proof-line conclusion-${kind}`);
-      proofRows.set(line,signedProofPreview(terms,weights));
+      proofRows.set(line,comparisonPreview);
       const id=list.children.length+1, marker=equationNumber(id);
       marker.classList.add('equation-marker');
       const explanation=element('small','proof-note');
@@ -117,36 +124,35 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
       if(fresh.some(([,value])=>value===1)) {
         const aResult=element('div','formula formula-chain');
         chainRow(aResult,'',...termElements(a,weights));
-        chainRow(aResult,'=',String(constant),...termElements(b,weights,true));
+        const comparisonPreview=signedProofPreview(b);
+        chainRow(aResult,'=',String(constant),...termElements(b,comparisonPreview.weights,true));
         chainRow(aResult,'≥',[constant,...b.map(()=>0)].join(' + '));
         chainRow(aResult,'=',String(constant));
-        appendDerived(aResult,'mine',terms,weights,
+        appendDerived(aResult,'mine',comparisonPreview,
           ['由 ',equationNumber(sourceId),`，减项非负，正项至多为 ${constant}`],[sourceId]);
       }
       if(fresh.some(([,value])=>value===0)) {
-        const reversedTerms=terms.map(term=>({...term,coefficient:-term.coefficient}));
-        const reversedWeights=new Map([...weights].map(([v,weight])=>[v,-weight]));
+        const comparisonPreview=signedProofPreview(a);
         const bResult=element('div','formula formula-chain');
-        chainRow(bResult,'',...termElements(b,reversedWeights));
-        chainRow(bResult,'=',...termElements(a,reversedWeights),element('span','operator',`− ${constant}`));
+        chainRow(bResult,'',...termElements(b,weights));
+        chainRow(bResult,'=',...termElements(a,comparisonPreview.weights),element('span','operator',`− ${constant}`));
         const upperBounds=a.map(({coefficient,cells})=>coefficient*cells.length);
         chainRow(bResult,'≤',`${upperBounds.join(' + ')} − ${constant}`);
         chainRow(bResult,'=','0');
-        appendDerived(bResult,'safe',reversedTerms,reversedWeights,
+        appendDerived(bResult,'safe',comparisonPreview,
           ['由 ',equationNumber(sourceId),`，正项至多为 ${constant}，减项非负，故为 0`],[sourceId]);
       }
     }
     function appendIsolation(raw,sign,rhs,cells,value,sourceId) {
       const {divisor,constant,terms,relation,bound,limit}=format.isolateConclusion(raw,sign,rhs,cells,value);
       const isolated=format.terms(terms,groups.map(group=>group.filter(v=>!cells.includes(v))));
-      const signedTerms=[{cells,coefficient:divisor},
-        ...isolated.map(term=>({...term,coefficient:-term.coefficient}))];
-      const weights=new Map([...cells.map(v=>[v,divisor]),...terms.map(([v,c])=>[v,-c])]);
+      const comparisonPreview=signedProofPreview(isolated);
+      const targetWeights=new Map(cells.map(v=>[v,divisor]));
       const factor=divisor===1?'':`1/${divisor} × `;
       const formula=element('div','formula formula-chain');
       const exactLimit=limit%divisor===0?String(limit/divisor):`${limit}/${divisor}`;
-      chainRow(formula,'',chip(game,cells,undefined,{weights}));
-      chainRow(formula,relation,`${factor}(${constant}`,...termElements(isolated,weights,true),')');
+      chainRow(formula,'',chip(game,cells,undefined,{weights:targetWeights}));
+      chainRow(formula,relation,`${factor}(${constant}`,...termElements(isolated,comparisonPreview.weights,true),')');
       if(isolated.length) {
         const substitutions=isolated.map(({coefficient,cells})=>{
           const count=(coefficient>0)===(value===0)?cells.length:0;
@@ -157,7 +163,7 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
       } else {
         chainRow(formula,bound,exactLimit);
       }
-      appendDerived(formula,value?'mine':'safe',signedTerms,weights,
+      appendDerived(formula,value?'mine':'safe',comparisonPreview,
         ['由 ',equationNumber(sourceId),`，雷数为 0 至 ${cells.length} 的整数`],[sourceId]);
     }
     function add(raw, sign, rhs, note, sourceRow) {
@@ -171,7 +177,7 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
       const {w,h}=game.board;
       const grouping=fresh.length ? format.conclusionGroups(raw,groups,w,h,game.visible) : groups;
       const {terms,sign:comparison,constant,constantFirst}=format.comparison(raw,sign,rhs,grouping);
-      const weights=new Map(terms.flatMap(({cells,coefficient})=>cells.map(v=>[v,coefficient])));
+      const preview=signedProofPreview(terms), {weights}=preview;
       const mixed=sign==='=' && constant>0 && terms.some(t=>t.coefficient>0) && terms.some(t=>t.coefficient<0);
       const positiveCapacity=terms.reduce((sum,{coefficient,cells})=>sum+Math.max(0,coefficient)*cells.length,0);
       // When the positive side is at capacity, the subtracted side has to be zero.
@@ -199,7 +205,7 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
         formula.append(...termElements(terms,weights));
         if (!constantFirst) formula.append(element('span','operator',`${comparison} ${constant}`));
       }
-      proofRows.set(line,signedProofPreview(terms,weights));
+      proofRows.set(line,preview);
       line.append(marker,formula);
       if (note) {
         const small = element('small','proof-note');

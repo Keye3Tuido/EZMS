@@ -137,12 +137,12 @@ test('nine clue regions cancel in one equality after confirming C1:C3', () => {
   assert.deepEqual(cancellation.refs.slice().sort((a,b)=>a-b),[1,2,3,4,5,6,7,8,9]);
   assert.equal(mine.mine,true);
   assert.deepEqual(mine.chain,[['','B4'],['=','1+A1:B2+F5:F6+A6'],['≥','1 + 0 + 0 + 0'],['=','1']]);
-  assert.deepEqual(mine.signedAreas,cancellation.signedAreas);
+  assert.deepEqual(mine.signedAreas,[[0,1,7,29,30,35],[]]);
   assert.deepEqual(mine.refs,[10]);
   assert.equal(safe.safe,true);
   assert.deepEqual(safe.chain,[['','A1:B2+F5:F6+A6'],['=','B4− 1'],['≤','1 − 1'],['=','0']]);
-  assert.deepEqual(safe.signedAreas,[[0,1,7,29,30,35],[19]]);
-  assert.deepEqual(safe.weights,[[0,1],[1,1],[7,1],[19,-1],[29,1],[30,1],[35,1]]);
+  assert.deepEqual(safe.signedAreas,[[19],[]]);
+  assert.deepEqual(safe.weights,[[19,1]]);
   assert.deepEqual(safe.formulaTargets.map(({label})=>label),['A1:B2','F5:F6','A6','B4']);
   assert.deepEqual(safe.refs,[10]);
   assert.match(safe.note,/正项至多为 1/);
@@ -197,15 +197,15 @@ test('one mixed equality replaces a separate rounding proof of the same cells', 
   assert.ok(rows.every(row=>!row.note.includes('÷ 2')));
 });
 
-test('a weighted conclusion previews all signed cells and ends at the numeric bound', () => {
+test('a weighted conclusion previews only the signed terms on its second line', () => {
   const {rows}=render("C('JKn6a1FFf31{");
   const [original,isolated]=rows.slice(-2);
   assert.match(original.formula,/2·E2/);
   assert.deepEqual([original.safe,original.mine],[false,false]);
   assert.deepEqual(original.signedAreas,[[3,4,8,9,15,20,21],[11]]);
   assert.deepEqual([isolated.safe,isolated.mine],[true,false]);
-  assert.deepEqual(isolated.signedAreas,original.signedAreas);
-  assert.deepEqual(isolated.weights,[[3,1],[4,1],[8,1],[9,2],[11,-1],[15,1],[20,1],[21,1]]);
+  assert.deepEqual(isolated.signedAreas,[[11],[3,4,8,15,20,21]]);
+  assert.deepEqual(isolated.weights,[[3,-1],[4,-1],[8,-1],[11,1],[15,-1],[20,-1],[21,-1]]);
   assert.deepEqual(isolated.formulaTargets[0],{label:'E2',cells:[9]});
   assert.ok(isolated.formulaTargets.some(({label})=>label==='B3'));
   assert.deepEqual(isolated.chain.map(([operator])=>operator),['','=','≤','=']);
