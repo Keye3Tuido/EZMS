@@ -1791,8 +1791,8 @@ test('8×8 的峰值 16 候选按二分递增并复用已拼结构', () => {
   const p={w:8,h:8,minPeakClues:16};
   const sample=simulatedClues(()=>true);
   const next=engine.composeClueSearch(p,2,sample.compose);
-  const rounds=Array.from({length:4},next);
-  assert.deepEqual(rounds.map(({target})=>target),[8,12,14,15]);
+  const rounds=Array.from({length:5},next);
+  assert.deepEqual(rounds.map(({target})=>target),[8,12,14,15,16]);
   for(let i=1;i<rounds.length;i++) {
     const previous=rounds[i-1];
     assert.equal(sample.attempts.get(rounds[i].target)[0].blocks.get(previous.target),previous.shape);
@@ -1808,6 +1808,24 @@ test('候选二分搜索在中点反复抽样失败后缩小上界', () => {
   const probes=sample.attempts.get(12);
   assert.equal(probes.filter(({exploreSplit})=>exploreSplit).length,11);
   assert.equal(new Set(probes.map(({seed})=>seed)).size,12);
+});
+
+test('候选成功时向上取整，失败时按原方式折半且保留成功结构', () => {
+  const sample=simulatedClues((count,attempt)=>count!==14 && (count!==11 || attempt>1));
+  const next=engine.composeClueSearch({w:8,h:8,minPeakClues:18},2,sample.compose);
+  const rounds=Array.from({length:8},next);
+  assert.deepEqual(rounds.map(({target})=>target),[9,14,14,14,14,11,13,13]);
+  assert.ok(rounds.slice(1,5).every(({shape})=>shape===rounds[0].shape));
+  assert.equal(sample.attempts.get(14).length,12);
+  assert.deepEqual(sample.attempts.get(11).map(({exploreSplit})=>exploreSplit),[false,true]);
+});
+
+test('候选向上取整不会探测超出拼接容量的峰值', () => {
+  const sample=simulatedClues(()=>true);
+  const next=engine.composeClueSearch({w:5,h:5,minPeakClues:20,mines:14},2,sample.compose);
+  const rounds=Array.from({length:32},next);
+  assert.deepEqual(rounds.slice(0,3).map(({target})=>target),[6,9,10]);
+  assert.ok(rounds.every(({target})=>target<=10));
 });
 
 test('二分收敛后仍可复查原峰值和更高档', () => {

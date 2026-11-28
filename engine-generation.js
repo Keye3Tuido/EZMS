@@ -1148,11 +1148,14 @@ function makeMinesGeneration(board,model,inference) {
       const found=attempt(peak,false,blocks);
       return {target:peak,...(found??best)};
     };
-    // 候选先在单线索基础块和原峰值之间取中点。上界不参与二分试探。
-    let lower=1, upper=Math.min(peak,maxSize+1), probe, revisit=0;
+    // 成功后向上取整。抽样确认失败后收紧上界，按原方式向下折半。
+    let upper=Math.min(peak,maxSize+1), probe, revisit=0;
+    let roundUp=false, upperAvailable=upper<=maxSize;
     return ()=>{
       const splitNearHalf=round++%3===2;
-      if(upper-lower<=1) {
+      const midpoint=(largest+upper)/2;
+      const target=roundUp?Math.ceil(midpoint):Math.floor(midpoint);
+      if(target<=largest || (target===upper && !upperAvailable)) {
         // 抽样失败只用于收缩区间。收敛后优先复用最高档，间隔复查更高档。
         const floor=Math.max(2,Math.min(peak,largest));
         const ceiling=Math.max(floor,largest);
@@ -1165,19 +1168,29 @@ function makeMinesGeneration(board,model,inference) {
         const found=attempt(target,splitNearHalf,blocks);
         return {target,...(found??best)};
       }
-      const target=Math.floor((lower+upper)/2);
+      function accept(found) {
+        roundUp=true;
+        probe=undefined;
+        return {target,...found};
+      }
       let budget=3;
       if(!probe) {
         const found=attempt(target,splitNearHalf);
-        if(found) {lower=target;return {target,...found};}
+        if(found) return accept(found);
         // 固定本档的子块和预算，再用不同种子抽样。
         probe={blocks:new Map(blocks),misses:0};
         budget--;
       }
       while(budget-->0) {
         const found=attempt(target,false,probe.blocks);
-        if(found) {lower=target;probe=undefined;return {target,...found};}
-        if(++probe.misses===failureLimit) {upper=target;probe=undefined;break;}
+        if(found) return accept(found);
+        if(++probe.misses===failureLimit) {
+          upper=target;
+          upperAvailable=false;
+          roundUp=false;
+          probe=undefined;
+          break;
+        }
       }
       return {target,...best};
     };
