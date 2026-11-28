@@ -830,11 +830,20 @@ function makeMinesGeneration(board,model,inference) {
     const seen=new Set();
     for(const rectangular of [false,true]) for(let i=0;i<corners.length;i++) {
       const corner=corners[(i+first)%corners.length];
-      function distance(v) {
-        const dx=Math.abs(v%w-corner%w),dy=Math.abs(Math.floor(v/w)-Math.floor(corner/w));
-        return rectangular ? Math.max(dx,dy)*(w+h)+dx+dy : dx+dy;
+      const x=corner%w, y=Math.floor(corner/w), bands=new Map();
+      for(const v of free) {
+        const dx=Math.abs(v%w-x),dy=Math.abs(Math.floor(v/w)-y);
+        const distance=rectangular ? Math.max(dx,dy)*(w+h)+dx+dy : dx+dy;
+        if(!bands.has(distance)) bands.set(distance,[]);
+        bands.get(distance).push(v);
       }
-      const extra=free.slice().sort((a,b)=>distance(a)-distance(b) || a-b).slice(0,remaining);
+      // 同一距离内保留格子编号顺序，只排序距离档位。
+      const extra=[];
+      for(const distance of [...bands.keys()].sort((a,b)=>a-b)) {
+        const cells=bands.get(distance);
+        extra.push(...cells.slice(0,remaining-extra.length));
+        if(extra.length===remaining) break;
+      }
       const key=extra.slice().sort((a,b)=>a-b).join(',');
       if(seen.has(key)) continue;
       seen.add(key);
