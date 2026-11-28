@@ -34,6 +34,7 @@
           <li><a href="#notes">假设记号</a></li>
           <li><a href="#selection">选区与公式</a></li>
           <li><a href="#hints">提示工具</a></li>
+          <li><a href="#inequalities">不等式入门</a></li>
         </ol>
       </nav>
       <div class="chapters">
@@ -102,29 +103,38 @@
               </tbody>
             </table>
           </div>
-          <p>第二层是在第一层的假设上再加一层，第三层是在第二层上继续加一层。短按 <kbd>+</kbd>、<kbd>−</kbd> 调整新增的高层记号，棋盘上已有的记号保留原层级。第三层及以上用下标显示层数。</p>
+          <p>第二层是在第一层的假设上再加一层，第三层是在第二层上继续加一层。安全拟推在棋盘上画成蓝色单线或双线，表里用 / 和 // 表示。第二层记号可以直接选用。短按 <kbd>+</kbd>、<kbd>−</kbd> 调整新写入的高层记号，棋盘上已有的记号保留原层级。第三层及以上用下标显示层数。</p>
+          <h3>实战一 · 把被否定的第二层假设改记为第一层拟推</h3>
+          <p>在游戏页点「导入种子」，输入 <code>&gt;#ii</code> 可打开动图里的棋局。第一行的 A1、B1、C1、D1 依次是 1、2、1、1。</p>
+          <ol class="steps">
+            <li><strong>第一层先假定 A2 是雷。</strong>选蓝笔菜单里的 <code>x</code>，点 A2。A1 的 1 已经凑齐，选 <code>/</code> 给 B2 记上拟推安全。</li>
+            <li><strong>第二层再假定 C2 安全。</strong>用 <code>e</code> 标 C2。D1 周围只剩 D2 能放雷，用 <code>ʌ</code> 标 D2 为拟推雷。这时 B1 周围的 A2、B2、C2 只凑出一颗雷，和 B1 的数字 2 矛盾。</li>
+            <li><strong>长按 <kbd>−</kbd>，把 C2 改记为第一层拟推雷。</strong>长按先擦掉 D2 的第二层拟推。在第一层假设下，C2 安全已经被否定，所以直接用 <code>o</code> 覆盖 C2 的 <code>e</code>。D1 的 1 也已凑齐，再用 <code>/</code> 把 D2 记成第一层拟推安全。</li>
+          </ol>
+          <figure class="guide-demo">
+            <a href="guide-media/notes.gif" target="_blank" rel="noopener" aria-label="在新标签页查看原图 · 分层标记与回退假设">
+              <img src="guide-media/notes.gif" width="676" height="564" loading="lazy" alt="真实棋盘上先假定 A2 是雷，再假定 C2 安全。核对 B1 发现矛盾，长按减号擦掉 D2 的第二层拟推，把 C2 改记为第一层拟推雷，再推出 D2 安全。">
+            </a>
+            <figcaption>蓝笔开着时，先点符号，再点对应棋格。动图可点击查看原图。</figcaption>
+          </figure>
+          <p class="callout">画笔设在第二层时，长按 <kbd>−</kbd> 清除第二层的拟推。设在更高层时，清除棋盘上最高层的拟推。拟定记号会保留。若第二层的拟定被否定，就用相反的第一层拟推覆盖它。原来拟定安全就改记 <code>o</code>，原来拟定为雷就改记 <code>/</code>。</p>
+          <h3>实战二 · 用绿标保留两种假设的共同结论</h3>
+          <p>还是用种子 <code>&gt;#ii</code> 的棋局。这次只看 A1 和 B1 两条线索。A1 的数字 1 告诉你 A2、B2 恰有一颗雷，B1 的数字 2 还多算了 C2。先假定 A2 是雷，推出 B2 安全和 C2 是雷，长按 <kbd>+</kbd> 把这一组记号存成绿标。再假定 A2 安全，推出 B2 是雷、C2 仍是雷。再长按 <kbd>+</kbd>，A2、B2 的绿标消失，C2 的绿色小圆圈留下。</p>
+          <figure class="guide-demo">
+            <a href="guide-media/intersection.gif" target="_blank" rel="noopener" aria-label="在新标签页查看原图 · 比较两种假设并取交集">
+              <img src="guide-media/intersection.gif" width="676" height="564" loading="lazy" alt="真实棋盘上分别假定 A2 是雷和 A2 安全。每次完成一组推论后长按加号，最后只留下 C2 的绿色雷记号。">
+            </a>
+            <figcaption>第二次取交集后，C2 保留绿色小圆圈。最后两次长按蓝笔，依次清除蓝标和绿标。</figcaption>
+          </figure>
+          <div class="legend">
+            <div><span class="tile mark-green" aria-hidden="true">○</span><p><strong>绿色小圆圈</strong><br>取交集保存的雷记号。</p></div>
+            <div><span class="tile mark-green" aria-hidden="true">╱</span><p><strong>绿色小斜杠</strong><br>取交集保存的安全记号。</p></div>
+          </div>
           <dl class="actions">
-            <div><dt>长按 <kbd>+</kbd></dt><dd>用各层蓝标取交集，再清空普通蓝标。棋盘没有绿标时，把当前蓝标记为绿色。已有绿标时，同格同向就保留，反向就清除，没写蓝标的格子保持原样。原来没有绿标的格子也保持原样。</dd></div>
-            <div><dt>长按 <kbd>−</kbd></dt><dd>画笔设在第二层时，清除第二层的拟推记号。设在更高层时，清除棋盘上最高层的拟推记号。拟定记号会保留。</dd></div>
+            <div><dt>长按 <kbd>+</kbd></dt><dd>棋盘上没有绿标时，把各层蓝标存成绿色。已有绿标时，同格同向就保留，反向就清除。留空的格子维持原样，原本没有绿标的格子也维持原样。操作后会清空普通蓝标。</dd></div>
             <div><dt>长按蓝笔</dt><dd>先清空所有普通蓝标。在没有普通蓝标时，再长按一次即可清空绿色记号。</dd></div>
           </dl>
-          <div class="legend">
-            <div><span class="tile mark-green" aria-hidden="true">○</span><p><strong>绿色小圆圈</strong><br>交集留下的雷记号。</p></div>
-            <div><span class="tile mark-green" aria-hidden="true">╱</span><p><strong>绿色小斜杠</strong><br>交集留下的安全记号。</p></div>
-          </div>
-          <p>绿标可以保留到下一次假设。退出画笔后，确认某格会清除同一格的蓝标和绿标。撤销会恢复这些笔记，重做会再次清除。</p>
-          <figure class="guide-demo">
-            <a href="guide-media/notes.gif" target="_blank" rel="noopener" aria-label="在新标签页查看原图 · 落笔、升层和清除拟推">
-              <img src="guide-media/notes.gif" width="886" height="540" loading="lazy" alt="蓝笔依次写入第一层与第二层记号，升到第三层再落笔，长按减号清除第三层拟推">
-            </a>
-            <figcaption>先写蓝色拟定和拟推，短按 + 升到第三层。长按 − 清除第三层拟推，保留第二层拟定。 点击动图可查看原图。</figcaption>
-          </figure>
-          <figure class="guide-demo">
-            <a href="guide-media/intersection.gif" target="_blank" rel="noopener" aria-label="在新标签页查看原图 · 取交集和清除蓝绿标记">
-              <img src="guide-media/intersection.gif" width="886" height="540" loading="lazy" alt="长按加号生成绿色记号，再用相反结论消去一个绿标，两次长按蓝笔分别清除蓝标和绿标">
-            </a>
-            <figcaption>长按 + 取交集。用反向蓝标消去一处绿标后，长按蓝笔先清蓝标，再长按一次清绿标。 点击动图可查看原图。</figcaption>
-          </figure>
+          <p>绿标可以带到下一次假设。退出画笔后，确认某格会清除同一格的蓝标和绿标。撤销会恢复这些笔记，重做会再次清除。</p>
         </section>
 
         <section id="selection">
@@ -140,18 +150,26 @@
             <code><span class="positive">2 × A1</span> <span class="negative">− B1</span></code>
             <p>例如给 A1 加两次、给 B1 减一次。如果 A1 是雷且 B1 安全，这种雷图的加权雷数为 2。如果两格都是雷，则为 1。</p>
           </div>
-          <p><strong>清空选区。</strong>长按虚线方框主按钮。也可以使用选区菜单里的撤销、重做。收起菜单会保留选区预览。</p>
+          <h3>实战 · 用选区相减找出 C2 的雷</h3>
+          <p>导入种子 <code>&gt;#ii</code>，用 A1 的 1 和 B1 的 2 找雷。两个数字的邻格有重叠，只有 B1 还数了 C2。</p>
+          <ol class="steps">
+            <li><strong>选择「增加选区」，点 B1。</strong>A2、B2、C2 都变成紫色，棋盘下方的读数是 2。</li>
+            <li><strong>切到「减去选区」，点 A1。</strong>A2 和 B2 分别加过一次、减过一次，颜色消失。选区只剩 C2，读数变成 1。</li>
+            <li><strong>确认 C2 是雷。</strong>一格的雷数只能是 0 或 1，选区只剩一格且读数为 1，这格必是雷。长按虚线方框可清空选区，收起菜单后右键 C2 即可确认。</li>
+          </ol>
           <figure class="guide-demo">
-            <a href="guide-media/selection.gif" target="_blank" rel="noopener" aria-label="在新标签页查看原图 · 增减选区、读数和清空">
-              <img src="guide-media/selection.gif" width="886" height="540" loading="lazy" alt="给 B1 加两次，给 C1 减一次，查看加权雷数后长按选区按钮清空">
+            <a href="guide-media/selection.gif" target="_blank" rel="noopener" aria-label="在新标签页查看原图 · 用选区相减找雷">
+              <img src="guide-media/selection.gif" width="676" height="564" loading="lazy" alt="增加 B1 的邻格，减去 A1 的邻格，选区只剩 C2 且读数为 1。清空并收起选区菜单后，右键 C2 确认是雷。">
             </a>
-            <figcaption>给 B1 加两次、给 C1 减一次。棋盘下方显示选区表达式和加权雷数。长按虚线方框清空。 点击动图可查看原图。</figcaption>
+            <figcaption>减去重叠的 A2、B2 后，选区从三格变成一格，雷数从 2 变成 1。</figcaption>
           </figure>
+          <p class="callout"><strong>清空选区。</strong>长按虚线方框主按钮。也可以使用选区菜单里的撤销、重做。收起菜单会保留选区预览。</p>
         </section>
 
         <section id="hints">
           <h2>提示工具</h2>
           <p>点开右下角的灯泡，选择「显示线索」可高亮下一步用到的数字或总雷数，选择「显示推导」可查看公式和推理过程。「答案」会标出当前局面所有必雷与必安全格。</p>
+          <p>第一次看推导时，可以先学怎么从棋格读出雷数范围。<a href="#inequalities">不等式入门</a></p>
           <p>「求解一步」会确认一组结论，标齐后再点可提交整轮。「自动求解」会依次确认并提交。</p>
           <p class="callout"><strong>关闭提示。</strong>长按灯泡主按钮，可关闭当前线索、推导和答案显示，并收起提示菜单。</p>
           <figure class="guide-demo">
@@ -160,6 +178,45 @@
             </a>
             <figcaption>先点「显示线索」，再切到「显示推导」。长按灯泡关闭提示。 点击动图可查看原图。</figcaption>
           </figure>
+        </section>
+
+        <section id="inequalities">
+          <h2>不等式入门</h2>
+          <p>在推导式里，<code>A2</code> 表示 A 列第 2 行那一格的雷数。安全格是 <strong>0</strong>，雷格是 <strong>1</strong>。<code>A2 + B2</code> 就是这两格一共有几颗雷。</p>
+          <h3>先把符号读成一句话</h3>
+          <dl class="metrics">
+            <div><dt><code>A2 + B2 = 1</code></dt><dd>两格恰好有一颗雷，光看这一行还分不出是哪一格。</dd></div>
+            <div><dt><code>A2 + B2 ≤ 1</code></dt><dd>两格最多有一颗雷。零颗或一颗都符合。</dd></div>
+            <div><dt><code>A2 + B2 ≥ 1</code></dt><dd>两格至少有一颗雷。一颗或两颗都符合。</dd></div>
+          </dl>
+          <p>数字写在左边也一样读。<code>1 ≤ A2 + B2</code> 表示 1 小于或等于两格的雷数，也就是两格至少有一颗雷。</p>
+          <h3>用真实棋盘把两条线索相减</h3>
+          <p>这就是上方「假设记号」的第一盘。输入种子 <code>&gt;#ii</code> 可以在游戏里打开它，再用灯泡的「显示推导」对照棋格。</p>
+          <div class="symbol-table">
+            <table>
+              <caption>示例棋盘</caption>
+              <thead><tr><td></td><th scope="col">A</th><th scope="col">B</th><th scope="col">C</th><th scope="col">D</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">第 1 行</th><td>1</td><td>2</td><td>1</td><td>1</td></tr>
+                <tr><th scope="row">第 2 行</th><td>未开</td><td>未开</td><td>未开</td><td>未开</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="formula-example">
+            <p>A1 的 1 算了 A2、B2。B1 的 2 算了相同的两格，还多算了 C2。</p>
+            <code>A2 + B2 = 1</code>
+            <code>A2 + B2 + C2 = 2</code>
+            <p>第二式减第一式。A2 和 B2 在两式里各出现一次，相减后会抵消，只剩下面这一格。</p>
+            <code>C2 = 1</code>
+            <p>所以 C2 是雷。游戏里，这一步会显示为编号 2 减编号 1。再看 D1 的 1，C2 已占掉这颗雷，D2 就安全。</p>
+          </div>
+          <h3>什么时候能确认一格</h3>
+          <ul>
+            <li><strong>最多 0 颗就一定安全。</strong><code>D2 ≤ 0</code> 时，D2 只能取 0。若是 <code>A2 + B2 ≤ 0</code>，两格都只能取 0。</li>
+            <li><strong>最少已达到格数就全是雷。</strong><code>C2 ≥ 1</code> 时，C2 只能取 1。若是 <code>A2 + B2 ≥ 2</code>，两格都必须取 1。</li>
+            <li><strong>带减号时，先想最大值或最小值。</strong><code>A2 − B2 ≥ 1</code> 要求差至少是 1。每格只能取 0 或 1，只有 A2 取 1、B2 取 0 才能做到，所以 A2 是雷，B2 安全。</li>
+          </ul>
+          <p>推导里，圈起来的坐标指那个数字周围参与计算的格子。框起来的编号用来引用其他等式或不等式。鼠标悬停在公式或「相消」上，触屏点按它们，可在棋盘上找到对应棋格。「相消」用灰色纹路标出抵消的格子，紫色是剩下的正项，黄色是剩下的负项。</p>
         </section>
       </div>
     </div>

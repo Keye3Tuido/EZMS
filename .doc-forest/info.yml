@@ -135,7 +135,7 @@ files:
 - name: guide.css
   purpose: 玩法指南的桌面和窄屏排版、标记示意与可读性样式
 - name: guide.html
-  purpose: 中文玩法指南，用文字、示意和实录动图解释难度、无猜推进、红蓝绿标记、选区公式与提示操作
+  purpose: 中文玩法指南，用文字、示意和实录动图解释难度、无猜推进、红蓝绿标记、选区公式、提示操作与不等式入门
 - name: index.html
   purpose: 离线游戏入口，定义生成设置、编辑器、局面种子对话框、棋盘证明区域和玩法指南入口
 - name: model.test.cjs
