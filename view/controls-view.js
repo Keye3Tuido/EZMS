@@ -52,7 +52,6 @@ function makeControlsView({$,fields,icon}) {
       const waitsForDraft=checkingDraft && button.dataset.draft==='mine';
       button.disabled = waitsForDraft || locked && !(editing && button.matches('[data-draft], [data-edit]'));
     }
-    $('reasonMenu').classList.toggle('is-inactive',editing);
     $('restart').hidden = editing;
     $('gameTime').hidden = editing;
     $('board').setAttribute('aria-busy',String(busy));
@@ -78,6 +77,7 @@ function makeControlsView({$,fields,icon}) {
     $('settings').hidden=next;
     if(next) closeSelection();
     $('selectionMenu').hidden=next;
+    $('reasonMenu').hidden=next;
     for(const id of ['editorSettings','editTools','draftProof','playPosition']) $(id).hidden=!next;
   }
 

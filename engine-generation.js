@@ -1342,7 +1342,7 @@ function makeMinesGeneration(board,model,inference) {
       }
       const ringStarts=starts;
       const composed=clueSize>=3 ? seedComposed(p,ns,id,mines,composition.shape,composition.balanced) : [];
-      const primaryShape=fallbackRound && primaryComposition?.shape;
+      const primaryShape=fallbackRound ? primaryComposition?.shape : undefined;
       if(primaryShape?.givens.length>=3) {
         const primaryMines=p.mines??Math.min(sampledMines,area-primaryShape.givens.length-1);
         for(const start of seedComposed(p,ns,id,primaryMines,primaryShape,primaryComposition.balanced)) {

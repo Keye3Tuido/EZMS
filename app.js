@@ -504,7 +504,7 @@
     $,radialLayout:makeRadialLayout(),proofLayout:proofWindowLayout,
     viewport,header,reasonSlot,proofPane,reasonContent,reasonStatus,openReasonPanel,
     compactReason,isProofVisible:()=>proofVisible,isReasonCollapsed:()=>reasonCollapsed,isEditing:()=>editing,
-    collapseReasonTools:()=>showReason(false)
+    collapseTools:name=>name==='mark' ? input.close() : showReason(false)
   });
   syncProofLayout();
   let touchProof=false;
@@ -858,15 +858,17 @@
     flower.classList.toggle('expanded',open);
     launcher.setAttribute('aria-expanded',String(open));
     launcher.classList.toggle('is-open',open);
-    if(name==='reason') positionProofWindow();
+    if(name==='reason' || name==='mark') positionProofWindow();
   }
 
   observeToolLayout();
 
   function updateProofButtons() {
     const draftShown=editing && proofVisible;
-    $('draftProof').setAttribute('aria-pressed',String(draftShown));
-    $('draftProof').textContent=draftShown?'隐藏推导':'显示推导';
+    const draftButton=$('draftProof');
+    draftButton.setAttribute('aria-pressed',String(draftShown));
+    draftButton.title=draftShown?'隐藏推导':'显示推导';
+    draftButton.setAttribute('aria-label',draftButton.title);
     for(const [id,name] of [['focus','线索'],['hint','推导']]) {
       const button=$(id), shown=proofVisible && proofMode===id;
       button.setAttribute('aria-pressed',String(shown));
@@ -900,8 +902,8 @@
   }
 
   function focusProofReturn() {
-    (proofReturn?.isConnected && !proofReturn.disabled && !proofReturn.closest('[inert]')
-      ? proofReturn : $('reasonMenu')).focus({preventScroll:true});
+    (proofReturn?.isConnected && !proofReturn.disabled && !proofReturn.closest('[hidden], [inert]')
+      ? proofReturn : $(editing?'draftProof':'reasonMenu')).focus({preventScroll:true});
   }
 
   function closeProof() {

@@ -6,15 +6,15 @@
   <meta http-equiv="Cache-Control" content="no-store">
   <title>无猜扫雷EZMS</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=11">
-  <link rel="stylesheet" href="styles.css?v=20261128-14">
-  <link rel="stylesheet" href="game-motion.css?v=20261128-2">
+  <link rel="stylesheet" href="styles.css?v=20261129-1">
+  <link rel="stylesheet" href="game-motion.css?v=20261129-1">
   <script defer src="selection-expression.js?v=20261128-1"></script>
   <script defer src="region-selection.js?v=20261128-4"></script>
   <script defer src="radial-layout.js?v=20261128-3"></script>
   <script defer src="engine-board.js?v=20261128-1"></script>
   <script defer src="engine-constraints.js?v=20261129-2"></script>
   <script defer src="engine-inference.js?v=20261129-4"></script>
-  <script defer src="engine-generation.js?v=20261129-5"></script>
+  <script defer src="engine-generation.js?v=20261129-6"></script>
   <script defer src="engine.js?v=20261129-1"></script>
   <script defer src="proof-format.js?v=20261128-2"></script>
   <script defer src="proof-renderer.js?v=20261129-1"></script>
@@ -26,16 +26,16 @@
   <script defer src="game-fullscreen.js?v=20261126-10"></script>
   <script defer src="generation-controller.js?v=20261128-1"></script>
   <script defer src="proof-layout.js?v=20261128-1"></script>
-  <script defer src="game-tool-layout.js?v=20261128-7"></script>
+  <script defer src="game-tool-layout.js?v=20261129-1"></script>
   <script defer src="game-requests.js?v=20261129-1"></script>
   <script defer src="model/game-model.js?v=20261129-2"></script>
   <script defer src="model/editor-model.js?v=20261128-1"></script>
   <script defer src="view/board-overlays.js?v=20261128-1"></script>
   <script defer src="view/board-view.js?v=20261128-1"></script>
   <script defer src="view/reason-view.js?v=20261128-1"></script>
-  <script defer src="view/controls-view.js?v=20261129-2"></script>
+  <script defer src="view/controls-view.js?v=20261129-3"></script>
   <script defer src="view/selection-view.js?v=20261128-1"></script>
-  <script defer src="app.js?v=20261129-3"></script>
+  <script defer src="app.js?v=20261129-5"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -108,7 +108,6 @@
     <div class="position-tools" role="group" aria-label="局面工具">
       <button type="button" id="importPosition"><svg class="icon" aria-hidden="true"><use href="#importIcon"/></svg>导入种子</button>
       <button type="button" id="exportPosition"><svg class="icon" aria-hidden="true"><use href="#exportIcon"/></svg>导出种子</button>
-      <button type="button" id="draftProof" aria-controls="proofPane" aria-pressed="false" hidden>显示推导</button>
       <button type="button" id="playPosition" aria-describedby="draftMarkStatus" hidden><svg class="icon" aria-hidden="true"><use href="#play"/></svg>载入游戏</button>
     </div>
     <p id="draftMarkStatus" class="status" role="status" hidden></p>
@@ -207,6 +206,7 @@
   </dialog>
   <nav id="toolDock" class="tool-dock" aria-label="棋盘工具">
     <button type="button" id="markMenu" class="orb launcher" title="蓝色记号（长按清空）" aria-label="蓝色记号" aria-expanded="false" aria-controls="markFlower"><svg class="icon" aria-hidden="true"><use href="#pen"/></svg></button>
+    <button type="button" id="draftProof" class="orb launcher" title="显示推导" aria-label="显示推导" aria-controls="proofPane" aria-pressed="false" hidden><svg class="icon" aria-hidden="true"><use href="#formulaIcon"/></svg></button>
     <button type="button" id="selectionMenu" class="orb launcher" title="选区（长按清空）" aria-label="选区" aria-expanded="false" aria-controls="selectionFlower"><svg class="icon" aria-hidden="true"><use href="#selectionIcon"/></svg></button>
     <button type="button" id="reasonMenu" class="orb launcher" title="推理工具" aria-label="推理工具" aria-expanded="false" aria-controls="reasonFlower"><svg class="icon" aria-hidden="true"><use href="#hintIcon"/></svg></button>
   </nav>

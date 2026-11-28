@@ -1,8 +1,9 @@
 // 把圆弧几何应用到页面，管理推导窗口在侧栏、浮窗和手机分屏中的布局。
 function makeGameToolLayout({$,radialLayout,proofLayout,viewport,header,reasonSlot,proofPane,reasonContent,reasonStatus,
-  openReasonPanel,compactReason,isProofVisible,isReasonCollapsed,isEditing,collapseReasonTools}) {
+  openReasonPanel,compactReason,isProofVisible,isReasonCollapsed,isEditing,collapseTools}) {
   const phoneProof=matchMedia('(pointer: coarse) and (max-width: 1000px)');
-  let reasonMenuBounds, reasonButtons=[], pageScroll;
+  const radialButtons=new Map();
+  let reasonMenuBounds, pageScroll;
 
   function positionProofWindow() {
     if(proofPane.inert || viewport.classList.contains('mobile-proof-split')) return;
@@ -40,10 +41,10 @@ function makeGameToolLayout({$,radialLayout,proofLayout,viewport,header,reasonSl
     const button=$('closeProof');
     const heading=proofPane.querySelector('.panel-head').getBoundingClientRect();
     const title=proofPane.querySelector('h2').getBoundingClientRect();
-    const expanded=!$('reasonFlower').inert;
+    const expanded=['reason','mark'].find(name=>!$(`${name}Flower`).inert);
     const obstacles=[...$('toolDock').querySelectorAll('.launcher:not([hidden])')]
-      .filter(button=>!expanded || button!==$('reasonMenu')).map(button=>button.getBoundingClientRect());
-    if(expanded) obstacles.push(...reasonButtons);
+      .filter(button=>button.id!==`${expanded}Menu`).map(button=>button.getBoundingClientRect());
+    if(expanded) obstacles.push(...(radialButtons.get(expanded)??[]));
     function move(x,y) {
       button.style.left=`${x}px`;
       button.style.top=`${y}px`;
@@ -57,7 +58,7 @@ function makeGameToolLayout({$,radialLayout,proofLayout,viewport,header,reasonSl
       slot=findSlot();
     }
     if(slot) move(slot.x,slot.y);
-    else if(expanded) collapseReasonTools();
+    else if(expanded) collapseTools(expanded);
   }
 
   function syncProofLayout() {
@@ -121,11 +122,13 @@ function makeGameToolLayout({$,radialLayout,proofLayout,viewport,header,reasonSl
         right:originX+positioned.center.x+positioned.bounds.right,
         top:originY+positioned.center.y+positioned.bounds.top
       };
-      reasonButtons=[...positioned.items,{width:anchor.width,height:anchor.height,
-        screenX:positioned.center.x,screenY:positioned.center.y}].map(({width,height,screenX,screenY})=>({
+    }
+    if(name==='reason' || name==='mark') {
+      const launcherBox={width:anchor.width,height:anchor.height,screenX:positioned.center.x,screenY:positioned.center.y};
+      radialButtons.set(name,[...positioned.items,launcherBox].map(({width,height,screenX,screenY})=>({
         left:originX+screenX-width/2,right:originX+screenX+width/2,
         top:originY+screenY-height/2,bottom:originY+screenY+height/2
-      }));
+      })));
     }
     // A fixed element's origin may include a reserved scrollbar gutter.
     const frame=flower.getBoundingClientRect(), style=getComputedStyle(flower);

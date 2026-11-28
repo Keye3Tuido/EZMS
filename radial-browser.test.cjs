@@ -585,11 +585,73 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       const opening=await digits();
       assert.equal(opening.length,9);
       await until(()=>page("q('verificationStatus').textContent==='可行雷图的无猜验证通过'"),'编辑器未通过雷图验证');
+      assert.deepEqual(await page("[...q('toolDock').children].filter(el=>!el.hidden).map(el=>el.id)"),
+        ['markMenu','draftProof']);
+      await waitForHits(['markMenu','draftProof'],'编辑器悬浮工具');
+      await click('markMenu');
+      await until(()=>page("!q('markFlower').inert"),'编辑器记号菜单未展开');
+      await waitForHits(['markMenu','draftProof'],'展开记号菜单后的编辑器推导按钮');
+      await click('markMenu');
       await click('draftProof');
-      await until(()=>page("!!q('proof').querySelector('.proof-line')"),'编辑器没有显示实际推导');
+      await until(()=>page("!!q('proof').querySelector('.proof-line') && !q('draftProof').disabled"),'编辑器没有显示实际推导');
       assert.match(await page("q('proof').querySelector('.proof-caption').textContent"),/最少 5 条线索/);
+      assert.equal(await page("q('draftProof').getAttribute('aria-pressed')"),'true');
       assert.deepEqual(await digits(),opening);
       await click('draftProof');
+      assert.equal(await page("q('proofPane').inert && q('draftProof').getAttribute('aria-pressed')==='false'"),true);
+
+      await click('fullscreenToggle');
+      await until(()=>page('!!document.documentElement.dataset.fullscreenMode'),'编辑器未进入全屏');
+      await size(568,240);
+      const markMine=async()=>page(`(() => {
+        const button=q('markFlower').querySelector('[data-ink="x"]');
+        const {left,top,width,height}=button.getBoundingClientRect();
+        return document.elementFromPoint(left+width/2,top+height/2)?.closest('button')===button;
+      })()`);
+      for(const [first,second] of [['markMenu','draftProof'],['draftProof','markMenu']]) {
+        await waitForHits(['markMenu','draftProof'],'矮屏全屏的编辑器悬浮工具');
+        await click(first);
+        if(first==='draftProof') await until(()=>page("!!q('proof').querySelector('.proof-line') && !q('markMenu').disabled"),'编辑器推导未完成');
+        await waitForHits([second],'另一个编辑器悬浮工具');
+        await click(second);
+        await until(()=>page("!!q('proof').querySelector('.proof-line') && !q('draftProof').disabled"),'矮屏全屏未显示推导');
+        await waitForHits(['markMenu','draftProof','closeProof'],'记号和推导同时展开');
+        assert.equal(await page("q('markFlower').inert"),false,'矮屏有空间同时保留记号工具和推导');
+        assert.equal(await markMine(),true,'展开的红色标雷按钮也应可点击');
+        await click('closeProof');
+        assert.equal(await page("q('proofPane').inert && document.activeElement===q('draftProof')"),true);
+        await waitForHits(['markMenu'],'关闭推导后的记号按钮');
+        await click('markMenu');
+        assert.equal(await page("q('markFlower').inert"),true);
+      }
+
+      await size(240,180);
+      await waitForHits(['markMenu','draftProof'],'编辑器极小全屏的悬浮工具');
+      await click('draftProof');
+      await until(()=>page("!!q('proof').querySelector('.proof-line') && !q('draftProof').disabled"),'极小全屏未显示推导');
+      await waitForHits(['markMenu','draftProof','closeProof'],'编辑器极小全屏打开推导后的悬浮工具');
+      await click('closeProof');
+      assert.equal(await page("document.activeElement===q('draftProof')"),true);
+      await size(960,720);
+      await waitForHits(['fullscreenToggle'],'编辑器退出全屏');
+      await click('fullscreenToggle');
+      await until(()=>page('!document.documentElement.dataset.fullscreenMode'),'编辑器未退出全屏');
+
+      await send('Emulation.setTouchEmulationEnabled',{enabled:true});
+      try {
+        await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+        await waitForHits(['markMenu','draftProof'],'手机编辑器的悬浮工具');
+        const [x,y]=await page("center('draftProof')");
+        await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+        await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+        await until(()=>page("!!document.querySelector('.mobile-proof-split') && !q('draftProof').disabled"),'手机编辑器未打开分屏推导');
+        await waitForHits(['markMenu','draftProof','closeProof'],'手机编辑器分屏后的悬浮工具');
+        await click('closeProof');
+        assert.equal(await page("q('proofPane').inert"),true);
+      } finally {
+        await send('Emulation.setTouchEmulationEnabled',{enabled:false});
+        await size(960,720);
+      }
       await page(`q('editTools').querySelector('[data-draft="mine"]').click()`);
       await until(()=>page("!q('mineTools').hidden"),'数字草稿未能切换到标雷');
       assert.equal(await page("q('board').querySelectorAll('.edit-mine').length"),16);
@@ -597,6 +659,8 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       await importDraft();
       await click('playPosition');
       await until(()=>page("q('editorSettings').hidden && !q('reasonMenu').disabled"),'数字草稿未能载入游戏');
+      assert.deepEqual(await page("[...q('toolDock').children].filter(el=>!el.hidden).map(el=>el.id)"),
+        ['markMenu','selectionMenu','reasonMenu']);
       assert.equal(await page("q('board').querySelectorAll('[data-cell]').length"),49);
       assert.deepEqual(await digits(),opening);
       await until(()=>page("q('verificationStatus').textContent==='无猜验证通过'"),'载入游戏后未通过整局验证');
@@ -893,6 +957,35 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       assert.ok(Math.abs(targetX-ghostX-32)<1 && Math.abs(targetY-ghostY-32)<1,'触屏拖旗预览应在触点左上方');
       await touch('touchEnd');
       await until(()=>page(`q('board').querySelector('[data-cell="1"]').ariaLabel.includes('已确认有雷')`),'长按拖旗未确认雷格');
+    });
+
+    await t.test('默认参数通过并行搜索生成并载入棋局',async()=>{
+      await send('Emulation.setTouchEmulationEnabled',{enabled:false});
+      await size(960,720);
+      await send('Page.navigate',{url:pathToFileURL(join(__dirname,'index.html')).href});
+      await until(()=>page("document.readyState==='complete' && typeof document.getElementById('importPosition')?.onclick==='function'"),'游戏未启动');
+      await page(`(() => {
+        Object.defineProperty(navigator,'hardwareConcurrency',{value:4});
+        // 辅助线程使用相邻种子 13，固定在首轮找到达标局面。
+        crypto.getRandomValues=values=>values.fill(12);
+        window.searchErrors=[];
+        window.Worker=class extends Worker {
+          constructor(...args) {
+            super(...args);
+            this.addEventListener('message',({data})=>{if(data.error) searchErrors.push(data.error);});
+          }
+        };
+        document.getElementById('generate').click();
+      })()`);
+      await until(()=>page("['success','error'].includes(document.getElementById('status').dataset.tone)"),'默认参数搜索未返回结果');
+      const {tone,text,cells}=await page(`(() => {
+        const status=document.getElementById('status');
+        const board=document.getElementById('board');
+        return {tone:status.dataset.tone,text:status.textContent,cells:board.querySelectorAll('[data-cell]').length};
+      })()`);
+      assert.deepEqual(await page('searchErrors'),[],'生成线程异常退出');
+      assert.equal(tone,'success',text);
+      assert.equal(cells,25);
     });
   } finally {
     socket?.close();

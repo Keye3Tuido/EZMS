@@ -220,7 +220,7 @@ aside .proof-pane {
 .tool-dock .launcher { --face: #217466; --hover: #155c51; color: #fff; border-color: #152c332e; background: var(--face); box-shadow: 0 4px 11px #182c4638; }
 .tool-dock #markMenu { --face: #3465b0; --hover: #28528f; touch-action: none; }
 .tool-dock #markMenu[data-red-pen] { --face: #a22648; --hover: #841b39; --hold-ink: #b52c50; --hold-track: #efbcc9; }
-.tool-dock .launcher:is(:hover,[aria-expanded="true"]):not(:disabled) { background-color: var(--hover); }
+.tool-dock .launcher:is(:hover,[aria-expanded="true"],[aria-pressed="true"]):not(:disabled) { background-color: var(--hover); }
 .launcher .icon { width: 21px; height: 21px; }
 .radial .petal { --face: #eaf5ee; --hover: #d5ece0; --diameter: 52px; flex-direction: column; gap: 3px; color: #174e46; border-color: #a9c7ba; font-size: 11px; white-space: nowrap; }
 .radial .petal[aria-pressed="true"] { --face: #c2e6d6; --hover: #b5ddcb; }
