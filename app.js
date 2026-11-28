@@ -1073,6 +1073,7 @@
       g.current={status:'no-safe-cell'}; showVerification(); controls(); return;
     }
     showVerification();
+    if(editing && g.numbers) controls();
     verificationTimer=setTimeout(()=>{
       try {
         const task=verificationWorker=background(`const engine = makeMinesEngine();
@@ -1080,18 +1081,21 @@
           onmessage = ({data:{board,p,visible,proven,flags,numbers,hasCurrent,hasVerification,opening,confirmed,original,sameAsOpening}}) => {
             try {
               const current=hasCurrent?null:engine.inspect(p,visible,proven,flags,{opening,confirmed});
-              const witness=numbers && current?.status!=='invalid'?engine.publicBoard(p,visible).board:null;
-              if(current) postMessage({current,witness});
+              const draft=numbers && current?.status!=='invalid'?engine.materialize(p,visible):null;
+              if(current) {
+                // null 表示已确认矛盾；未取得验证结果时不允许据此清空草稿。
+                const invalidDraft=numbers && (current.status==='invalid' || draft?.status==='invalid');
+                postMessage({current,witness:invalidDraft?null:draft?.board});
+              }
               if(!hasVerification) {
-                const model=current.status==='invalid' || current.status==='finished'?null:numbers?witness:board;
-                const snapshot=model && {...model,opening:visible.flatMap((v,i)=>v>=0?[i]:[])};
-                const report=snapshot?engine.verify(snapshot,p,{marks:proven,flags,certify:true,confirmed,allowEmpty:true,
-                  ...(opening?{}:{visible})}):{status:current.status};
+                const usable=current.status!=='invalid' && current.status!=='finished';
+                const report=(numbers?draft?.report:usable&&engine.verify(board,p,{visible,opening,marks:proven,flags,
+                  certify:true,confirmed,allowEmpty:true})) || {status:current.status};
                 const verification=summarize(report);
                 postMessage({verification,...(sameAsOpening?{openingVerification:verification}:{})});
               }
               if(original) {
-                const report=engine.verify(original.board,p,{flags:original.flags,marks:original.flags,certify:true,allowEmpty:true});
+                const report=engine.verify(original.board,p,{visible:original.visible,opening:true,flags:original.flags,marks:original.flags,certify:true,allowEmpty:true});
                 postMessage({openingVerification:summarize(report)});
               }
               postMessage({done:true});
@@ -1115,7 +1119,7 @@
         task.postMessage({p:g.p,board:g.board,visible:g.visible,proven:[...g.proven],flags:editing?[]:[...g.flags],numbers:g.numbers,
           hasCurrent:!!g.current && !!g.verification,hasVerification:!!g.verification,
           opening:editing || g.opened===g.original.opening.length,confirmed,sameAsOpening,
-          original:needsOpeningVerification && !sameAsOpening?{board:g.original,flags:g.originalFlags}:null});
+          original:needsOpeningVerification && !sameAsOpening?{board:g.original,visible:g.originalVisible,flags:g.originalFlags}:null});
       } catch {
         verificationWorker?.terminate(); verificationWorker=null;
         g.current??={status:'error'}; g.verification??={status:'error'};
@@ -1184,12 +1188,14 @@
         const position=seeds.numbers(w,h,mines,game.visible.map(n=>n<0?'.':n).join(''),[...game.flags]);
         position.notes=gameModel.noteEntries(game);
         mountDraft(positionGame(position));
+      } else if(game.witness) {
+        mountDraft(positionGame({...copyPosition(game),board:game.witness,numbers:false}));
+      } else if(game.witness===null) {
+        if(!confirm('当前数字与总雷数互相矛盾。切换为标雷并新建空白局面？')) return;
+        mountDraft(positionGame(seeds.create(w,h)));
       } else {
-        if(!game.witness) {
-          const hasClues=game.visible.some(n=>n>=0);
-          if(hasClues && !confirm('当前数字没有可用的排雷布局。切换为标雷并新建空白局面？')) return;
-          mountDraft(positionGame(seeds.create(w,h)));
-        } else mountDraft(positionGame({...copyPosition(game),board:game.witness,numbers:false}));
+        if(game.current) say('尚未取得可用雷图，已保留数字草稿。','error');
+        return;
       }
       say('');return;
     }

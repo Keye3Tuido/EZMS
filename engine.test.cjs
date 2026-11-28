@@ -1803,7 +1803,7 @@ test('候选二分搜索在中点反复抽样失败后缩小上界', () => {
   const sample=simulatedClues(count=>count!==12);
   const next=engine.composeClueSearch({w:8,h:8,minPeakClues:16},2,sample.compose);
   const rounds=Array.from({length:8},next);
-  assert.deepEqual(rounds.map(({target})=>target),[8,12,12,12,12,10,11,11]);
+  assert.deepEqual(rounds.map(({target})=>target),[8,12,12,12,12,10,13,15]);
   assert.ok(rounds.slice(1,5).every(({shape})=>shape===rounds[0].shape));
   const probes=sample.attempts.get(12);
   assert.equal(probes.filter(({exploreSplit})=>exploreSplit).length,11);
@@ -1814,7 +1814,7 @@ test('候选成功时向上取整，失败时按原方式折半且保留成功�
   const sample=simulatedClues((count,attempt)=>count!==14 && (count!==11 || attempt>1));
   const next=engine.composeClueSearch({w:8,h:8,minPeakClues:18},2,sample.compose);
   const rounds=Array.from({length:8},next);
-  assert.deepEqual(rounds.map(({target})=>target),[9,14,14,14,14,11,13,13]);
+  assert.deepEqual(rounds.map(({target})=>target),[9,14,14,14,14,11,15,17]);
   assert.ok(rounds.slice(1,5).every(({shape})=>shape===rounds[0].shape));
   assert.equal(sample.attempts.get(14).length,12);
   assert.deepEqual(sample.attempts.get(11).map(({exploreSplit})=>exploreSplit),[false,true]);
@@ -1824,19 +1824,19 @@ test('候选向上取整不会探测超出拼接容量的峰值', () => {
   const sample=simulatedClues(()=>true);
   const next=engine.composeClueSearch({w:5,h:5,minPeakClues:20,mines:14},2,sample.compose);
   const rounds=Array.from({length:32},next);
-  assert.deepEqual(rounds.slice(0,3).map(({target})=>target),[6,9,10]);
+  assert.deepEqual(rounds.slice(0,3).map(({target})=>target),[10,10,10]);
   assert.ok(rounds.every(({target})=>target<=10));
 });
 
-test('二分收敛后仍可复查原峰值和更高档', () => {
+test('二分收敛后可复查原峰值且候选档不超过峰值要求', () => {
   const sample=simulatedClues(count=>count<=8 || count>=18);
   const next=engine.composeClueSearch({w:5,h:5,minPeakClues:18,mines:5},2,sample.compose);
   const rounds=Array.from({length:48},next);
   const first=rounds.findIndex(result=>result.shape?.givens.length===18);
   assert.ok(first>0);
   assert.equal(rounds[first-1].shape.givens.length,8);
-  assert.ok(rounds.slice(first).some(result=>result.shape.givens.length===19));
-  assert.ok(rounds.every(result=>result.target<=19));
+  assert.ok(rounds.slice(first).every(result=>result.shape.givens.length===18));
+  assert.ok(rounds.every(result=>result.target<=18));
 });
 
 test('二分收敛后用不同拆分复查先前失手的更高档', () => {
@@ -2115,4 +2115,29 @@ test('7×7 数字草稿的最少线索验证能给出第一步并完成首轮确
   const {board}=engine.publicBoard(config,visible);
   const report=engine.verify(board,config,{certify:true,trace:true});
   assert.ok(report.trace.some(step=>step.commit?.safe.length));
+});
+
+test('数字种子优先采用通过整局无猜验证的兼容雷图', () => {
+  const {board:config,visible}=positionSeeds.decode('S#2!!o###6$3$F$W%V%h%{');
+  const initial=engine.publicBoard(config,visible);
+  assert.equal(engine.verify(initial.board,config,{certify:true}).status,'stuck');
+
+  const {status,board,report}=engine.materialize(config,visible);
+  assert.equal(status,'complete');
+  assert.equal(report.status,'passed');
+  assert.equal(report.opened,33);
+  assert.equal(board.bombs.filter(Boolean).length,16);
+  for(const [v,n] of visible.entries()) if(n>=0) {
+    assert.equal(board.bombs[v],false);
+    assert.equal(board.clues[v],n);
+  }
+  assert.equal(engine.verify(board,config,{certify:true}).status,'passed');
+});
+
+test('有可行雷图但没有确定开局时仍可载入数字草稿', () => {
+  const {board:config,visible}=positionSeeds.numbers(3,1,1,'.1.');
+  const {status,board,report}=engine.materialize(config,visible);
+  assert.equal(status,'complete');
+  assert.deepEqual(board,engine.publicBoard(config,visible).board);
+  assert.equal(report.status,'stuck');
 });

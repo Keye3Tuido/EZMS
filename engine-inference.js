@@ -781,7 +781,7 @@ function makeMinesInference(board,model) {
         if(confirmed.size && confirmed.size===targets.size) {commitRound();continue;}
       }
       const a=options.certify ? hint(p,visible,[...marks].filter(v=>flags.has(v)),flags,{
-        opening:!options.visible && opened===firstOpened,
+        opening:(options.opening??!options.visible) && opened===firstOpened,
         useTotal:options.useTotal,
         confirmed:round.confirmed}) : analyze(p,visible,marks,{ns,useTotal:options.useTotal});
       if(!a.move) {
@@ -926,6 +926,32 @@ function makeMinesInference(board,model) {
     return {status:'complete',board:{w:p.w,h:p.h,mines:p.mines,ns,bombs,clues,opening,first:opening[0]??0,seed:0}};
   }
 
+  function materialize(p,visible) {
+    const result=publicBoard(p,visible);
+    if(!result.board) return result;
+    const {board}=result;
+    const certify=model=>verify(model,p,{visible,opening:true,certify:true,allowEmpty:true});
+    const report=certify(board);
+    // 没开出新数字就已卡住时，任何兼容雷图都会遇到相同的公开约束。
+    if(report.status!=='stuck' || report.opened===board.opening.length) return {...result,report};
+    const context=constraints(p,visible,new Set(),board.ns);
+    const groups=[...equivalentGroups(context.local),context.unknown.filter(v=>!context.frontier.has(v))];
+    let remaining=4;
+    for(const cells of groups) {
+      const mines=cells.filter(v=>board.bombs[v]), safe=cells.filter(v=>!board.bombs[v]);
+      for(const a of mines) for(const b of safe) {
+        // 两格属于相同的公开线索邻域，交换雷位保持开局数字及总雷数。
+        const bombs=board.bombs.slice();
+        bombs[a]=false; bombs[b]=true;
+        const alternative={...board,bombs,clues:board.ns.map(row=>row.reduce((sum,v)=>sum+Number(bombs[v]),0))};
+        const verification=certify(alternative);
+        if(verification.status==='passed') return {status:'complete',board:alternative,report:verification};
+        if(--remaining===0) return {...result,report};
+      }
+    }
+    return {...result,report};
+  }
+
   function inspect(p,visible,proven=[],flags=proven,{opening=true,confirmed=[]}={}) {
     flags=new Set(flags);
     const ns=adj(p.w,p.h), context=constraints(p,visible,new Set(),ns);
@@ -1031,7 +1057,7 @@ function makeMinesInference(board,model) {
     }
   }
 
-  return {analyze,minimumProof,enumerateNoGuess,confirmationTargets,advance,verify,hint,inspect,expand,publicBoard,
+  return {analyze,minimumProof,enumerateNoGuess,confirmationTargets,advance,verify,hint,inspect,expand,publicBoard,materialize,
     elementary,overlapProof,minimizeMove,openingProof,batchMove,summarizeSupports,compareDifficulty};
 }
 

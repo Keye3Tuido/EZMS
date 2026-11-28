@@ -24,7 +24,7 @@ async function until(check,message) {
 }
 
 test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
-  skip:chrome&&typeof WebSocket==='function'?false:'需要 Chromium 和 Node.js WebSocket',timeout:30000,
+  skip:chrome&&typeof WebSocket==='function'?false:'需要 Chromium 和 Node.js WebSocket',timeout:45000,
 },async t=>{
   const profile=await mkdtemp(join(tmpdir(),'ezms-radial-'));
   const browser=spawn(chrome,['--headless','--no-first-run','--remote-debugging-port=0',
@@ -499,7 +499,74 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       assert.deepEqual(await snapshot(),playing);
     });
 
-    await t.test('数字种子可在编辑器显示推导，载入后能完成首轮求解',async()=>{
+    await t.test('标雷切换等待数字草稿验证，矛盾确认前保留原草稿',async()=>{
+      const seed='S#2!!o###6$3$F$W%V%h%{';
+      await loadGame();
+      await click('editMode');
+      await page(`window.draftTest={Worker:window.Worker,confirm:window.confirm,prompts:0};
+        window.confirm=()=>{draftTest.prompts++;return false;};
+        window.Worker=class extends draftTest.Worker {
+          postMessage(data,...args) {
+            if(!data.numbers || !('hasVerification' in data)) return super.postMessage(data,...args);
+            draftTest.pending={release:()=>super.postMessage(data,...args),fail:()=>this.dispatchEvent(new ErrorEvent('error'))};
+          }
+        };`);
+      const mine="q('editTools').querySelector('[data-draft=mine]')";
+      const digits=()=>page(`[...q('board').querySelectorAll('[data-cell]')]
+        .filter(cell=>/^[0-8]$/.test(cell.textContent)).map(cell=>[cell.dataset.cell,cell.textContent])`);
+      const importDraft=async seed=>{
+        await page(`draftTest.pending=null;q('importPosition').click();
+          q('positionSeedText').value=${JSON.stringify(seed)};q('confirmImport').click()`);
+        await until(()=>page("!q('seedDialog').open && !!draftTest.pending"),'数字草稿未进入验证');
+      };
+      try {
+        await importDraft(seed);
+        const opening=await digits();
+        assert.equal(opening.length,9);
+        await page(`${mine}.click()`);
+        assert.equal(await page('draftTest.prompts'),0);
+        assert.equal(await page(`${mine}.disabled`),true);
+        assert.deepEqual(await digits(),opening);
+        await page('draftTest.pending.fail()');
+        await until(()=>page("q('reasonStatus').dataset.state==='error'"),'未收到验证错误');
+        await page(`${mine}.click()`);
+        assert.equal(await page('draftTest.prompts'),0);
+        assert.deepEqual(await digits(),opening);
+
+        await importDraft(seed);
+        await page('draftTest.pending.release()');
+        await until(()=>page(`!${mine}.disabled && !q('playPosition').disabled`),'验证通过后未恢复标雷按钮');
+        await page(`${mine}.click()`);
+        await until(()=>page("!q('mineTools').hidden"),'验证通过后未切到标雷');
+        assert.deepEqual(await digits(),opening);
+        assert.equal(await page('draftTest.prompts'),0);
+
+        const numericSeed=(mines,digits)=>page(`(() => {
+          const codec=makePositionSeeds(makeMinesEngine().adj);
+          return codec.encode(codec.numbers(3,1,${mines},${JSON.stringify(digits)}));
+        })()`);
+        await importDraft(await numericSeed(1,'...'));
+        await page(`${mine}.click()`);
+        assert.equal(await page("q('numberTools').hidden"),false);
+        assert.equal(await page("q('totalMines').textContent"),'1 雷');
+        await page('draftTest.pending.release()');
+        await until(()=>page(`!${mine}.disabled`),'总雷数草稿未完成验证');
+        await page(`${mine}.click()`);
+        assert.equal(await page("q('board').querySelectorAll('.edit-mine').length"),1);
+
+        const invalid=await numericSeed(0,'.2.');
+        await importDraft(invalid);
+        await page('draftTest.pending.release()');
+        await until(()=>page(`q('reasonStatus').dataset.state==='invalid' && !${mine}.disabled`),'未收到矛盾验证结果');
+        await page(`${mine}.click()`);
+        assert.equal(await page('draftTest.prompts'),1);
+        assert.deepEqual(await digits(),[['1','2']]);
+      } finally {
+        await page('window.Worker=draftTest.Worker;window.confirm=draftTest.confirm;delete window.draftTest');
+      }
+    });
+
+    await t.test('数字种子可在编辑器显示推导，载入后能确认无猜并完成首轮求解',async()=>{
       const seed='S#2!!o###6$3$F$W%V%h%{';
       await loadGame();
       await click('editMode');
@@ -517,6 +584,7 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       await importDraft();
       const opening=await digits();
       assert.equal(opening.length,9);
+      await until(()=>page("q('verificationStatus').textContent==='可行雷图的无猜验证通过'"),'编辑器未通过雷图验证');
       await click('draftProof');
       await until(()=>page("!!q('proof').querySelector('.proof-line')"),'编辑器没有显示实际推导');
       assert.match(await page("q('proof').querySelector('.proof-caption').textContent"),/最少 5 条线索/);
@@ -531,6 +599,7 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       await until(()=>page("q('editorSettings').hidden && !q('reasonMenu').disabled"),'数字草稿未能载入游戏');
       assert.equal(await page("q('board').querySelectorAll('[data-cell]').length"),49);
       assert.deepEqual(await digits(),opening);
+      await until(()=>page("q('verificationStatus').textContent==='无猜验证通过'"),'载入游戏后未通过整局验证');
       await click('reasonMenu');
       const step=async()=>{
         await until(()=>page("center('apply')[2]==='apply' && !q('apply').disabled"),'求解一步未就绪');
@@ -542,6 +611,10 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       await until(()=>page("q('roundProgress').value===12"),'第二步没有确认 4 个雷格');
       await step();
       await until(async()=> (await digits()).length>opening.length,'完成确认后没有开格');
+      await page(`q('importPosition').click();q('positionSeedText').value=${JSON.stringify(seed)};q('confirmImport').click()`);
+      await until(()=>page("!q('seedDialog').open && q('verificationStatus').textContent==='无猜验证通过'"),
+        '直接导入游戏后未通过整局验证');
+      assert.deepEqual(await digits(),opening);
     });
 
     await t.test('超矮全屏中提示圆弧和关闭推导可点击',async()=>{

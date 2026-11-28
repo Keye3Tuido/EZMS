@@ -47,8 +47,11 @@ function makeControlsView({$,fields,icon}) {
     batchControls();
     for (const control of $('editorSettings').elements) control.disabled = locked;
     $('copyGamePosition').disabled = locked || !hasParkedGame;
-    for (const button of $('editTools').querySelectorAll('button'))
-      button.disabled = locked && !(editing && button.matches('[data-draft], [data-edit]'));
+    const checkingDraft=editing && game?.numbers && !game.current;
+    for (const button of $('editTools').querySelectorAll('button')) {
+      const waitsForDraft=checkingDraft && button.dataset.draft==='mine';
+      button.disabled = waitsForDraft || locked && !(editing && button.matches('[data-draft], [data-edit]'));
+    }
     $('reasonMenu').classList.toggle('is-inactive',editing);
     $('restart').hidden = editing;
     $('gameTime').hidden = editing;

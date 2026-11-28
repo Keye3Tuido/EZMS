@@ -7,7 +7,7 @@ onmessage = ({data:{kind,board,p,visible,proven,flags,cells,opening,allowUnsolve
   try { postMessage(kind==='classify' ? engine.classify(p,visible,{nodeBudget:Infinity})
     : kind==='advance' ? engine.advance(board,p,visible,cells,proven,{allowUnsolved,exact,flags})
     : kind==='expand' ? engine.expand(board,visible,flags)
-    : kind==='materialize' ? engine.publicBoard(p,visible)
+    : kind==='materialize' ? engine.materialize(p,visible)
     : engine.hint(p,visible,proven,flags,{opening,confirmed})); }
   catch { postMessage({status:'error'}); }
 };

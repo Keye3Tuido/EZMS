@@ -1148,46 +1148,40 @@ function makeMinesGeneration(board,model,inference) {
       const found=attempt(peak,false,blocks);
       return {target:peak,...(found??best)};
     };
-    // 成功后向上取整。抽样确认失败后收紧上界，按原方式向下折半。
-    let upper=Math.min(peak,maxSize+1), probe, revisit=0;
-    let roundUp=false, upperAvailable=upper<=maxSize;
+    // 采样失败只收紧本轮回退区间，成功后重新按原峰值目标向上二分。
+    const ceiling=Math.min(peak,maxSize);
+    let failedUpper, probe, revisit=0;
     return ()=>{
       const splitNearHalf=round++%3===2;
-      const midpoint=(largest+upper)/2;
-      const target=roundUp?Math.ceil(midpoint):Math.floor(midpoint);
-      if(target<=largest || (target===upper && !upperAvailable)) {
-        // 抽样失败只用于收缩区间。收敛后优先复用最高档，间隔复查更高档。
-        const floor=Math.max(2,Math.min(peak,largest));
-        const ceiling=Math.max(floor,largest);
-        let target=floor;
-        if(++revisit%16===8) target=Math.min(peak,maxSize);
-        else if(revisit%16===0 && largest<maxSize) {
-          const limit=Math.min(maxSize,Math.max(peak+1,largest+1));
-          target=largest+1+r(limit-largest);
-        } else if(ceiling>floor) target+=r(ceiling-floor+1);
-        const found=attempt(target,splitNearHalf,blocks);
-        return {target,...(found??best)};
-      }
-      function accept(found) {
-        roundUp=true;
-        probe=undefined;
+      const midpoint=(largest+(failedUpper??peak))/2;
+      const roundUp=largest>1 && failedUpper===undefined;
+      const target=Math.min(ceiling,roundUp?Math.ceil(midpoint):Math.floor(midpoint));
+      function accept(target,found) {
+        failedUpper=probe=undefined;
         return {target,...found};
+      }
+      if(target<=largest) {
+        // 收敛后优先复用最高档，间隔复查目标或先前失手的较高档。
+        let retry=Math.max(2,largest);
+        if(++revisit%16===8) retry=ceiling;
+        else if(revisit%16===0 && largest<ceiling) retry=largest+1+r(ceiling-largest);
+        const largestBeforeRetry=largest;
+        const found=attempt(retry,splitNearHalf,blocks);
+        return found && retry>largestBeforeRetry ? accept(retry,found) : {target:retry,...(found??best)};
       }
       let budget=3;
       if(!probe) {
         const found=attempt(target,splitNearHalf);
-        if(found) return accept(found);
+        if(found) return accept(target,found);
         // 固定本档的子块和预算，再用不同种子抽样。
         probe={blocks:new Map(blocks),misses:0};
         budget--;
       }
       while(budget-->0) {
         const found=attempt(target,false,probe.blocks);
-        if(found) return accept(found);
+        if(found) return accept(target,found);
         if(++probe.misses===failureLimit) {
-          upper=target;
-          upperAvailable=false;
-          roundUp=false;
+          failedUpper=target;
           probe=undefined;
           break;
         }
@@ -1273,10 +1267,10 @@ function makeMinesGeneration(board,model,inference) {
     }
     for(let k=1;;k++) {
       const id=r(4294967296), natural=min+r(max-min+1);
-      // 单路定期推进候选拼接。原峰值超出拼接容量时，每轮仍可拼接候选。
+      // 单路定期补做候选拼接，并继续尝试原峰值。原峰值超出容量时可每轮拼接候选。
       const fallbackRound=options.candidateFallback && composeFallback && (!composeNext || k%5===0);
-      const composeRound=fallbackRound ? composeFallback : composeNext;
-      const composition=composeRound?.();
+      const primaryComposition=composeNext?.();
+      const composition=(fallbackRound && composeFallback()) || primaryComposition;
       const clueSize=composition?.shape?.givens.length??0;
       const useStencil=target.peak<=11 || clueSize>=10 && k%4===1;
       if(p.w===5 && p.h===5 && target.peak>=10 && useStencil && k%4!==0) {
@@ -1293,7 +1287,7 @@ function makeMinesGeneration(board,model,inference) {
       }
       const dense=random(id^0xd3ab);
       const denseRound=hard && k%4!==0 && k%3!==0;
-      const cycleRound=denseRound && !!composeRound;
+      const cycleRound=denseRound && !!composition;
       const aimAtPeak=originalTarget && !fallbackRound || target.peak<10;
       const cycleSize=aimAtPeak ? target.peak : Math.max(6,clueSize);
       const density=cycleRound ? .34+dense(41)/100 : .23+dense(26)/100;
@@ -1348,6 +1342,14 @@ function makeMinesGeneration(board,model,inference) {
       }
       const ringStarts=starts;
       const composed=clueSize>=3 ? seedComposed(p,ns,id,mines,composition.shape,composition.balanced) : [];
+      const primaryShape=fallbackRound && primaryComposition?.shape;
+      if(primaryShape?.givens.length>=3) {
+        const primaryMines=p.mines??Math.min(sampledMines,area-primaryShape.givens.length-1);
+        for(const start of seedComposed(p,ns,id,primaryMines,primaryShape,primaryComposition.balanced)) {
+          const result=evaluateShaped(start,primaryMines);
+          if(result) {yield result;return;}
+        }
+      }
       for(const start of [...composed,...(clueSize>=12?ringStarts:[])]) {
         const result=evaluateShaped(start,mines);
         if(result) {yield result;return;}
