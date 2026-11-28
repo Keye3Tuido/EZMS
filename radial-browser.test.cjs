@@ -499,7 +499,7 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       assert.deepEqual(await snapshot(),playing);
     });
 
-    await t.test('可行的数字种子能切换为标雷，也能直接载入游戏',async()=>{
+    await t.test('数字种子可在编辑器显示推导，载入后能完成首轮求解',async()=>{
       const seed='S#2!!o###6$3$F$W%V%h%{';
       await loadGame();
       await click('editMode');
@@ -517,6 +517,11 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       await importDraft();
       const opening=await digits();
       assert.equal(opening.length,9);
+      await click('draftProof');
+      await until(()=>page("!!q('proof').querySelector('.proof-line')"),'编辑器没有显示实际推导');
+      assert.match(await page("q('proof').querySelector('.proof-caption').textContent"),/最少 5 条线索/);
+      assert.deepEqual(await digits(),opening);
+      await click('draftProof');
       await page(`q('editTools').querySelector('[data-draft="mine"]').click()`);
       await until(()=>page("!q('mineTools').hidden"),'数字草稿未能切换到标雷');
       assert.equal(await page("q('board').querySelectorAll('.edit-mine').length"),16);
@@ -526,6 +531,17 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       await until(()=>page("q('editorSettings').hidden && !q('reasonMenu').disabled"),'数字草稿未能载入游戏');
       assert.equal(await page("q('board').querySelectorAll('[data-cell]').length"),49);
       assert.deepEqual(await digits(),opening);
+      await click('reasonMenu');
+      const step=async()=>{
+        await until(()=>page("center('apply')[2]==='apply' && !q('apply').disabled"),'求解一步未就绪');
+        await click('apply');
+      };
+      await step();
+      await until(()=>page("q('roundProgress').value===8"),'求解一步没有确认 8 个安全格');
+      await step();
+      await until(()=>page("q('roundProgress').value===12"),'第二步没有确认 4 个雷格');
+      await step();
+      await until(async()=> (await digits()).length>opening.length,'完成确认后没有开格');
     });
 
     await t.test('超矮全屏中提示圆弧和关闭推导可点击',async()=>{

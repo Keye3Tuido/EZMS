@@ -13,7 +13,7 @@
   <script defer src="radial-layout.js?v=20261128-3"></script>
   <script defer src="engine-board.js?v=20261128-1"></script>
   <script defer src="engine-constraints.js?v=20261129-2"></script>
-  <script defer src="engine-inference.js?v=20261129-2"></script>
+  <script defer src="engine-inference.js?v=20261129-3"></script>
   <script defer src="engine-generation.js?v=20261129-3"></script>
   <script defer src="engine.js?v=20261128-2"></script>
   <script defer src="proof-format.js?v=20261128-2"></script>
@@ -33,9 +33,9 @@
   <script defer src="view/board-overlays.js?v=20261128-1"></script>
   <script defer src="view/board-view.js?v=20261128-1"></script>
   <script defer src="view/reason-view.js?v=20261128-1"></script>
-  <script defer src="view/controls-view.js?v=20261128-1"></script>
+  <script defer src="view/controls-view.js?v=20261129-1"></script>
   <script defer src="view/selection-view.js?v=20261128-1"></script>
-  <script defer src="app.js?v=20261128-21"></script>
+  <script defer src="app.js?v=20261129-1"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -108,6 +108,7 @@
     <div class="position-tools" role="group" aria-label="局面工具">
       <button type="button" id="importPosition"><svg class="icon" aria-hidden="true"><use href="#importIcon"/></svg>导入种子</button>
       <button type="button" id="exportPosition"><svg class="icon" aria-hidden="true"><use href="#exportIcon"/></svg>导出种子</button>
+      <button type="button" id="draftProof" aria-controls="proofPane" aria-pressed="false" hidden>显示推导</button>
       <button type="button" id="playPosition" aria-describedby="draftMarkStatus" hidden><svg class="icon" aria-hidden="true"><use href="#play"/></svg>载入游戏</button>
     </div>
     <p id="draftMarkStatus" class="status" role="status" hidden></p>

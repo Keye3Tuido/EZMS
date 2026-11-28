@@ -317,9 +317,10 @@ test('提交后自动刷新的线索可立即关闭，取消后不渲染旧结�
 test('求解一步落红标后按新局面刷新，并保留原模式和折叠状态',async()=>{
   const request=source.slice(source.indexOf('  async function requestHint('),source.indexOf('  function showReason('));
   const stage=source.slice(source.indexOf('  async function stageStep('),source.indexOf('  function pauseSolve()'));
-  const script=new Script([request,stage,
+  const availability=source.slice(source.indexOf('  function canPreviewProof()'),source.indexOf('  async function judge('));
+  const script=new Script([request,stage,availability,
     `const game={flags:new Set()}, events=[];
-    let run=0, auto=false, reasonCollapsed=true, proofMode=initialMode, proofReturn;
+    let run=0, auto=false, editing=false, reasonCollapsed=true, proofMode=initialMode, proofReturn;
     const gameRequests={busy:false};
     let proofVisible=initiallyVisible;
     const compactReason={matches:false};

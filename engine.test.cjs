@@ -2081,3 +2081,20 @@ test('可行的 7×7 数字草稿可在默认预算内生成完整雷图', () =>
     assert.equal(board.clues[v],value);
   }
 });
+
+
+test('7×7 数字草稿的最少线索验证能给出第一步并完成首轮确认', () => {
+  const {board:config,visible,flags}=positionSeeds.decode('S#2!!o###6$3$F$W%V%h%{');
+  for(const opening of [true,false]) {
+    const {status,move}=engine.hint(config,visible,[],flags,{opening});
+    assert.equal(status,'move');
+    assert.equal(move.sources.length,5);
+    assert.equal(move.positionMinimum,true);
+    const classified=engine.classify(config,visible,{nodeBudget:Infinity}).state;
+    assert.deepEqual(move.safe,[3,17,21,23,25,27,31,45]);
+    assert.ok(move.safe.every(v=>classified[v]==='safe') && move.mines.every(v=>classified[v]==='mine'));
+  }
+  const {board}=engine.publicBoard(config,visible);
+  const report=engine.verify(board,config,{certify:true,trace:true});
+  assert.ok(report.trace.some(step=>step.commit?.safe.length));
+});

@@ -367,6 +367,7 @@ function makeMinesInference(board,model) {
     for(const row of rows) if(row.source!==-1) for(const v of row.vs) degree[v]++;
     const order=[...frontier].sort((a,b)=>degree[b]-degree[a]||a-b);
     const free=unknown.filter(v=>!frontier.has(v) && v!==target);
+    const withoutTarget=unknown.filter(v=>v!==target);
     const total=rows.at(-1)?.source===-1 ? rows.at(-1) : null;
     const totalBit=total ? bits.at(-1) : 0n;
     let witness;
@@ -386,8 +387,9 @@ function makeMinesInference(board,model) {
       function assign(v,x) {values[v]=x;trail.push(v);}
       function undo(mark) {while(trail.length>mark) values[trail.pop()]=-1;}
       assign(target,1-value);
+      let quickBudget=4096;
       function search() {
-        if(--left<0) return null;
+        if(quickBudget--<=0 || --left<0) return null;
         const mark=trail.length;
         let changed;
         do {
@@ -420,7 +422,23 @@ function makeMinesInference(board,model) {
         undo(mark);
         return false;
       }
-      const result=search();
+      let result=search();
+      if(result===null) {
+        if(left<=0) {left=-1;return null;}
+        // 固定反例目标，用区域传递接手分支较多的子问题，并共用最少线索预算。
+        const reduced=active.map(row=>row.vs.includes(target) ?
+          {...row,vs:row.vs.filter(v=>v!==target),rhs:row.rhs-(1-value)} : row);
+        const invalid=reduced.some(row=>row.rhs<0 || row.rhs>row.vs.length);
+        const transfer=transferRows(visible,{rows:reduced,local:reduced.filter(row=>row.source!==-1 && row.vs.length),
+          unknown:withoutTarget,invalid},left,true);
+        if(transfer.status==='budget') {left=-1;return null;}
+        left-=Math.max(1,transfer.nodes);
+        result=transfer.status==='complete';
+        if(result) {
+          witness=transfer.bombs.map(Number);
+          witness[target]=1-value;
+        }
+      }
       if(result!==null) checked.set(selected,result?witness:null);
       return result;
     }

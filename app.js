@@ -581,6 +581,7 @@
     proofPanel.replaceChildren(element('p','proof-pending','正在推理…'));
   }
   function ready() { return !editing && game?.state === 'playing' && !generation.searching; }
+  function canPreviewProof() { return editing ? game?.current?.status==='deducible' : ready(); }
 
   async function judge(g) {
     if(g.judgment?.status==='complete') return g.judgment;
@@ -708,6 +709,7 @@
 
   function next() {
     const {p,visible,proven,flags} = game;
+    if(editing) return ask('hint',{p,visible,proven:[],flags:[],opening:true});
     return ask('hint',{p,visible,proven:[...proven].filter(v=>flags.has(v)),flags,opening:game.opened===game.original.opening.length,
       confirmed:game.manual ? [...game.manual.marked] : undefined});
   }
@@ -795,7 +797,7 @@
     const task=run, ticket=proofRequest={};
     try {
       const a=await next();
-      if(task===run && ready() && a && proofRequest===ticket) display(a,mode==='focus');
+      if(task===run && canPreviewProof() && a && proofRequest===ticket) display(a,mode==='focus');
     } finally {
       if(proofRequest===ticket) {
         proofRequest=undefined;
@@ -805,7 +807,7 @@
   }
 
   async function requestHint(trigger,mode) {
-    if(!ready() || auto || gameRequests.busy) return;
+    if(!(mode?canPreviewProof():ready()) || auto || gameRequests.busy) return;
     dismissSearchResult();
     clearSelection();
     if(mode) {
@@ -862,6 +864,9 @@
   observeToolLayout();
 
   function updateProofButtons() {
+    const draftShown=editing && proofVisible;
+    $('draftProof').setAttribute('aria-pressed',String(draftShown));
+    $('draftProof').textContent=draftShown?'隐藏推导':'显示推导';
     for(const [id,name] of [['focus','线索'],['hint','推导']]) {
       const button=$(id), shown=proofVisible && proofMode===id;
       button.setAttribute('aria-pressed',String(shown));
@@ -950,6 +955,7 @@
     if(result.status==='blocked') {feedback.sound('rejected');say('有雷的格子不能设为已开。','error');return;}
     feedback.sound(result.sound);
     if(result.status==='flag') {refreshDraftMarks();render();return;}
+    if(proofVisible) clearHint();
     if(tool==='mine') boardView.showSize(game);
     discardOpenedMarks(game,result.opened);
     scheduleVerification(); render(); say('');
@@ -1195,6 +1201,7 @@
   $('draftMines').oninput=()=>{
     const value=$('draftMines').valueAsNumber;
     draftMinesValid=editorModel.setMineCount(game,value);
+    if(proofVisible) clearHint();
     boardView.showSize(game); render(); scheduleVerification(); controls();
   };
   function chooseDigit(value) {
@@ -1209,6 +1216,10 @@
     $('digitPalette').append(button);
   }
   chooseDigit(digit);
+  $('draftProof').onclick=()=>{
+    if(proofVisible) closeProof();
+    else void requestHint($('draftProof'),'hint');
+  };
   $('playPosition').onclick=async()=>{
     if(!editing || gameRequests.busy || $('playPosition').disabled) return;
     try {

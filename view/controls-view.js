@@ -40,6 +40,7 @@ function makeControlsView({$,fields,icon}) {
     for (const id of ['gameMode','editMode','importPosition']) $(id).disabled = locked;
     $('exportPosition').disabled = locked || !game;
     $('playPosition').disabled = locked || !game || game.board.mines===game.visible.length || !!(game.numbers && !game.witness);
+    $('draftProof').disabled = locked || game?.current?.status!=='deducible';
     $('draftMines').disabled=locked;
     $('exportPosition').disabled ||= editing && !draftMinesValid;
     $('expandPosition').disabled=locked;
@@ -74,7 +75,7 @@ function makeControlsView({$,fields,icon}) {
     $('settings').hidden=next;
     if(next) closeSelection();
     $('selectionMenu').hidden=next;
-    for(const id of ['editorSettings','editTools','playPosition']) $(id).hidden=!next;
+    for(const id of ['editorSettings','editTools','draftProof','playPosition']) $(id).hidden=!next;
   }
 
   function showDraft(position) {
