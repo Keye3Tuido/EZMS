@@ -442,7 +442,8 @@ input, select { background: #fcfcfe; }
 #verificationStatus { min-height: 1.5em; margin: 0; font-size: 13px; }
 .edit-tools > .mode-switch { align-self: start; }
 .number-tools { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; flex-basis: 100%; }
-.number-tools label { width: 68px; }
+.number-tools label { width: 96px; }
+#draftMineStatus { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .digit-palette { display: grid; grid-template-columns: repeat(5, 32px); gap: 4px; }
 .digit-tool { min-height: 33px; width: 32px; padding: 0; font-variant-numeric: tabular-nums; }
 @media (min-width: 620px) { .digit-palette { grid-template-columns: repeat(10, 32px); } }

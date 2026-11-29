@@ -6,16 +6,16 @@
   <meta http-equiv="Cache-Control" content="no-store">
   <title>无猜扫雷EZMS</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=11">
-  <link rel="stylesheet" href="styles.css?v=20261129-1">
+  <link rel="stylesheet" href="styles.css?v=20261129-2">
   <link rel="stylesheet" href="game-motion.css?v=20261129-1">
   <script defer src="selection-expression.js?v=20261128-1"></script>
   <script defer src="region-selection.js?v=20261128-4"></script>
   <script defer src="radial-layout.js?v=20261128-3"></script>
   <script defer src="engine-board.js?v=20261128-1"></script>
-  <script defer src="engine-constraints.js?v=20261129-2"></script>
+  <script defer src="engine-constraints.js?v=20261129-3"></script>
   <script defer src="engine-inference.js?v=20261129-4"></script>
   <script defer src="engine-generation.js?v=20261129-6"></script>
-  <script defer src="engine.js?v=20261129-1"></script>
+  <script defer src="engine.js?v=20261129-2"></script>
   <script defer src="proof-format.js?v=20261128-2"></script>
   <script defer src="proof-renderer.js?v=20261129-1"></script>
   <script defer src="model/mark-model.js?v=20261129-1"></script>
@@ -31,11 +31,11 @@
   <script defer src="model/game-model.js?v=20261129-2"></script>
   <script defer src="model/editor-model.js?v=20261128-1"></script>
   <script defer src="view/board-overlays.js?v=20261128-1"></script>
-  <script defer src="view/board-view.js?v=20261128-1"></script>
-  <script defer src="view/reason-view.js?v=20261128-1"></script>
-  <script defer src="view/controls-view.js?v=20261129-3"></script>
+  <script defer src="view/board-view.js?v=20261129-1"></script>
+  <script defer src="view/reason-view.js?v=20261129-1"></script>
+  <script defer src="view/controls-view.js?v=20261129-4"></script>
   <script defer src="view/selection-view.js?v=20261128-1"></script>
-  <script defer src="app.js?v=20261129-5"></script>
+  <script defer src="app.js?v=20261129-6"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -135,7 +135,8 @@
             <button type="button" data-edit="flag" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#flag"/></svg>旗标</button>
             </div>
             <div id="numberTools" class="number-tools" hidden>
-              <label>总雷数<input id="draftMines" type="number" autocomplete="off" min="0" step="1" value="0"></label>
+              <label>总雷数<select id="draftMines" aria-describedby="draftMineStatus" disabled></select></label>
+              <span id="draftMineStatus" role="status"></span>
               <div id="digitPalette" class="digit-palette" role="group" aria-label="填入数字"></div>
             </div>
           </div>

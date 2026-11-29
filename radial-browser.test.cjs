@@ -493,10 +493,53 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       assert.equal(await page(`q('board').querySelector('[data-cell="1"]').textContent`),'1');
       await page(`q('editTools').querySelector('[data-draft="numbers"]').click()`);
       assert.equal(await page("q('numberTools').hidden"),false);
-      await page(`q('draftMines').value=2;q('draftMines').dispatchEvent(new Event('input'))`);
+      await until(()=>page("!q('draftMines').disabled && !!q('draftMines').querySelector('option[value=\"2\"]')"),'未计算出可选总雷数');
+      await page(`q('draftMines').value=2;q('draftMines').dispatchEvent(new Event('change'))`);
       assert.equal(await page("q('totalMines').textContent"),'2 雷');
       await click('gameMode');
       assert.deepEqual(await snapshot(),playing);
+    });
+
+    await t.test('数字草稿实时更新精确总雷数并保留有效选择',async()=>{
+      await loadGame();
+      await click('editMode');
+      const seed=await page(`(() => {
+        const codec=makePositionSeeds(makeMinesEngine().adj);
+        return codec.encode(codec.numbers(4,4,4,'.....3.21..2.11.'));
+      })()`);
+      await page(`q('importPosition').click();q('positionSeedText').value=${JSON.stringify(seed)};q('confirmImport').click()`);
+      const options=()=>page(`[...q('draftMines').options].map(o=>o.value).filter(Boolean)`);
+      await until(async()=> (await options()).join(',')==='3,5,6','离散的总雷数未显示');
+      assert.equal(await page("q('draftMines').value"),'');
+      assert.equal(await page("q('totalMines').textContent"),'— 雷');
+      assert.equal(await page("q('playPosition').disabled"),true);
+      await page(`q('draftMines').value='5';q('draftMines').dispatchEvent(new Event('change'))`);
+      assert.equal(await page("q('totalMines').textContent"),'5 雷');
+      await page(`q('digitPalette').querySelector('[data-digit="-1"]').click();
+        q('board').querySelector('[data-cell="5"]').click()`);
+      await until(async()=> (await options()).length>3,'盖回数字后没有更新总雷数');
+      assert.equal(await page("q('draftMines').value"),'5');
+      await page(`q('editWidth').value=3;q('editHeight').value=1;q('blankPosition').click()`);
+      await until(async()=> (await options()).join(',')==='0,1,2,3','空白草稿未提供所有总雷数');
+      await page(`q('digitPalette').querySelector('[data-digit="2"]').click();q('board').querySelector('[data-cell="1"]').click()`);
+      await until(()=>page("q('draftMines').value==='2' && q('totalMines').textContent==='2 雷'"),'唯一总雷数未自动选中');
+    });
+
+    await t.test('总雷数计算超出预算仍可原样导出数字草稿',async()=>{
+      await loadGame();
+      await click('editMode');
+      const seed=await page(`(() => {
+        const {adj,random}=makeMinesBoard(), codec=makePositionSeeds(adj);
+        const ns=adj(60,60), r=random(432), bombs=ns.map(()=>r(100)<22);
+        const digits=ns.map((row,i)=>!bombs[i] && r(100)<30?row.filter(v=>bombs[v]).length:'.').join('');
+        return codec.encode(codec.numbers(60,60,bombs.filter(Boolean).length,digits));
+      })()`);
+      await page(`q('importPosition').click();q('positionSeedText').value=${JSON.stringify(seed)};q('confirmImport').click()`);
+      await until(()=>page("!q('seedDialog').open && q('reasonStatus').dataset.state==='total-budget'"),'未复现总雷数预算耗尽');
+      assert.equal(await page("q('playPosition').disabled"),true);
+      assert.equal(await page("q('exportPosition').disabled"),false);
+      await page("q('exportPosition').click()");
+      assert.equal(await page("q('positionSeedText').value"),seed);
     });
 
     await t.test('标雷切换等待数字草稿验证，矛盾确认前保留原草稿',async()=>{
@@ -554,13 +597,13 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
         await page(`${mine}.click()`);
         assert.equal(await page("q('board').querySelectorAll('.edit-mine').length"),1);
 
-        const invalid=await numericSeed(0,'.2.');
-        await importDraft(invalid);
-        await page('draftTest.pending.release()');
-        await until(()=>page(`q('reasonStatus').dataset.state==='invalid' && !${mine}.disabled`),'未收到矛盾验证结果');
+        const invalid=await numericSeed(0,'2..');
+        await page(`q('importPosition').click();q('positionSeedText').value=${JSON.stringify(invalid)};q('confirmImport').click()`);
+        await until(()=>page(`!q('seedDialog').open && q('reasonStatus').dataset.state==='invalid-digits' && !${mine}.disabled`),
+          '未收到数字矛盾结果');
         await page(`${mine}.click()`);
         assert.equal(await page('draftTest.prompts'),1);
-        assert.deepEqual(await digits(),[['1','2']]);
+        assert.deepEqual(await digits(),[['0','2']]);
       } finally {
         await page('window.Worker=draftTest.Worker;window.confirm=draftTest.confirm;delete window.draftTest');
       }

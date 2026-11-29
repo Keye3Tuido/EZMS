@@ -8,7 +8,8 @@ function makeReasonView({$,element,format,chip,steps,regionChips}) {
     const texts={deducible:current?.clues?'有确定结论':'有确定结论，尚无可展示的最少线索推导',blocked:'无可解格',
       invalid:'数字与总雷数互相矛盾',budget:'尚未完成验证',finished:'所有安全格已开',error:'验证未完成',
       confirmed:'本轮已标齐，可以开格并插旗',
-      'invalid-total':'请输入有效的总雷数','no-safe-cell':'局面至少需要一个安全格'};
+      'invalid-total':'请选择一个可行的总雷数','invalid-digits':'现有数字无法同时成立',
+      'total-budget':'尚未算完可行总雷数','total-error':'可行总雷数计算失败','no-safe-cell':'局面至少需要一个安全格'};
     $('currentStatus').textContent=game?(current?texts[current.status]:'正在验证当前线索…'):'暂无棋局';
     $('reasonStatus').dataset.state=current?.status??'';
     $('currentSafe').textContent=count(current?.safe);
@@ -21,7 +22,7 @@ function makeReasonView({$,element,format,chip,steps,regionChips}) {
     $('multiClueRatio').textContent=ratio==null?'—':`${Number((ratio*100).toFixed(2))}%`;
     $('expandPosition').hidden=current?.status!=='blocked' || !!(game.numbers && !game.witness);
     const check=$('verificationStatus');
-    const showCheck=game && !['finished','invalid','invalid-total','no-safe-cell'].includes(current?.status);
+    const showCheck=game && !['finished','invalid','invalid-total','invalid-digits','total-budget','total-error','no-safe-cell'].includes(current?.status);
     check.textContent=!showCheck?'':verification?.status==='passed' ? (game.numbers?'可行雷图的无猜验证通过':'无猜验证通过') :
       verification?.status==='stuck' ? '技巧推导卡住，未证实无猜可解' :
       verification ? '未能证实无猜可解' : '正在验证无猜通关…';

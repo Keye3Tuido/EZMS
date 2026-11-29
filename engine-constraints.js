@@ -49,7 +49,7 @@ function makeMinesConstraints(board) {
         add(vs,rhs,i);
       } else if(!marks.has(i) && !knownSafe?.has(i)) unknown.push(i);
     }
-    add(unknown,p.mines-marks.size,-1);
+    if(p.mines!==undefined) add(unknown,p.mines-marks.size,-1);
     return {rows,local,unknown,frontier,invalid};
   }
 
@@ -61,7 +61,12 @@ function makeMinesConstraints(board) {
     return transferRows(visible,constraints(p,visible,proven,adj(p.w,p.h),knownSafe),nodeBudget);
   }
 
-  function transferRows(visible,{rows,local,unknown,invalid},budget,witnessOnly=false) {
+  function transferRows(visible,context,budget,witnessOnly=false) {
+    return transferCounts(visible,context,budget,witnessOnly?'witness':'cells');
+  }
+
+  function transferCounts(visible,{rows,local,unknown,invalid},budget,mode) {
+    const witnessOnly=mode==='witness', totalsOnly=mode==='totals';
     const state=visible.map(v=>v>=0?'open':'unknown');
     let nodes=0, reverseEdges=0;
     const result=status=>({status,state,nodes,depth:0,maxDepth:0});
@@ -96,8 +101,8 @@ function makeMinesConstraints(board) {
     const allCounts=size=>(2n<<BigInt(size))-1n;
     const countMask=total===undefined ? -1n : allCounts(total);
     const counts=bits=>{
-      const values=[];
-      for(let n=0;bits;bits>>=1n,n++) if(bits&1n) values.push(n);
+      const values=[], binary=bits.toString(2);
+      for(let n=0;n<binary.length;n++) if(binary[binary.length-1-n]==='1') values.push(n);
       return values;
     };
     function combine(a,b) {
@@ -151,22 +156,33 @@ function makeMinesConstraints(board) {
             const support=(from.counts<<BigInt(k))&countMask;
             if(!support) continue;
             // 每条前向保留的边都会在反向扫描时再访问一次，提前留出这一节点。
-            if(nodes+reverseEdges>=budget) return result('budget');
-            reverseEdges++;
+            if(!totalsOnly) {
+              if(nodes+reverseEdges>=budget) return result('budget');
+              reverseEdges++;
+            }
             const values=nextActive.map(id=>need(id)-(affected.has(id)?k:0));
             const key=values.join(',');
             if(!next.has(key)) next.set(key,{counts:0n,values,edges:[]});
             const to=next.get(key);
             to.counts|=support;
-            from.edges.push({to,k});
+            if(!totalsOnly) from.edges.push({to,k});
           }
         }
         if(!next.size) return result('invalid');
-        layers.push({states,cells});
+        if(!totalsOnly) layers.push({states,cells});
         states=next;
         active=nextActive;
       }
       tables.push({layers,end:states.get('')});
+    }
+    if(totalsOnly) {
+      // 只合并各独立分区的可行雷数，无需保留格子投影或回溯路径。
+      let possible=allCounts(outside.length);
+      for(const {end} of tables) {
+        possible=combine(possible,end.counts);
+        if(possible===null) return {status:'budget'};
+      }
+      return {status:'complete',values:counts(possible)};
     }
     const prefix=[1n], suffix=Array(tables.length+1);
     suffix[tables.length]=allCounts(outside.length)&countMask;
@@ -251,6 +267,41 @@ function makeMinesConstraints(board) {
       state[v]=safe && mine?'either':safe?'safe':'mine';
     }
     return result('complete');
+  }
+
+  function possibleMineTotals({w,h},visible,budget=1000000) {
+    if(visible.every(value=>value<0)) {
+      return {status:'complete',values:Array.from({length:visible.length+1},(_,mines)=>mines)};
+    }
+    const ns=adj(w,h), mines=new Set(), safe=new Set();
+    let context=constraints({},visible,mines,ns,safe);
+    if(context.invalid) return {status:'invalid'};
+    // 传播 0 和满雷约束，避免大片已确定区域把互不相干的子问题连在一起。
+    const byCell=new Map(), settled=[];
+    for(const {rhs,vs} of context.local) {
+      const row={rhs,vs,free:vs.length};
+      if(rhs===0 || rhs===row.free) settled.push(row);
+      for(const v of vs) {
+        if(!byCell.has(v)) byCell.set(v,[]);
+        byCell.get(v).push(row);
+      }
+    }
+    for(const {rhs,vs} of settled) {
+      const mine=Number(rhs>0);
+      for(const v of vs) {
+        if(mines.has(v) || safe.has(v)) continue;
+        (mine?mines:safe).add(v);
+        for(const row of byCell.get(v)) {
+          row.free--;
+          row.rhs-=mine;
+          if(row.rhs<0 || row.rhs>row.free) return {status:'invalid'};
+          if(row.free && (row.rhs===0 || row.rhs===row.free)) settled.push(row);
+        }
+      }
+    }
+    if(mines.size || safe.size) context=constraints({},visible,mines,ns,safe);
+    const {status,values}=transferCounts(visible,context,budget,'totals');
+    return status==='complete' ? {status,values:values.map(count=>count+mines.size)} : {status};
   }
 
   function classifyRows(visible,context,nodeBudget,grouped=false,witnessOnly=false) {
@@ -547,7 +598,7 @@ function makeMinesConstraints(board) {
     return {status:cells.every(v=>classification.state[v]==='safe')?'safe':'unknown'};
   }
 
-  return {split,equivalentGroups,constraints,classify,transfer,transferRows,classifyRows,selectionTotals,gate};
+  return {split,equivalentGroups,constraints,classify,transfer,transferRows,classifyRows,possibleMineTotals,selectionTotals,gate};
 }
 
 if(typeof module!=='undefined') module.exports=makeMinesConstraints;

@@ -1942,6 +1942,16 @@ test('拼接和闭环都没有开局时继续通用棋局构造', () => {
   assert.deepEqual(engine.verify(current.candidate.board,p,{certify:true}),current.candidate.report);
 });
 
+test('数字草稿精确列出总雷数，包括取值之间有空档的局面', () => {
+  const p={w:4,h:4};
+  const visible=[-1,-1,-1,-1,-1,3,-1,2,1,-1,-1,2,-1,1,1,-1];
+  assert.deepEqual(engine.possibleMineTotals({...p,mines:4},visible),{status:'complete',values:[3,5,6]});
+  assert.deepEqual(engine.possibleMineTotals({w:3,h:1},[-1,2,-1]),{status:'complete',values:[2]});
+  assert.deepEqual(engine.possibleMineTotals({w:3,h:1},[2,-1,-1]),{status:'invalid'});
+  assert.deepEqual(engine.possibleMineTotals({w:3,h:1},[-1,-1,-1]),{status:'complete',values:[0,1,2,3]});
+  assert.deepEqual(engine.possibleMineTotals(p,visible,0),{status:'budget'});
+});
+
 test('二分搜索保留已验证候选，达标后采用合成棋局', () => {
   const p={w:20,h:20,minAverage:1,minMultiPercent:0,minPeakClues:15};
   const generator=engine.generate(p,2);

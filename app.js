@@ -12,7 +12,7 @@
   const fields = ['width', 'height', 'minAverage', 'minMultiPercent', 'minPeakClues'];
   let game, auto = false, run = 0;
   let editing=false, editTool='mine';
-  let digit=1, draftMinesValid=true;
+  let digit=1, draftTotals, draftTotalsJob;
   let verificationWorker, verificationTimer;
   let draftMarkJob, draftMarkJudgment;
   const proofTargets=new WeakMap(), proofRows=new WeakMap();
@@ -88,7 +88,8 @@
 
   function controls() {
     controlsView.controls({game,editing,auto,busy:gameRequests.busy,searching:generation.searching,
-      candidate:generation.candidate,hasParkedGame:!!editorModel.parkedGame,draftMinesValid,proofPending:!!proofRequest},
+      candidate:generation.candidate,hasParkedGame:!!editorModel.parkedGame,draftMinesValid:canUseDraftTotal(),
+      draftTotals,proofPending:!!proofRequest},
     {batchControls,updateSelectionAxes,selectionHistoryControls,updateSolveControl});
   }
 
@@ -203,6 +204,7 @@
     stopAuto();
     dismissSearchResult();
     game=position;
+    resetDraftTotals();
     selectionHistory=game?.selection??regionSelection.history();
     setSelectionMode();
     hoveredSelection=focusedSelection=undefined;
@@ -233,7 +235,7 @@
 
   function render() {
     batchControls();
-    boardView.render(game,editing,proofHighlight,activeSelectionClues);
+    boardView.render(game,editing,proofHighlight,activeSelectionClues,canUseDraftTotal());
     if(selectionHistory.weights.size || selectionHistory.clueWeights.size) {
       updateSelectionReadout();
       updateProofPreview();
@@ -918,7 +920,6 @@
 
   function mountDraft(position) {
     editorModel.draft=position;
-    draftMinesValid=true;
     controlsView.showDraft(position);
     mount(position);
   }
@@ -934,7 +935,7 @@
       } catch(error) {say(error instanceof RangeError?'浏览器无法分配此棋盘，请缩小尺寸。':error.message,'error');return;}
       editorModel.parkedGame=game;
       setMode(next); mountDraft(position);
-    } else {setMode(next);draftMinesValid=true;mount(editorModel.parkedGame);}
+    } else {setMode(next);mount(editorModel.parkedGame);}
     say('');
   }
 
@@ -959,6 +960,7 @@
     if(result.status==='flag') {refreshDraftMarks();render();return;}
     if(proofVisible) clearHint();
     if(tool==='mine') boardView.showSize(game);
+    if(tool==='number') resetDraftTotals();
     discardOpenedMarks(game,result.opened);
     scheduleVerification(); render(); say('');
   }
@@ -980,6 +982,46 @@
       `${format.coordinate(cell,board.w)} 的${names[mark]}${conflict?'与公开线索冲突':'尚不能由公开线索证实'}`);
     if(issues.length>details.length) details.push(`另有 ${issues.length-details.length} 处`);
     return `${details.join('；')}。`;
+  }
+
+  function canUseDraftTotal() {
+    return !editing || !game?.numbers || !!draftTotals?.values?.includes(game.board.mines);
+  }
+
+  function resetDraftTotals() {
+    if(draftTotalsJob) {
+      clearTimeout(draftTotalsJob.timer);
+      draftTotalsJob.worker?.terminate();
+      draftTotalsJob=null;
+    }
+    draftTotals=undefined;
+  }
+
+  function calculateDraftTotals(g) {
+    if(draftTotalsJob) return;
+    const job=draftTotalsJob={};
+    function receive(result) {
+      if(draftTotalsJob!==job || game!==g) return;
+      job.worker?.terminate();
+      draftTotalsJob=null;
+      draftTotals=result;
+      if(result.values?.length===1 && !canUseDraftTotal()) editorModel.setMineCount(g,result.values[0]);
+      scheduleVerification();
+      render();
+    }
+    job.timer=setTimeout(()=>{
+      try {
+        const {w,h}=g.board;
+        const task=job.worker=background(`const engine=makeMinesEngine();
+          onmessage=({data:{p,visible}})=>{
+            try {postMessage(engine.possibleMineTotals(p,visible));}
+            catch {postMessage({status:'error'});}
+          };`);
+        task.onmessage=({data})=>receive(data);
+        task.onerror=task.onmessageerror=()=>receive({status:'error'});
+        task.postMessage({p:{w,h},visible:g.visible});
+      } catch {receive({status:'error'});}
+    },45);
   }
 
   function cancelDraftMarkJob() {
@@ -1005,8 +1047,8 @@
     if(!g.flags.size && !red.size) {
       cancelDraftMarkJob();
       show('草稿标记校验：无旗子或红标。');
-    } else if(g.numbers && !draftMinesValid) {
-      show('草稿标记校验：请输入有效的总雷数。','error');
+    } else if(g.numbers && !canUseDraftTotal()) {
+      show('选定总雷数后核对草稿标记。');
     } else if(g.board.mines===g.visible.length) {
       show('草稿标记校验：游戏局面至少需要一个安全格。','error');
     } else if(draftMarkJudgment) {
@@ -1067,10 +1109,14 @@
     verificationWorker=null;
     const g=game;
     const needsOpeningVerification=g && !editing && !g.openingVerification;
-    if(!g || g.current && g.verification && !needsOpeningVerification) {showVerification();return;}
-    if(editing && g.numbers && !draftMinesValid) {
-      g.current={status:'invalid-total'}; showVerification(); controls(); return;
+    if(editing && g?.numbers && !canUseDraftTotal()) {
+      if(!draftTotals) calculateDraftTotals(g);
+      const status={invalid:'invalid-digits',complete:'invalid-total',budget:'total-budget',error:'total-error'}[draftTotals?.status];
+      g.current=status?{status}:undefined;
+      g.witness=draftTotals?.status==='invalid'?null:undefined;
+      showVerification(); controls(); return;
     }
+    if(!g || g.current && g.verification && !needsOpeningVerification) {showVerification();return;}
     if(g.board.mines===g.visible.length && (!g.numbers || !g.opened)) {
       g.current={status:'no-safe-cell'}; showVerification(); controls(); return;
     }
@@ -1193,7 +1239,7 @@
       } else if(game.witness) {
         mountDraft(positionGame({...copyPosition(game),board:game.witness,numbers:false}));
       } else if(game.witness===null) {
-        if(!confirm('当前数字与总雷数互相矛盾。切换为标雷并新建空白局面？')) return;
+        if(!confirm('当前数字无法构成可行雷图。切换为标雷并新建空白局面？')) return;
         mountDraft(positionGame(seeds.create(w,h)));
       } else {
         if(game.current) say('尚未取得可用雷图，已保留数字草稿。','error');
@@ -1206,11 +1252,13 @@
     editTool=button.dataset.edit;
     for(const item of $('mineTools').querySelectorAll('[data-edit]')) item.setAttribute('aria-pressed',String(item===button));
   };
-  $('draftMines').oninput=()=>{
-    const value=$('draftMines').valueAsNumber;
-    draftMinesValid=editorModel.setMineCount(game,value);
+  $('draftMines').onchange=()=>{
+    const choice=$('draftMines').value;
+    if(choice==='') return;
+    const value=Number(choice);
+    if(!draftTotals?.values?.includes(value) || !editorModel.setMineCount(game,value)) return;
     if(proofVisible) clearHint();
-    boardView.showSize(game); render(); scheduleVerification(); controls();
+    scheduleVerification(); render(); controls();
   };
   function chooseDigit(value) {
     digit=value;
@@ -1251,6 +1299,7 @@
     g.visible=result.visible; g.opened+=result.cells.length;
     discardOpenedMarks(g,result.cells);
     if(editing) {
+      if(g.numbers) resetDraftTotals();
       g.board.opening=g.visible.flatMap((n,i)=>n>=0?[i]:[]);
       g.board.first=g.board.opening[0]??0;
     } else {

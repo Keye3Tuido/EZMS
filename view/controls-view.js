@@ -31,7 +31,7 @@ function makeControlsView({$,fields,icon}) {
     useCandidate.textContent=searching?'停止并采用候选':'采用候选';
   }
 
-  function controls({game,editing,auto,busy,searching,candidate,hasParkedGame,draftMinesValid,proofPending},
+  function controls({game,editing,auto,busy,searching,candidate,hasParkedGame,draftMinesValid,draftTotals,proofPending},
     {batchControls,updateSelectionAxes,selectionHistoryControls,updateSolveControl}) {
     const live = game?.state === 'playing', locked = searching || auto || busy;
     for (const id of fields) $(id).disabled = searching;
@@ -41,13 +41,14 @@ function makeControlsView({$,fields,icon}) {
     $('exportPosition').disabled = locked || !game;
     $('playPosition').disabled = locked || !game || game.board.mines===game.visible.length || !!(game.numbers && !game.witness);
     $('draftProof').disabled = locked || game?.current?.status!=='deducible';
-    $('draftMines').disabled=locked;
-    $('exportPosition').disabled ||= editing && !draftMinesValid;
+    if(editing && game?.numbers) showDraftMineTotals(draftTotals,draftMinesValid ? game.board.mines : undefined,locked);
+    // 完整结果确认旧值不可用时，先选一个可行值。未算完的草稿仍可保存。
+    $('exportPosition').disabled ||= !draftMinesValid && draftTotals?.status==='complete';
     $('expandPosition').disabled=locked;
     batchControls();
     for (const control of $('editorSettings').elements) control.disabled = locked;
     $('copyGamePosition').disabled = locked || !hasParkedGame;
-    const checkingDraft=editing && game?.numbers && !game.current;
+    const checkingDraft=editing && game?.numbers && (!game.current || !draftMinesValid && game.witness!==null);
     for (const button of $('editTools').querySelectorAll('button')) {
       const waitsForDraft=checkingDraft && button.dataset.draft==='mine';
       button.disabled = waitsForDraft || locked && !(editing && button.matches('[data-draft], [data-edit]'));
@@ -81,11 +82,27 @@ function makeControlsView({$,fields,icon}) {
     for(const id of ['editorSettings','editTools','draftProof','playPosition']) $(id).hidden=!next;
   }
 
+  let shownDraftTotals;
+  function showDraftMineTotals(result,selected,locked) {
+    const select=$('draftMines');
+    if(shownDraftTotals!==result || !select.options.length) {
+      shownDraftTotals=result;
+      const placeholder={complete:'请选择',invalid:'无可行值',budget:'尚未算出',error:'计算失败'}[result?.status]??'计算中…';
+      const prompt=new Option(placeholder,'');
+      prompt.disabled=true;
+      const options=document.createDocumentFragment();
+      options.append(prompt);
+      for(const n of result?.values??[]) options.append(new Option(String(n),String(n)));
+      select.replaceChildren(options);
+      $('draftMineStatus').textContent=result?.status==='complete' ? `共 ${result.values.length} 个可行总雷数。` : placeholder;
+    }
+    select.value=selected===undefined?'':String(selected);
+    select.disabled=locked || result?.status!=='complete';
+  }
+
   function showDraft(position) {
     $('editWidth').value=position.board.w;
     $('editHeight').value=position.board.h;
-    $('draftMines').max=position.visible.length;
-    $('draftMines').value=position.board.mines;
     $('mineTools').hidden=position.numbers;
     $('numberTools').hidden=!position.numbers;
     for(const button of $('editTools').querySelectorAll('[data-draft]')) button.setAttribute('aria-pressed',String((button.dataset.draft==='numbers')===position.numbers));

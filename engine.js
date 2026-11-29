@@ -9,11 +9,11 @@ function makeMinesEngine(factories) {
   const inference=makeInference(board,model);
   const generation=makeGeneration(board,model,inference);
   const {adj,candidate,opening,reveal,numberAction}=board;
-  const {equivalentGroups,classify,transfer,selectionTotals,gate}=model;
+  const {equivalentGroups,classify,transfer,possibleMineTotals,selectionTotals,gate}=model;
   const {analyze,minimumProof,enumerateNoGuess,confirmationTargets,advance,verify,hint,inspect,expand,publicBoard,materialize}=inference;
   const {composeClues,difficultyDefaults,generationRanking,generationSchedule,composeClueSearch,generate}=generation;
   return {version:22,adj,candidate,opening,reveal,numberAction,analyze,equivalentGroups,minimumProof,classify,transfer,
-    enumerateNoGuess,composeClues,selectionTotals,confirmationTargets,gate,advance,verify,hint,inspect,expand,
+    enumerateNoGuess,composeClues,possibleMineTotals,selectionTotals,confirmationTargets,gate,advance,verify,hint,inspect,expand,
     publicBoard,materialize,difficultyDefaults,generationRanking,generationSchedule,composeClueSearch,generate};
 }
 

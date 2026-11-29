@@ -54,7 +54,7 @@ function makeBoardView({$,format,icon,element,feedback,overlays,inkGlyph,selectB
     $('time').textContent = game?.started == null ? '0' : String(Math.floor(((game.ended ?? Date.now()) - game.started)/1000));
   }
 
-  function render(game,editing,highlight,activeSelectionClues) {
+  function render(game,editing,highlight,activeSelectionClues,hasTotal=true) {
     const {board,visible,flags,state,focus} = game;
     const first=new Set(board.opening), proofClues=new Set(highlight?.sources);
     const proofSafe=new Set(highlight?.safe), proofMines=new Set(highlight?.mines);
@@ -95,7 +95,9 @@ function makeBoardView({$,format,icon,element,feedback,overlays,inkGlyph,selectB
       b.tabIndex = i === focus ? 0 : -1;
       b.setAttribute('aria-label',`${format.coordinate(i,board.w)} ${label}${first.has(i) ? '，开局给出' : ''}${confirmed==='mine'?'，已确认有雷':confirmed==='safe'?'，已确认安全':red?`，红色笔记：${red.symbol==='x'?'雷':'安全'}`:''}${blue?`，蓝色 ${blue.symbol}${blue.level>1?` ${blue.level} 层`:''}`:''}${archived?`，绿色持久标${archived.symbol==='o'?'雷':'安全'}`:''}`);
     }
-    $('remaining').textContent = !editing && state === 'won' ? '0' : board.mines-flags.size;
+    const total=$('totalMines'), totalText=hasTotal?`${board.mines} 雷`:'— 雷';
+    if(total.textContent!==totalText) total.textContent=totalText;
+    $('remaining').textContent = !hasTotal?'—':!editing && state === 'won' ? '0' : board.mines-flags.size;
     $('totalMines').classList.toggle('clue-total', !!highlight?.sources.includes(-1));
     overlays.paintInk(game,editing);
     time(game);

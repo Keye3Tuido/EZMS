@@ -7,7 +7,7 @@ files:
 - name: board-view.js
   purpose: 创建棋盘坐标和格子，显示数字、旗标、当前焦点及计时
 - name: controls-view.js
-  purpose: 同步表单、工具可用性、搜索状态和操作提示
+  purpose: 同步表单、工具可用性、搜索状态、操作提示和草稿的可行总雷数
 - name: ink-view.js
   purpose: 生成笔迹路径和标记符号，并定位棋盘格子
 - name: reason-view.js
