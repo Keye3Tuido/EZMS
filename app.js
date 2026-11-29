@@ -14,7 +14,6 @@
   let editing=false, editTool='mine';
   let digit=1, draftTotals, draftTotalsJob;
   let verificationWorker, verificationTimer;
-  let draftMarkJob, draftMarkJudgment;
   const proofTargets=new WeakMap(), proofRows=new WeakMap();
   const {chip,steps,regionChips,proofPreview}=makeProofRenderer({
     element,format,equivalentGroups:engine.equivalentGroups,proofTargets,proofRows,
@@ -950,14 +949,18 @@
     say(blank?'已新建空白局面。':'已调整棋盘尺寸。');
   }
 
-  function editCell(i,marking=false,value=digit) {
+  function activateCell(i,marking) {
+    if(editing) editCell(i,marking?'flag':game.numbers?'number':editTool);
+    else play(i,marking);
+  }
+
+  function editCell(i,tool,value=digit) {
     if(!editing || gameRequests.busy) return;
-    const tool=marking?'flag':game.numbers?'number':editTool;
     const result=editorModel.edit(game,i,tool,value);
     if(result.status==='unchanged') {feedback.sound('click');return;}
     if(result.status==='blocked') {feedback.sound('rejected');say('有雷的格子不能设为已开。','error');return;}
     feedback.sound(result.sound);
-    if(result.status==='flag') {refreshDraftMarks();render();return;}
+    if(result.status==='flag') {render();return;}
     if(proofVisible) clearHint();
     if(tool==='mine') boardView.showSize(game);
     if(tool==='number') resetDraftTotals();
@@ -1024,60 +1027,6 @@
     },45);
   }
 
-  function cancelDraftMarkJob() {
-    if(!draftMarkJob) return;
-    clearTimeout(draftMarkJob.timer);
-    draftMarkJob.worker?.terminate();
-    draftMarkJob=null;
-  }
-
-  function refreshDraftMarks(publicChanged=false) {
-    const label=$('draftMarkStatus'), g=game;
-    if(publicChanged) {
-      cancelDraftMarkJob();
-      draftMarkJudgment=null;
-    }
-    label.hidden=!editing || !g;
-    if(label.hidden) return;
-    const red=g.notes.layers.red;
-    function show(text,tone='') {
-      label.dataset.tone=tone;
-      if(label.textContent!==text) label.textContent=text;
-    }
-    if(!g.flags.size && !red.size) {
-      cancelDraftMarkJob();
-      show('草稿标记校验：无旗子或红标。');
-    } else if(g.numbers && !canUseDraftTotal()) {
-      show('选定总雷数后核对草稿标记。');
-    } else if(g.board.mines===g.visible.length) {
-      show('草稿标记校验：游戏局面至少需要一个安全格。','error');
-    } else if(draftMarkJudgment) {
-      const issue=positionMarkIssue(draftMarkJudgment,g.board,g.flags,red);
-      show(`草稿标记校验：${issue || '旗子和红标均可由公开线索证实。'}`,issue?'error':'success');
-    } else {
-      show('正在核对草稿中的旗子和红标…');
-      if(draftMarkJob) return;
-      const job=draftMarkJob={timer:setTimeout(()=>{
-        function receive(result) {
-          if(job!==draftMarkJob || g!==game || !editing) return;
-          cancelDraftMarkJob();
-          draftMarkJudgment=result;
-          refreshDraftMarks();
-        }
-        try {
-          const task=job.worker=background(`const engine=makeMinesEngine();
-            onmessage=({data:{p,visible}})=>{
-              try {postMessage(engine.classify(p,visible,{nodeBudget:Infinity}));}
-              catch {postMessage({status:'error'});}
-            };`);
-          task.onmessage=({data})=>receive(data);
-          task.onerror=()=>receive({status:'error'});
-          task.postMessage({p:g.p,visible:g.visible});
-        } catch {receive({status:'error'});}
-      },160)};
-    }
-  }
-
   async function prepareGame(position,p,witness) {
     const {board,visible,flags=[],notes=[]}=position;
     if(board.mines===visible.length) throw Error('游戏局面至少需要一个安全格。');
@@ -1103,7 +1052,6 @@
   }
 
   function scheduleVerification() {
-    refreshDraftMarks(true);
     clearTimeout(verificationTimer);
     verificationWorker?.terminate();
     verificationWorker=null;
@@ -1353,7 +1301,6 @@
   const input = makeBoardInput({$,icon,say,sound:feedback.sound,canAct:()=>!!game && !generation.searching && !gameRequests.busy && !auto && (editing || ready()),getGame:()=>game,changed:(cells,kind)=>{
     if(game) {
       dismissSearchResult();
-      if(editing) refreshDraftMarks();
       render();
       if(cells.length) feedback.tile(editing?'ink':'blue',boardView.buttons[cells.at(-1)]);
       feedback.sound(kind,cells.length || 1);
@@ -1523,6 +1470,28 @@
   });
 
   const board = $('board');
+  const editorShortcutTools=new Map([['m','mine'],['o','open'],['f','flag']]);
+  document.addEventListener('keydown',e=>{
+    if(!editing || gameRequests.busy || $('seedDialog').open || e.defaultPrevented || e.isComposing ||
+       e.ctrlKey || e.metaKey || e.altKey || e.target.isContentEditable || e.target.closest('input,textarea,select')) return;
+    let tool, value;
+    if(game.numbers) {
+      if(/^[0-8]$/.test(e.key)) value=Number(e.key);
+      else if(e.key==='Delete' || e.key==='Backspace') value=-1;
+      else return;
+      tool='number';
+    } else {
+      if(input.writing) return;
+      tool=editorShortcutTools.get(e.key.toLowerCase());
+      if(!tool) return;
+    }
+    const cell=board.querySelector('[data-cell]:hover') ?? e.target.closest('[data-cell]');
+    if(!cell || !board.contains(cell)) return;
+    e.preventDefault();
+    if(e.repeat) return;
+    dismissSearchResult();
+    editCell(Number(cell.dataset.cell),tool,value);
+  });
   const touchFlagHold=320;
   let flagDrag, inkDrag, skipDragClick=false;
   board.addEventListener('touchstart',e=>{
@@ -1628,7 +1597,7 @@
     const i=Number(b.dataset.cell);
     if(selectBoardCell(i)) return;
     if(input.stamp(i)) return;
-    (editing?editCell:play)(i,e.shiftKey);
+    activateCell(i,e.shiftKey);
   });
   board.addEventListener('contextmenu',e=>{
     const b=e.target.closest('[data-cell]'); if (b) {
@@ -1638,16 +1607,12 @@
       const i=Number(b.dataset.cell);
       if(selectBoardCell(i)) return;
       if(input.erase(i)) return;
-      (editing?editCell:play)(i,true);
+      activateCell(i,true);
     }
   });
   board.addEventListener('keydown',e=>{
     const b=e.target.closest('[data-cell]'); if (!b || !game) return;
     const i=Number(b.dataset.cell), w=game.board.w;
-    if(editing && game.numbers && (/^[0-8]$/.test(e.key) || ['Delete','Backspace'].includes(e.key))) {
-      dismissSearchResult();
-      e.preventDefault(); editCell(i,false,/^[0-8]$/.test(e.key)?Number(e.key):-1); return;
-    }
     let n=i;
     switch (e.key) {
       case 'ArrowLeft': if(i%w) n--; break;
@@ -1655,10 +1620,11 @@
       case 'ArrowUp': if(i>=w) n-=w; break;
       case 'ArrowDown': if(i+w<boardView.buttons.length) n+=w; break;
       case 'f': case 'F':
+        if(editing && !game.numbers) return;
         e.preventDefault();
         dismissSearchResult();
         if(selectBoardCell(i)) return;
-        if(!input.writing) (editing?editCell:play)(i,true);
+        if(!input.writing) activateCell(i,true);
         return;
       default: return;
     }

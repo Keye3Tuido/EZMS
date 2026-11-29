@@ -108,6 +108,9 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       await until(()=>page("!q('seedDialog').open && !q('reasonMenu').disabled"),'测试棋局未载入');
     };
     await loadGame();
+    await waitForHits(['reasonMenu'],'初次载入');
+    const [launchX,launchY]=await page("center('reasonMenu')");
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:launchX,y:launchY});
     await click('reasonMenu');
     await until(()=>page("!q('reasonFlower').inert"),'提示菜单未展开');
     const actions=['reasonMenu','focus','hint','answers','apply','solve','markMenu','selectionMenu'];
@@ -498,6 +501,92 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       assert.equal(await page("q('totalMines').textContent"),'2 雷');
       await click('gameMode');
       assert.deepEqual(await snapshot(),playing);
+    });
+
+    await t.test('编辑器快捷键优先作用于悬停格并保留表单输入',async()=>{
+      await loadGame();
+      const shortcutHints=()=>page(`Array.from(q('editTools').querySelectorAll('.editor-shortcuts'))
+        .filter(hint=>hint.getClientRects().length)
+        .map(hint=>Array.from(hint.querySelectorAll('kbd'),key=>key.textContent))`);
+      assert.deepEqual(await shortcutHints(),[]);
+      await click('editMode');
+      assert.deepEqual(await shortcutHints(),[['M','O','F']]);
+      await page(`q('editWidth').value=3;q('editHeight').value=3;q('blankPosition').click();
+        window.cell=i=>q('board').querySelector('[data-cell="'+i+'"]');
+        cell(0).focus()`);
+      const hover=async i=>{
+        const point=await page(`(() => {const {x,y,width,height}=cell(${i}).getBoundingClientRect();
+          return {x:x+width/2,y:y+height/2};})()`);
+        await send('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
+      };
+      const press=async (key,code,extra={})=>{
+        await send('Input.dispatchKeyEvent',{type:'keyDown',key,code,...extra});
+        await send('Input.dispatchKeyEvent',{type:'keyUp',key,code,...extra});
+      };
+      const has=(i,name)=>page(`cell(${i}).classList.contains('${name}')`);
+      await hover(4);
+      await press('m','KeyM');
+      assert.equal(await has(4,'edit-mine'),true,'鼠标指向中心格时应直接标雷');
+      assert.equal(await has(0,'edit-mine'),false);
+      await press('m','KeyM',{autoRepeat:true});
+      assert.equal(await has(4,'edit-mine'),true);
+      await press('f','KeyF');
+      assert.equal(await has(4,'flagged'),true);
+      assert.equal(await has(0,'flagged'),false);
+      assert.equal(await page("q('mineTools').querySelector('[aria-pressed=true]').dataset.edit"),'mine');
+      await page(`q('markMenu').click();q('markFlower').querySelector('[data-ink="x"]').click()`);
+      assert.equal(await page("q('board').classList.contains('writing-ink')"),true);
+      await press('f','KeyF');
+      assert.equal(await has(4,'flagged'),true,'画笔开启时不应切换旗子');
+      await press('m','KeyM');
+      assert.equal(await has(4,'edit-mine'),true,'画笔开启时不应改动雷位');
+      await press('Escape','Escape');
+      await hover(1);
+      await press('o','KeyO');
+      assert.equal(await has(1,'open'),true);
+      assert.equal(await page('cell(1).textContent'),'1');
+      await press('o','KeyO');
+      assert.equal(await has(1,'covered'),true);
+
+      await page(`q('editTools').querySelector('[data-draft="numbers"]').click();cell(0).focus()`);
+      assert.deepEqual(await shortcutHints(),[['0–8','Delete','Backspace']]);
+      await hover(4);
+      await press('8','Numpad8',{isKeypad:true,location:3});
+      assert.equal(await page('cell(4).textContent'),'8');
+      assert.equal(await has(0,'covered'),true);
+      await press('9','Numpad9',{isKeypad:true,location:3});
+      assert.equal(await page('cell(4).textContent'),'8');
+      await page("q('editWidth').focus()");
+      await press('2','Numpad2',{isKeypad:true,location:3});
+      assert.equal(await page('cell(4).textContent'),'8');
+      await page('cell(0).focus()');
+      await press('Delete','Delete');
+      assert.equal(await has(4,'covered'),true);
+      await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:0,y:0});
+      await press('1','Digit1');
+      assert.equal(await page('cell(0).textContent'),'1');
+      await size(240,360);
+      assert.deepEqual(await shortcutHints(),[['0–8','Delete','Backspace']]);
+      assert.equal(await page(`(() => {
+        const hint=q('numberTools').querySelector('.editor-shortcuts');
+        return hint.scrollWidth<=hint.clientWidth && hint.getBoundingClientRect().right<=innerWidth;
+      })()`),true,'窄屏快捷键提示应完整换行');
+      await page("q('gameMode').click()");
+      assert.deepEqual(await shortcutHints(),[]);
+    });
+
+    await t.test('设置区无常驻草稿标记校验，载入时仍报告无法证实的旗标',async()=>{
+      await loadGame();
+      await click('editMode');
+      await page(`q('editWidth').value=3;q('editHeight').value=3;q('blankPosition').click();
+        const first=q('board').querySelector('[data-cell="0"]');
+        first.click();
+        q('mineTools').querySelector('[data-edit="flag"]').click();
+        first.click()`);
+      assert.equal(await page("!!q('draftMarkStatus')"),false);
+      await page("q('playPosition').click()");
+      await until(()=>page("q('operationText').textContent.includes('A1 的旗子尚不能由公开线索证实')"),'载入未报告无法证实的旗标');
+      assert.equal(await page("q('editMode').getAttribute('aria-pressed')"),'true');
     });
 
     await t.test('数字草稿实时更新精确总雷数并保留有效选择',async()=>{
@@ -1029,6 +1118,35 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       assert.deepEqual(await page('searchErrors'),[],'生成线程异常退出');
       assert.equal(tone,'success',text);
       assert.equal(cells,25);
+    });
+
+    await t.test('10×10 峰值 30 经生成表单载入并显示无猜认证',async()=>{
+      await page(`(() => {
+        crypto.getRandomValues=values=>values.fill(9);
+        const q=id=>document.getElementById(id);
+        q('width').value=10;
+        q('height').value=10;
+        q('minPeakClues').value=30;
+        q('generate').click();
+      })()`);
+      await until(()=>page(`(() => {
+        const q=id=>document.getElementById(id);
+        return q('board').querySelectorAll('[data-cell]').length===100 && q('peakClues').textContent==='30' &&
+          q('verificationStatus').textContent==='无猜验证通过' && q('status').dataset.tone==='success';
+      })()`),'10×10 未载入峰值为 30 的无猜棋局');
+      assert.deepEqual(await page('searchErrors'),[],'生成线程异常退出');
+    });
+
+    await t.test('峰值下限 40 时可停止并采用峰值 30 的已认证候选',async()=>{
+      await page(`window.q=id=>document.getElementById(id);q('minPeakClues').value=40;q('generate').click()`);
+      await until(()=>page("!q('useCandidate').disabled && q('generate').disabled"),'峰值 40 搜索中没有可采用的候选');
+      assert.equal(await page("q('useCandidate').textContent"),'停止并采用候选');
+      await page("q('useCandidate').click()");
+      await until(()=>page(`!q('generate').disabled && q('peakClues').textContent==='30' &&
+        q('verificationStatus').textContent==='无猜验证通过' && q('status').textContent.includes('采用候选')`),
+      '没有停止并采用已认证的峰值 30 候选');
+      assert.equal(await page("q('minPeakClues').valueAsNumber"),40);
+      assert.deepEqual(await page('searchErrors'),[],'生成线程异常退出');
     });
   } finally {
     socket?.close();

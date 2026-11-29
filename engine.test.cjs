@@ -1848,6 +1848,56 @@ test('二分收敛后用不同拆分复查先前失手的更高档', () => {
   assert.ok(rounds.some(({shape})=>shape?.givens.length===9));
 });
 
+test('候选回退使用认证峰值并复查二分跳过的档位', () => {
+  const sample=simulatedClues(()=>true);
+  const next=engine.composeClueSearch({w:10,h:10,minPeakClues:30},2,sample.compose);
+  const rounds=[];
+  for(let round=0;round<60;round++) {
+    const result=next(18);
+    rounds.push(result);
+    if(result.useCertifiedTarget && result.target===20) break;
+  }
+  const measured=rounds.filter(({useCertifiedTarget})=>useCertifiedTarget).map(({target})=>target);
+  assert.deepEqual(measured,[...Array(11).fill(24),...Array(11).fill(21),...Array(11).fill(19),20]);
+  assert.equal(next(20).target,25);
+});
+
+test('即使从未拼出最高档，停滞后也按实际认证峰值二分', () => {
+  const sample=simulatedClues(count=>count<=24);
+  const next=engine.composeClueSearch({w:10,h:10,minPeakClues:40},2,sample.compose);
+  const rounds=Array.from({length:24},()=>next(18));
+  const certified=rounds.filter(round=>round.useCertifiedTarget);
+  assert.ok(certified.length>=12);
+  assert.equal(certified[0].target,29);
+  assert.equal(certified[0].shape,undefined);
+  assert.equal(certified[11].target,23);
+  assert.equal(next(23).target,32);
+});
+
+test('认证峰值提高但未追上当前探测档时，从新下界向原目标二分', () => {
+  const sample=simulatedClues(()=>true);
+  const next=engine.composeClueSearch({w:10,h:10,minPeakClues:40},2,sample.compose);
+  let probe;
+  for(let k=0;k<12;k++) probe=next(30);
+  assert.equal(probe.useCertifiedTarget,true);
+  assert.equal(probe.target,35);
+  assert.equal(next(32).target,36);
+});
+
+test('认证探测未拼出新结构时继续尝试同档已拼好的结构', () => {
+  const sample=simulatedClues((count,attempt)=>count!==35 || attempt===1);
+  const next=engine.composeClueSearch({w:10,h:10,minPeakClues:40},2,sample.compose);
+  let assembled, probe;
+  for(let k=0;k<12;k++) {
+    probe=next(30);
+    if(!probe.useCertifiedTarget && probe.target===35 && probe.shape?.givens.length===35) assembled=probe.shape;
+  }
+  assert.ok(assembled);
+  assert.equal(probe.useCertifiedTarget,true);
+  assert.equal(probe.target,35);
+  assert.equal(probe.shape,assembled);
+});
+
 test('棋盘边缘截断接缝时重新放置同一结构', () => {
   const shape=engine.composeClues({w:3,h:6},4,3302644519,{balanced:true,preferLoops:true});
   assert.ok(shape);
@@ -1950,6 +2000,66 @@ test('数字草稿精确列出总雷数，包括取值之间有空档的局面',
   assert.deepEqual(engine.possibleMineTotals({w:3,h:1},[2,-1,-1]),{status:'invalid'});
   assert.deepEqual(engine.possibleMineTotals({w:3,h:1},[-1,-1,-1]),{status:'complete',values:[0,1,2,3]});
   assert.deepEqual(engine.possibleMineTotals(p,visible,0),{status:'budget'});
+});
+
+test('10×10 的默认难度和峰值 30 可生成完整无猜棋局', () => {
+  const p={w:10,h:10,minPeakClues:30};
+  const boards=[];
+  for(const seed of [0,4,15]) {
+    const generator=engine.generate(p,seed,undefined,{originalTarget:seed===0});
+    let result;
+    for(let i=0;i<8 && !result?.board;i++) result=generator.next().value;
+    const {board,report}=result;
+    assert.ok(board,`种子 ${seed} 未生成棋局`);
+    assert.equal(report.openingClues,30);
+    assert.equal(report.openingMinimum,true);
+    assert.ok(engine.generationRanking(p).fits(report));
+    assert.deepEqual(engine.verify(board,p,{certify:true}),report);
+    boards.push(board.bombs.join(''));
+  }
+  assert.ok(new Set(boards).size>1);
+});
+
+test('10×10 已认证的峰值 30 同样参与相邻和更高的峰值下限', () => {
+  const p={w:10,h:10,minPeakClues:29};
+  const accepted=engine.generate(p,9,undefined,{originalTarget:true}).next().value;
+  assert.equal(accepted.report?.clues,30);
+  for(const originalTarget of [true,false]) {
+    const requested={...p,minPeakClues:40};
+    const generator=engine.generate(requested,9,undefined,{originalTarget});
+    const first=generator.next().value;
+    assert.equal(first.target.peak,40);
+    assert.equal(first.board,undefined);
+    assert.equal(first.candidate?.report.clues,30);
+    assert.deepEqual(engine.verify(first.candidate.board,requested,{certify:true}),first.candidate.report);
+    const second=generator.next().value;
+    assert.equal(second.target.peak,40);
+    assert.equal(second.candidate.report.clues,30);
+  }
+});
+
+test('高峰值搜索继续比较峰值相同的密排候选', () => {
+  const p={w:10,h:10,minPeakClues:40,minAverage:3,minMultiPercent:30};
+  const generator=engine.generate(p,0,undefined,{originalTarget:true});
+  const first=generator.next().value.candidate;
+  const second=generator.next().value.candidate;
+  assert.equal(first.report.clues,30);
+  assert.equal(second.report.clues,30);
+  assert.ok(engine.generationRanking(p).compareClosest(second.report,first.report)<0);
+  assert.deepEqual(engine.verify(second.board,p,{certify:true}),second.report);
+});
+
+test('10×10 的高门槛搜索保留峰值超过 15 的认证候选', () => {
+  const p={w:10,h:10,minPeakClues:30,minAverage:3};
+  const generator=engine.generate(p,9);
+  let progress;
+  for(let round=0;round<65;round++) {
+    progress=generator.next().value;
+    if((progress.report?.clues??progress.closest?.peak??0)>15) break;
+  }
+  const {board,report}=progress.candidate??progress;
+  assert.ok(report.clues>15,`实际认证峰值为 ${report.clues}`);
+  assert.deepEqual(engine.verify(board,p,{certify:true}),report);
 });
 
 test('二分搜索保留已验证候选，达标后采用合成棋局', () => {

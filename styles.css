@@ -291,7 +291,6 @@ h1 { font-size: 29px; font-weight: 850; }
 }
 input, select { background: #fcfcfe; }
 .position-tools { margin: 0; }
-#draftMarkStatus { flex-basis: 100%; margin: 0; }
 .position-tools button { background: transparent; }
 .position-tools button:hover:not(:disabled) { background: var(--paper); }
 .layout {
@@ -441,6 +440,24 @@ input, select { background: #fcfcfe; }
 .current-metrics dd { text-align: left; font-size: 22px; }
 #verificationStatus { min-height: 1.5em; margin: 0; font-size: 13px; }
 .edit-tools > .mode-switch { align-self: start; }
+.editor-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 10px;
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.editor-shortcuts kbd {
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 650;
+}
 .number-tools { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; flex-basis: 100%; }
 .number-tools label { width: 96px; }
 #draftMineStatus { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

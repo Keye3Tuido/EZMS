@@ -900,15 +900,18 @@ function makeMinesGeneration(board,model,inference) {
     {total:2, weights:[[1,0],[3,-2],[5,-2],[10,2],[14,-1],[16,-2],[19,-1],[20,-2],[22,2],[23,-2]], anchors:[[12,1],[18,0]]},
   ];
 
+  function squareTransform(size,rotation,mirror) {
+    return v=>{
+      let x=v%size,y=Math.floor(v/size);
+      if(mirror) x=size-1-x;
+      for(let i=0;i<rotation;i++) [x,y]=[size-1-y,x];
+      return x+size*y;
+    };
+  }
+
   function* compactCancellation(ns,seed,mines,round,shape) {
     const r=random(seed);
-    const rotation=r(4), mirror=r(2);
-    const transform=v=>{
-      let x=v%5,y=Math.floor(v/5);
-      if(mirror) x=4-x;
-      for(let i=0;i<rotation;i++) [x,y]=[4-y,x];
-      return x+5*y;
-    };
+    const transform=squareTransform(5,r(4),r(2));
     // On a 5x5 board the total can cancel overlapping clues that do not
     // fit the disjoint two-cell joints of the even-ring construction.
     const pattern=compactStencils[shape], stencil=pattern.weights.slice();
@@ -943,6 +946,50 @@ function makeMinesGeneration(board,model,inference) {
       const {rows}=constraints({mines:count},visible,new Set(),ns);
       if(rows.length<10 || elementary(rows,()=>true)) continue;
       yield {w:5,h:5,ns,mines:count,seed,first:givens[0],opening:givens,bombs,clues};
+    }
+  }
+
+  // 两种密排开局通过同一个带多方共享格的相消结构，把首步推理接到不同的续局。
+  // o 是已开的数字，* 是雷，. 是未开的安全格。最后仍由公开推理逐步认证。
+  const denseTransferPeak=30;
+  const denseTransferStencils=[[
+    'o.o*oo.o.o',
+    '*.*..*.***',
+    'o*o.oo.o*o',
+    '*.*.*..*.*',
+    'o.o.oo*o*o',
+    '**..*..*.*',
+    'o*o.oo.o.o',
+    '...**.**.*',
+    'o.o.oo*o*o',
+    '.***.*...*',
+  ],[
+    'o.o*oo*o.o',
+    '***.**.**.',
+    'o.o*oo.o.o',
+    '..*.*.**..',
+    'o*o*oo*o.o',
+    '**..*....*',
+    'o*o.oo.o.o',
+    '*..*..****',
+    'o.o.oo*o.o',
+    '.**..*...*',
+  ]];
+
+  function* denseTransferOpenings(p,ns,seed,round) {
+    const r=random(seed), first=r(denseTransferStencils.length), orientation=(r(8)+round-1)%8;
+    const transform=squareTransform(p.w,orientation%4,orientation>=4);
+    for(let i=0;i<denseTransferStencils.length;i++) {
+      const cells=denseTransferStencils[(i+first)%denseTransferStencils.length].join('');
+      const bombs=Array(ns.length).fill(false), opening=[];
+      let mines=0;
+      for(let v=0;v<cells.length;v++) {
+        if(cells[v]==='o') opening.push(transform(v));
+        if(cells[v]==='*') {bombs[transform(v)]=true;mines++;}
+      }
+      if(p.mines!=null && p.mines!==mines) continue;
+      const clues=ns.map(row=>row.reduce((sum,v)=>sum+Number(bombs[v]),0));
+      yield {w:p.w,h:p.h,ns,mines,seed,first:opening[0],opening,bombs,clues};
     }
   }
 
@@ -1127,9 +1174,12 @@ function makeMinesGeneration(board,model,inference) {
     const area=p.w*p.h, maxSize=area-(p.mines??Math.max(1,Math.ceil(area*.16)))-1;
     if(peak<6 || Math.min(p.w,p.h)<5 || maxSize<2 || p.mines===0 || originalTarget && peak>maxSize) return;
     const r=random(seed), blocks=new Map([[1,{geometry:{points:[[0,0]],w:1,h:1}}]]);
-    // 在单次命中率至少 20% 的假设下，连续未中的概率降到 10% 以下。
-    const failureLimit=Math.ceil(Math.log(.1)/Math.log(.8));
-    let largest=1, round=0, best;
+    // 固定拼接档位与子块。若各次抽样独立且命中率至少为 20%，连续未中的概率低于 10%。
+    const geometrySampleLimit=Math.ceil(Math.log(.1)/Math.log(.8));
+    // 认证轮次可尝试不同策略。用固定轮数调度换档，收敛后仍会复查。
+    const certifiedSearchWindow=11;
+    const placed=new Map();
+    let largest=1, round=0;
     function attempt(count,splitNearHalf,snapshot) {
       const id=r(4294967296), trialBlocks=snapshot?new Map(snapshot):blocks;
       for(const balanced of [true,false]) {
@@ -1139,20 +1189,56 @@ function makeMinesGeneration(board,model,inference) {
         if(!shape) continue;
         const entry={shape,balanced};
         blocks.set(count,shape);
-        if(count>=largest) {largest=count;best=entry;}
+        placed.set(count,entry);
+        largest=Math.max(largest,count);
         return entry;
       }
     }
     // 保留一路持续尝试用户要求的峰值，历次成功的子块仍可复用。
     if(originalTarget) return ()=>{
       const found=attempt(peak,false,blocks);
-      return {target:peak,...(found??best)};
+      return {target:peak,...(found??placed.get(largest))};
     };
     // 采样失败只收紧本轮回退区间，成功后重新按原峰值目标向上二分。
     const ceiling=Math.min(peak,maxSize);
     let failedUpper, probe, revisit=0;
-    return ()=>{
+    // 几何探路和认证二分各自记账。即使最高档始终拼不出来，候选停滞后也应开始按认证结果探测。
+    let bestCertified=0, stagnantRounds=0, useCertifiedTarget=false;
+    let testedPeak=0, certifiedRounds=0, retryUpper, certifiedRevisits=0;
+    return certifiedPeak=>{
       const splitNearHalf=round++%3===2;
+      const improved=certifiedPeak>bestCertified;
+      if(improved) bestCertified=certifiedPeak;
+      if(certifiedPeak!==undefined && !useCertifiedTarget) {
+        if(improved) stagnantRounds=0;
+        else if(++stagnantRounds>=certifiedSearchWindow) useCertifiedTarget=true;
+      }
+      if(useCertifiedTarget) {
+        const floor=Math.min(ceiling,Math.max(1,bestCertified));
+        if(testedPeak) {
+          if(improved || floor>=testedPeak) {
+            certifiedRounds=0;
+            retryUpper=undefined;
+            testedPeak=0;
+          } else if(++certifiedRounds>=certifiedSearchWindow) {
+            retryUpper=testedPeak;
+            certifiedRounds=0;
+            testedPeak=0;
+          }
+        }
+        if(!testedPeak) {
+          const middle=(floor+(retryUpper??peak))/2;
+          if(retryUpper!==undefined && Math.floor(middle)<=floor) {
+            // 抽样失败不能排除更高档。收敛后轮换复查，避免重复同一条二分路径。
+            const remaining=ceiling-floor;
+            testedPeak=remaining>0 ? floor+1+(++certifiedRevisits%remaining) : ceiling;
+          } else {
+            testedPeak=Math.min(ceiling,retryUpper===undefined ? Math.ceil(middle) : Math.floor(middle));
+          }
+        }
+        const entry=attempt(testedPeak,splitNearHalf,blocks)??placed.get(testedPeak);
+        return {target:testedPeak,...entry,useCertifiedTarget};
+      }
       const midpoint=(largest+(failedUpper??peak))/2;
       const roundUp=largest>1 && failedUpper===undefined;
       const target=Math.min(ceiling,roundUp?Math.ceil(midpoint):Math.floor(midpoint));
@@ -1167,7 +1253,7 @@ function makeMinesGeneration(board,model,inference) {
         else if(revisit%16===0 && largest<ceiling) retry=largest+1+r(ceiling-largest);
         const largestBeforeRetry=largest;
         const found=attempt(retry,splitNearHalf,blocks);
-        return found && retry>largestBeforeRetry ? accept(retry,found) : {target:retry,...(found??best)};
+        return found && retry>largestBeforeRetry ? accept(retry,found) : {target:retry,...(found??placed.get(largest))};
       }
       let budget=3;
       if(!probe) {
@@ -1180,13 +1266,13 @@ function makeMinesGeneration(board,model,inference) {
       while(budget-->0) {
         const found=attempt(target,false,probe.blocks);
         if(found) return accept(target,found);
-        if(++probe.misses===failureLimit) {
+        if(++probe.misses===geometrySampleLimit) {
           failedUpper=target;
           probe=undefined;
           break;
         }
       }
-      return {target,...best};
+      return {target,...placed.get(largest)};
     };
   }
 
@@ -1267,10 +1353,24 @@ function makeMinesGeneration(board,model,inference) {
     }
     for(let k=1;;k++) {
       const id=r(4294967296), natural=min+r(max-min+1);
+      // 同峰值的密排布局可能有不同的后续难度，仍需比较已认证候选。
+      const denseCanImprove=target.peak<=denseTransferPeak || (closest?.report.clues??0)<=denseTransferPeak;
+      if(k<=8 && p.w===10 && p.h===10 && target.peak>=denseTransferPeak-1 && denseCanImprove) {
+        for(const board of denseTransferOpenings(p,ns,seed,k)) {
+          constructed++;
+          if(duplicate(board)) continue;
+          const report=certify(board,k);
+          if(report.status==='passed' && report.steps && fits(report)) {
+            yield {board,report,target,tried:k,passed,constructed,route:'dense-transfer'};
+            return;
+          }
+        }
+      }
       // 单路定期补做候选拼接，并继续尝试原峰值。原峰值超出容量时可每轮拼接候选。
       const fallbackRound=options.candidateFallback && composeFallback && (!composeNext || k%5===0);
-      const primaryComposition=composeNext?.();
-      const composition=(fallbackRound && composeFallback()) || primaryComposition;
+      const certifiedPeak=closest?.report.clues??0;
+      const primaryComposition=composeNext?.(certifiedPeak);
+      const composition=(fallbackRound && composeFallback(certifiedPeak)) || primaryComposition;
       const clueSize=composition?.shape?.givens.length??0;
       const useStencil=target.peak<=11 || clueSize>=10 && k%4===1;
       if(p.w===5 && p.h===5 && target.peak>=10 && useStencil && k%4!==0) {
@@ -1289,7 +1389,7 @@ function makeMinesGeneration(board,model,inference) {
       const denseRound=hard && k%4!==0 && k%3!==0;
       const cycleRound=denseRound && !!composition;
       const aimAtPeak=originalTarget && !fallbackRound || target.peak<10;
-      const cycleSize=aimAtPeak ? target.peak : Math.max(6,clueSize);
+      const cycleSize=aimAtPeak ? target.peak : Math.max(6,composition?.useCertifiedTarget ? composition.target : clueSize);
       const density=cycleRound ? .34+dense(41)/100 : .23+dense(26)/100;
       const sampledMines=denseRound?Math.round(ns.length*density):natural;
       const mines=p.mines??(clueSize?Math.min(sampledMines,area-clueSize-1):sampledMines);
@@ -1341,6 +1441,7 @@ function makeMinesGeneration(board,model,inference) {
         if(!starts.length && target.peak<10) starts=seedCycle(p,ns,near,id,mines,length+2*(k%5),k%4===1);
       }
       const ringStarts=starts;
+      const evaluateRings=clueSize>=12 || composition?.useCertifiedTarget && cycleSize>=12;
       const composed=clueSize>=3 ? seedComposed(p,ns,id,mines,composition.shape,composition.balanced) : [];
       const primaryShape=fallbackRound ? primaryComposition?.shape : undefined;
       if(primaryShape?.givens.length>=3) {
@@ -1350,7 +1451,7 @@ function makeMinesGeneration(board,model,inference) {
           if(result) {yield result;return;}
         }
       }
-      for(const start of [...composed,...(clueSize>=12?ringStarts:[])]) {
+      for(const start of [...composed,...(evaluateRings?ringStarts:[])]) {
         const result=evaluateShaped(start,mines);
         if(result) {yield result;return;}
       }

@@ -568,9 +568,13 @@ function makeMinesInference(board,model) {
     const owners=new Map();
     for(const {vs} of local) for(const v of vs) owners.set(v,(owners.get(v)??0)+1);
     if(![...owners.values()].some(count=>count>2)) return false;
+    // 密排开局有很多共享格，逐条去掉线索时仍须检查剩余格的两种取值。
+    const dense=budget>=120000 && local.length>=24 && unknown.length<=80;
+    const perClue=dense?200000:16000;
+    if(dense) budget=Math.max(budget,2000000);
     return local.every(removed=>{
       const weakened={local:local.filter(row=>row!==removed),rows:rows.filter(row=>row!==removed),unknown};
-      const {status,state,nodes}=transferRows(visible,weakened,Math.min(budget,16000));
+      const {status,state,nodes}=transferRows(visible,weakened,Math.min(budget,perClue));
       budget-=nodes;
       return status==='complete' && unknown.every(v=>state[v]==='either');
     });
