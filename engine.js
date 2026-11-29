@@ -3,25 +3,25 @@ function makeMinesEngine(factories) {
   'use strict';
   const {board:makeBoard=makeMinesBoard,constraints:makeConstraints=makeMinesConstraints,
     inference:makeInference=makeMinesInference,
-    generation:makeGeneration=makeMinesGeneration}=factories??{};
+    shortest:makeShortest=makeMinesShortestProof, generation:makeGeneration=makeMinesGeneration}=factories??{};
   const board=makeBoard();
   const model=makeConstraints(board);
-  const inference=makeInference(board,model);
+  const inference=makeInference(board,model,makeShortest(model));
   const generation=makeGeneration(board,model,inference);
   const {adj,candidate,opening,reveal,numberAction}=board;
   const {equivalentGroups,classify,transfer,possibleMineTotals,selectionTotals,gate}=model;
-  const {analyze,minimumProof,enumerateNoGuess,confirmationTargets,advance,verify,verifyPlayable,hint,playableHint,inspect,expand,publicBoard,materialize}=inference;
+  const {analyze,minimumProof,enumerateNoGuess,confirmationTargets,advance,verify,verifyPlayable,hint,playableHint,shortestHint,inspect,expand,publicBoard,materialize}=inference;
   const {composeClues,difficultyDefaults,generationRanking,generationSchedule,composeClueSearch,generate}=generation;
   return {version:22,adj,candidate,opening,reveal,numberAction,analyze,equivalentGroups,minimumProof,classify,transfer,
-    enumerateNoGuess,composeClues,possibleMineTotals,selectionTotals,confirmationTargets,gate,advance,verify,verifyPlayable,hint,playableHint,inspect,expand,
+    enumerateNoGuess,composeClues,possibleMineTotals,selectionTotals,confirmationTargets,gate,advance,verify,verifyPlayable,hint,playableHint,shortestHint,inspect,expand,
     publicBoard,materialize,difficultyDefaults,generationRanking,generationSchedule,composeClueSearch,generate};
 }
 
 function minesEngineWorkerSource() {
   // 直接打开 index.html 时，Blob Worker 也能获得与页面相同的模块。
-  return [makeMinesBoard,makeMinesConstraints,makeMinesInference,makeMinesGeneration,makeMinesEngine].map(factory=>factory.toString()).join('\n');
+  return [makeMinesBoard,makeMinesConstraints,makeMinesShortestProof,makeMinesInference,makeMinesGeneration,makeMinesEngine].map(factory=>factory.toString()).join('\n');
 }
 
 if(typeof module!=='undefined') module.exports=makeMinesEngine({
-  board:require('./engine-board'),constraints:require('./engine-constraints'),inference:require('./engine-inference'),generation:require('./engine-generation')
+  board:require('./engine-board'),constraints:require('./engine-constraints'),inference:require('./engine-inference'),shortest:require('./engine-shortest-proof'),generation:require('./engine-generation')
 });

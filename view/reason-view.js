@@ -29,8 +29,43 @@ function makeReasonView({$,element,format,chip,steps,regionChips}) {
       verification ? '未能证实无猜可解' : '正在验证无猜通关…';
   }
 
-  function display(game,a,weak) {
+  function readingPosition(panel) {
+    const active=panel.ownerDocument.activeElement;
+    const index=[...panel.querySelectorAll('button')].indexOf(active);
+    return {top:panel.scrollTop,left:panel.scrollLeft,focus: index<0 ? null : {
+      index,text:active.textContent,region:active.closest('.proof-top')?'top':'body',
+      label:active.getAttribute('aria-label'),
+    }};
+  }
+
+  function restoreReading(panel,position) {
+    if(position.focus) {
+      const {text,label,index,region}=position.focus;
+      const buttons=[...panel.querySelectorAll('button')].filter(button=>!button.closest('[inert], [hidden]'));
+      const equivalent=button=>button?.textContent===text && button.getAttribute('aria-label')===label;
+      const sameRegion=button=>(button.closest('.proof-top')?'top':'body')===region;
+      const target=buttons.find(button=>sameRegion(button)&&equivalent(button)) ??
+        buttons.find(equivalent) ?? buttons[Math.min(index,buttons.length-1)] ?? $('closeProof');
+      target.focus({preventScroll:true});
+    }
+    panel.scrollTop=position.top;
+    panel.scrollLeft=position.left;
+  }
+
+  function captionText(move) {
+    if(move.exact) return '由当前全部公开条件确定，最少线索公式尚未验证。';
+    if(move.provisional) return `已找到 ${move.sources.length} 条线索的推导 · ${move.shortest.steps} 步`;
+    return `最少 ${move.sources.length} 条线索${move.shortest?` · 最短结论 ${move.shortest.steps} 步`:''}`;
+  }
+
+  function updateCaption(move) {
+    const caption=$('proof').querySelector('.proof-caption');
+    if(caption) caption.textContent=captionText(move);
+  }
+
+  function display(game,a,weak,{preserveReading=false}={}) {
     const panel=$('proof'), m=a.move;
+    const position=preserveReading ? readingPosition(panel) : null;
     panel.replaceChildren();
     let highlight=null;
     if (!m) {
@@ -59,8 +94,7 @@ function makeReasonView({$,element,format,chip,steps,regionChips}) {
       const body=element('div','proof-body'), clues=element('div','proof-chips clues');
       const tokens=ss=>ss.slice().sort((a,b)=>a-b).map(s=>chip(game,s,s<0?'总雷数':`${format.coordinate(s,game.board.w)} · ${game.visible[s]}`));
       clues.append(...tokens(weak?sources:m.sources));
-      const caption=m.exact?'由当前全部公开条件确定，最少线索公式尚未验证。':`最少 ${m.sources.length} 条线索`;
-      body.append(element('p','proof-caption',caption));
+      body.append(element('p','proof-caption',captionText(m)));
       if (weak) body.append(clues);
       if (!weak) {
         if(stepsList) body.append(stepsList);
@@ -92,9 +126,10 @@ function makeReasonView({$,element,format,chip,steps,regionChips}) {
       card.append(top,body);
       panel.append(card);
     }
-    panel.scrollTop=0;
+    if(position) restoreReading(panel,position);
+    else panel.scrollTop=0;
     return highlight;
   }
 
-  return {display,showVerification};
+  return {display,showVerification,updateCaption};
 }

@@ -8,13 +8,15 @@ onmessage = ({data:{kind,board,p,visible,proven,flags,cells,opening,allowUnsolve
     : kind==='advance' ? engine.advance(board,p,visible,cells,proven,{allowUnsolved,exact,flags})
     : kind==='expand' ? engine.expand(board,visible,flags)
     : kind==='materialize' ? engine.materialize(p,visible)
+    : kind==='shortest' ? engine.shortestHint(p,visible,proven,flags,{confirmed,
+      onCandidate:result=>postMessage({progress:result})})
     : engine.playableHint(p,visible,proven,flags,{opening,confirmed,exactRound,initialVisible})); }
   catch { postMessage({status:'error'}); }
 };
 `;
 
   function finish(result) {
-    const resolve=pending;
+    const resolve=pending?.resolve;
     if(!resolve) return;
     pending=null;
     resolve(result);
@@ -28,7 +30,7 @@ onmessage = ({data:{kind,board,p,visible,proven,flags,cells,opening,allowUnsolve
   }
 
   function cancel() {
-    const resolve=pending;
+    const resolve=pending?.resolve;
     if(!resolve) return;
     pending=null;
     terminate();
@@ -36,14 +38,16 @@ onmessage = ({data:{kind,board,p,visible,proven,flags,cells,opening,allowUnsolve
     resolve(null);
   }
 
-  function ask(kind,data) {
+  function ask(kind,data,onProgress) {
     if(pending) return Promise.resolve({status:'error'});
     if(!worker) {
       try { worker=openWorker(code); }
       catch { return Promise.resolve({status:'error'}); }
       const task=worker;
       task.onmessage=({data})=>{
-        if(task===worker) finish(data);
+        if(task!==worker) return;
+        if(data?.progress) pending?.onProgress?.(data.progress);
+        else finish(data);
       };
       const fail=()=>{
         if(task!==worker) return;
@@ -54,7 +58,7 @@ onmessage = ({data:{kind,board,p,visible,proven,flags,cells,opening,allowUnsolve
       task.addEventListener('messageerror',fail);
     }
     return new Promise(resolve=>{
-      pending=resolve;
+      pending={resolve,onProgress};
       onBusyChange();
       try { worker.postMessage({kind,...data}); }
       catch {

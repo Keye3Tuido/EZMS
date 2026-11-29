@@ -1560,7 +1560,7 @@ test('单路和并行生成都保留原目标，辅助线程失效时启用候�
     let startupAttempted=false;
     const state=runInNewContext(`${handlers}
 let auto, game;
-const gameRequests={busy:false};
+const gameRequests={busy:false}, proofVisible=false;
 generate();
 ({candidate:()=>generation.candidate,searching:()=>generation.searching})`,{
       engine, makeGenerationController:require('./generation-controller'), makeControlsView:require('./view/controls-view'),

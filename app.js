@@ -41,7 +41,7 @@
     if(!$('searchCard').hidden) saySearch('');
   }
   const icon = id => `<svg class="icon" aria-hidden="true"><use href="#${id}"/></svg>`;
-  const controlsView=makeControlsView({$,fields,icon});
+  const controlsView=makeControlsView({$,fields});
   const {updateOperationCard,say,saySearch}=controlsView;
   const gameModel=makeGameModel({engine,seeds,makeMarkHistory,makeSelectionHistory:regionSelection.history});
   const editorModel=makeEditorModel({engine,seeds,gameModel});
@@ -158,6 +158,7 @@
 
   const gameRequests=makeGameRequests({openWorker:background,onBusyChange:controls});
   const {ask,cancel:cancelPlayRequest}=gameRequests;
+  const shortestRequests=makeGameRequests({openWorker:background,onBusyChange:()=>{}});
 
   const generation=makeGenerationController({
     rank:engine.generationRanking,scheduleFor:engine.generationSchedule,
@@ -187,6 +188,10 @@
     let p;
     try { p = readSettings(); } catch (error) { saySearch(error.message, 'error'); return; }
     stopAuto();
+    if(proofVisible) {
+      clearHint();
+      render();
+    }
     say('');
     generation.start(p);
   }
@@ -500,7 +505,7 @@
   const openReasonPanel=$('openReasonPanel');
   const header=viewport.querySelector('header');
   const compactReason=matchMedia('(max-width: 760px), (pointer: coarse) and (max-width: 1000px)');
-  let proofVisible=false, reasonCollapsed=false, proofReturn, proofMode, proofRequest;
+  let proofVisible=false, reasonCollapsed=false, proofReturn, proofMode, proofRequest, activePreview;
   const {layoutRadial,positionProofWindow,syncProofLayout,observe:observeToolLayout}=makeGameToolLayout({
     $,radialLayout:makeRadialLayout(),proofLayout:proofWindowLayout,
     viewport,header,reasonSlot,proofPane,reasonContent,reasonStatus,openReasonPanel,
@@ -558,6 +563,8 @@
   },true);
 
   function cancelProofRequest() {
+    activePreview=undefined;
+    shortestRequests.cancel();
     if(!proofRequest) return;
     proofRequest=undefined;
     cancelPlayRequest();
@@ -565,7 +572,7 @@
   }
 
   function clearHint(keepProof=false) {
-    if(!keepProof) cancelProofRequest();
+    cancelProofRequest();
     if(game) {
       proofHighlight = null;
       if(shownProofClues!==undefined) {
@@ -723,17 +730,21 @@
     return node;
   }
 
-  function display(a, weak) {
-    if(!proofVisible) return;
-    proofMode=weak?'focus':'hint';
-    updateProofButtons();
-    const selectedClues=a.move?.exact?undefined:a.move?.sources.length;
+  function updateShownProofClues(a) {
+    const selectedClues=a.move?.exact || a.move?.provisional?undefined:a.move?.sources.length;
     if(shownProofClues!==selectedClues) {
       shownProofClues=selectedClues;
       showVerification();
     }
+  }
+
+  function display(a, weak, preserveReading=false) {
+    if(!proofVisible) return;
+    proofMode=weak?'focus':'hint';
+    updateProofButtons();
+    updateShownProofClues(a);
     clearProofHover();
-    proofHighlight=reasonView.display(game,a,weak);
+    proofHighlight=reasonView.display(game,a,weak,{preserveReading});
     render();
   }
 
@@ -768,6 +779,8 @@
     if (auto) { pauseSolve(); return; }
     if (!ready() || gameRequests.busy) return;
     dismissSearchResult();
+    let first=currentShownStep();
+    cancelProofRequest();
     auto = true;
     const task=++run, g=game;
     if(proofVisible) showPendingProof();
@@ -775,10 +788,12 @@
     try {
       while (task === run && ready()) {
         if(g.manual?.done) {
+          first=undefined;
           if(!await commitBatch(g)) break;
           continue;
         }
-        const a = await next(g.batchAutoSolve);
+        const a = first ?? await next(g.batchAutoSolve);
+        first=undefined;
         if (task !== run || !ready() || !a || !await stageStep(a)) break;
         // Let the red marks paint before another proof or the automatic commit.
         await new Promise(resolve=>setTimeout(resolve,250));
@@ -796,23 +811,67 @@
     void requestHint($(mode),mode);
   }
 
+  function currentPreview(session) {
+    return session && activePreview===session && session.run===run && session.game===game &&
+      session.visible===game.visible && proofVisible;
+  }
+
+  function currentShownStep() {
+    const result=currentPreview(activePreview) && activePreview.result;
+    return result?.move ? result : undefined;
+  }
+
+  function publishPreview(session,result,preserveReading=false) {
+    session.result=result;
+    display(result,session.mode==='focus',preserveReading);
+  }
+
   async function previewNextProof(mode) {
-    const task=run, ticket=proofRequest={};
+    const session=activePreview=proofRequest={game,visible:game.visible,run,mode};
     try {
-      const a=await next();
-      if(task===run && canPreviewProof() && a && proofRequest===ticket) display(a,mode==='focus');
+      const result=await next();
+      if(result && currentPreview(session) && canPreviewProof()) {
+        publishPreview(session,result);
+        if(result.move || ['stuck','minimum-unavailable','batch-unavailable','budget'].includes(result.status)) {
+          void previewShortestProof(session);
+        }
+      }
     } finally {
-      if(proofRequest===ticket) {
+      if(proofRequest===session) {
         proofRequest=undefined;
         controls();
       }
     }
   }
 
+  async function previewShortestProof(session) {
+    const {game:g,visible}=session;
+    const status=element('p','proof-pending','正在验证最少线索和最短推导…');
+    proofPanel.append(status);
+    const result=await shortestRequests.ask('shortest',{
+      p:g.p,visible,proven:editing?[]:[...g.proven].filter(cell=>g.flags.has(cell)),
+      flags:editing?[]:[...g.flags],confirmed:editing?[]:[...(g.manual?.marked??[])],
+    },candidate=>{
+      if(!currentPreview(session)) return;
+      publishPreview(session,candidate,true);
+      proofPanel.append(status);
+    });
+    if(!currentPreview(session) || !result) return;
+    if(result.status==='error') {
+      status.textContent='最短推导计算失败。关闭并重新打开推导可重试。';
+    } else if(result.verifiedCandidate && session.result?.move?.provisional) {
+      session.result=result;
+      reasonView.updateCaption(result.move);
+      status.remove();
+      updateShownProofClues(result);
+    } else publishPreview(session,result,true);
+  }
+
   async function requestHint(trigger,mode) {
     if(!(mode?canPreviewProof():ready()) || auto || gameRequests.busy) return;
     dismissSearchResult();
     clearSelection();
+    const shown=mode ? undefined : currentShownStep();
     if(mode) {
       if(!compactReason.matches && reasonCollapsed) setReasonCollapsed(false);
       proofMode=mode;
@@ -826,7 +885,7 @@
       if(split || mode==='hint') $('closeProof').focus({preventScroll:true});
     }
     if(mode) return previewNextProof(mode);
-    const g=game, task=run, a=await next();
+    const g=game, task=run, a=shown ?? await next();
     if(task!==run || g!==game || !ready() || !a) return;
     const staged=await stageStep(a);
     if(task!==run || g!==game || !ready() || !proofVisible) return;

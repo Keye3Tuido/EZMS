@@ -1,5 +1,5 @@
 // 表单、工具可用性和状态卡片。应用提供状态及需要触发的界面更新。
-function makeControlsView({$,fields,icon}) {
+function makeControlsView({$,fields}) {
   function updateOperationCard() {
     $('operationCard').hidden=$('operationText').hidden && $('operationRound').hidden;
   }
@@ -65,9 +65,6 @@ function makeControlsView({$,fields,icon}) {
     $('markMenu').disabled = !game || searching || busy || auto || !editing && !live;
     $('restart').disabled = searching || busy && !auto || !game;
     updateSolveControl(live);
-    $('reasonMenu').innerHTML=icon('hintIcon');
-    $('reasonMenu').title='推理工具';
-    $('reasonMenu').setAttribute('aria-label','推理工具');
     $('answers').setAttribute('aria-pressed',String(!!game?.answers));
     $('answers').querySelector('span').textContent = game?.answers ? '隐藏答案' : '展示答案';
   }

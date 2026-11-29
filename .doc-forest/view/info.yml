@@ -11,6 +11,6 @@ files:
 - name: ink-view.js
   purpose: 生成笔迹路径和标记符号，并定位棋盘格子
 - name: reason-view.js
-  purpose: 呈现推导公式和推理指标，返回供棋盘显示的高亮数据
+  purpose: 呈现推导公式和推理指标，保持异步刷新前的阅读位置和焦点，返回供棋盘显示的高亮数据
 - name: selection-view.js
   purpose: 渲染选区表达式词条并提供悬停与焦点对应的预览数据

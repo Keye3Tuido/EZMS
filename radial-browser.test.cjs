@@ -273,6 +273,7 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
     await t.test('推导侧栏和浮窗随可用空间向下伸缩',async()=>{
       await loadGame();
       await openProof();
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短')"),'最短推导尚未渲染');
       await page(`(() => {
         q('reasonMenu').click();
         const content=document.createElement('div');
@@ -353,18 +354,19 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
         };
         try {
           q('solve').click();
-          const started=!!request && q('board').getAttribute('aria-busy')==='true';
+          const board=q('board');
+          const started=!!request && board.getAttribute('aria-busy')==='true';
           const observer=new MutationObserver(()=>{});
-          observer.observe(q('reasonMenu'),{childList:true});
+          observer.observe(board,{attributeFilter:['aria-busy'],attributeOldValue:true});
           q('solve').click();
           request?.onmessage({data:{status:'error'}});
-          const redraws=observer.takeRecords().length;
+          const busyUpdates=observer.takeRecords().map(record=>record.oldValue);
           observer.disconnect();
-          return {started,redraws,busy:q('board').getAttribute('aria-busy'),label:q('solve').textContent};
+          return {started,busyUpdates,busy:board.getAttribute('aria-busy'),label:q('solve').textContent};
         } finally {
           Worker.prototype.postMessage=sendWorkerMessage;
         }
-      })()`),{started:true,redraws:1,busy:'false',label:'自动求解'});
+      })()`),{started:true,busyUpdates:['true'],busy:'false',label:'自动求解'});
     });
 
     await t.test('总雷数高亮留出文字边距且页头不抖动',async()=>{
@@ -376,7 +378,7 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       const before=await page(geometry);
       await click('reasonMenu');
       await page("q('focus').click()");
-      await until(()=>page("q('totalMines').classList.contains('clue-total')"),'总雷数未高亮');
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短') && q('totalMines').classList.contains('clue-total')"),'总雷数未高亮');
       const paddedFrame=`(() => {
         const total=q('totalMines');
         const frame=getComputedStyle(total,'::before');
@@ -390,17 +392,148 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       assert.equal(await page(paddedFrame),true,'高亮边框压在文字边缘');
       assert.equal(await page(geometry),before);
       await page("q('hint').click()");
-      await until(()=>page("[...q('proof').querySelectorAll('.proof-cell')].some(el=>el.textContent==='全盘')"),'缺少全盘线索公式');
-      await page(`([...q('proof').querySelectorAll('.proof-cell')].find(el=>el.textContent==='全盘'))
-        .dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}))`);
-      assert.equal(await page("q('totalMines').classList.contains('proof-hover')"),true);
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短') && [...q('proof').querySelectorAll('.proof-cell')].some(el=>el.textContent==='全盘')"),'缺少全盘线索公式');
+      const token="[...q('proof').querySelectorAll('.proof-cell')].find(el=>el.textContent==='全盘')";
+      await page(`(${token}).scrollIntoView({block:'nearest'})`);
+      const [x,y]=await until(()=>page(`(() => {
+        const token=${token};
+        const {left,top,width,height}=token.getBoundingClientRect();
+        const x=left+width/2, y=top+height/2;
+        return token.contains(document.elementFromPoint(x,y))?[x,y]:null;
+      })()`),'全盘线索公式未能命中');
+      await send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y});
+      await until(()=>page("q('totalMines').classList.contains('proof-hover')"),'悬停全盘线索未高亮总雷数');
       assert.equal(await page(paddedFrame),true,'悬停边框压在文字边缘');
       assert.equal(await page(geometry),before);
     });
 
-    await t.test('连续结论按第二行上色，坐标仍可单独预览',async()=>{
+    await t.test('推导异步核验最少线索和步数，关闭后忽略迟到结果',async()=>{
       await loadGame();
-      await page("q('reasonMenu').click(); q('hint').click()");
+      await page(`window.ezmsSend=Worker.prototype.postMessage;
+        Worker.prototype.postMessage=function(data,...rest) {
+          if(data.kind==='shortest') window.ezmsLateShortest=this.onmessage;
+          if(data.kind!=='shortest' || !window.ezmsHoldShortest) return window.ezmsSend.call(this,data,...rest);
+        };
+        q('reasonMenu').click();q('hint').click();`);
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短')"),'没有显示最短推导');
+      assert.equal(await page(`q('proof').querySelectorAll('.proof-line').length===
+        [...q('proof').querySelector('.proof-caption').textContent.matchAll(/\\d+/g)].reduce((sum,value)=>sum+Number(value[0]),0)`),true);
+      await page("window.ezmsLateShortest=null;window.ezmsHoldShortest=true;q('hint').click();q('hint').click()");
+      await until(()=>page("!!window.ezmsLateShortest && q('board').getAttribute('aria-busy')==='false'"),'后台最短推导锁定了棋盘');
+      assert.equal(await page(`q('hint').click();window.ezmsLateShortest({data:{status:'error'}});
+        Worker.prototype.postMessage=window.ezmsSend;delete window.ezmsHoldShortest;
+        q('proofPane').inert`),true);
+    });
+
+    await t.test('生成启动时停止最短推导，失败后保留原棋盘并可重新推导',async()=>{
+      await loadGame(':JY=N');
+      await page(`(() => {
+        const send=Worker.prototype.postMessage, terminate=Worker.prototype.terminate;
+        window.resumeProofWorkers=()=>{
+          Worker.prototype.postMessage=send;
+          Worker.prototype.terminate=terminate;
+        };
+        Worker.prototype.terminate=function() {
+          if(this===window.heldProofWorker) window.proofWorkerStopped=true;
+          return terminate.call(this);
+        };
+        Worker.prototype.postMessage=function(data,...rest) {
+          if(data.kind==='shortest') {window.heldProofWorker=this;return;}
+          if(data.originalTarget!==undefined) throw Error('模拟生成启动失败');
+          return send.call(this,data,...rest);
+        };
+        q('reasonMenu').click();q('hint').click();
+      })()`);
+      await until(()=>page("!!window.heldProofWorker && !q('generate').disabled"),'后台推导未启动');
+      const board=await page("[...q('board').querySelectorAll('[data-cell]')].map(cell=>cell.getAttribute('aria-label'))");
+      await page("q('generate').click()");
+      assert.equal(await page("window.proofWorkerStopped===true"),true,'生成未取消旧棋局的推导线程');
+      assert.equal(await page("!q('generate').disabled && q('proofPane').inert"),true,'生成失败后仍留着旧推导窗口');
+      assert.deepEqual(await page("[...q('board').querySelectorAll('[data-cell]')].map(cell=>cell.getAttribute('aria-label'))"),board);
+      await page("window.resumeProofWorkers();if(q('reasonFlower').inert)q('reasonMenu').click();q('hint').click()");
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短')"),'生成失败后无法重新推导');
+    });
+
+    await t.test('求解一步使用当前显示的推导并落在同一批格子上',async()=>{
+      await loadGame(':JY=N');
+      await page("q('reasonMenu').click();q('hint').click()");
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短')"),'最短推导未就绪');
+      const targets=await page("[...q('proof').querySelectorAll('.proof-top .proof-cell')].map(el=>el.textContent)");
+      assert.deepEqual(targets,['B3']);
+      await page("q('apply').click()");
+      await until(()=>page("[...q('board').querySelectorAll('[data-cell]')].some(el=>el.getAttribute('aria-label').includes('已确认'))"),'求解一步未落标');
+      assert.deepEqual(await page("[...q('board').querySelectorAll('[data-cell]')].flatMap((el,i)=>el.getAttribute('aria-label').includes('已确认')?[i]:[])"),[9]);
+    });
+
+    await t.test('刷新推理状态时保留提示按钮的命中节点',async()=>{
+      await loadGame(':%6Y%');
+      await page(`window.reasonIconBefore=q('reasonMenu').querySelector('svg');
+        q('reasonMenu').click();q('answers').click()`);
+      await until(()=>page("q('answers').getAttribute('aria-pressed')==='true' && q('board').getAttribute('aria-busy')==='false'"),'答案未打开');
+      assert.equal(await page("q('reasonMenu').querySelector('svg')===window.reasonIconBefore"),true);
+    });
+
+    await t.test('同一份推导核验完成时保留选中的公式和棋盘高亮',async()=>{
+      await loadGame(':%6Y%');
+      await page(`(() => {
+        const send=Worker.prototype.postMessage;
+        Worker.prototype.postMessage=function(data,...rest) {
+          if(data.kind==='shortest') {
+            const receive=this.onmessage;
+            this.onmessage=event=>{
+              if(event.data.progress) receive.call(this,event);
+              else window.finishProof=()=>receive.call(this,event);
+            };
+          }
+          return send.call(this,data,...rest);
+        };
+        q('reasonMenu').click();q('hint').click();
+      })()`);
+      await until(()=>page("!!window.finishProof && q('proof').querySelector('.proof-caption')?.textContent.includes('已找到')"),'候选推导未显示');
+      const pinned=await page(`(() => {
+        const proof=q('proof');
+        window.pinnedProofToken=proof.querySelector('.proof-body .proof-cell');
+        pinnedProofToken.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch'}));
+        pinnedProofToken.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1}));
+        return [...q('board').querySelectorAll('.cell.proof-preview')].map(cell=>cell.dataset.cell);
+      })()`);
+      assert.ok(pinned.length,'点击公式未高亮棋盘');
+      await page('finishProof()');
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短')"),'最短推导未显示');
+      assert.deepEqual(await page("[...q('board').querySelectorAll('.cell.proof-preview')].map(cell=>cell.dataset.cell)"),pinned);
+      assert.equal(await page("q('proof').contains(window.pinnedProofToken) && !q('proof').querySelector('.proof-pending')"),true);
+    });
+
+    await t.test('后台核验更新时保留公式按钮焦点和阅读位置',async()=>{
+      await loadGame('J:eVyiz!}');
+      await page(`(() => {
+        const send=Worker.prototype.postMessage;
+        Worker.prototype.postMessage=function(data,...rest) {
+          if(data.kind==='shortest') {
+            const receive=this.onmessage;
+            this.onmessage=event=>{if(!event.data.progress) window.deliverShortest=()=>receive.call(this,event);};
+          }
+          return send.call(this,data,...rest);
+        };
+        q('reasonMenu').click();q('hint').click();
+      })()`);
+      await until(()=>page("!!window.deliverShortest && !!q('proof').querySelector('.proof-cell')"),'后台结果未就绪');
+      await page("q('proof').style.maxHeight='100px';q('proof').querySelector('.proof-cell').focus({preventScroll:true});q('proof').scrollTop=35");
+      assert.equal(await page("q('proof').scrollTop"),35);
+      await page('deliverShortest()');
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短')"),'后台结果未显示');
+      assert.equal(await page("q('proof').contains(document.activeElement)"),true);
+      assert.equal(await page("q('proof').scrollTop"),35);
+    });
+
+    await t.test('等待最短推导时，技巧提示仍按结论第二行联动高亮',async()=>{
+      await loadGame();
+      await page(`const sendLegacyTest=Worker.prototype.postMessage;
+        Worker.prototype.postMessage=function(data,...rest) {
+          if(data.kind!=='shortest') return sendLegacyTest.call(this,data,...rest);
+        };
+        q('reasonMenu').click(); q('hint').click()`);
+      // 暂停精确结果，独立核验计算期间保留的技巧推导。
       await until(()=>page("!!q('proof').querySelector('.conclusion-safe .formula-chain')"),'连续结论未渲染');
       const preview=await page(`(() => {
         const board=q('board');
@@ -420,6 +553,7 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
         whole:{cells:[3,4,8,11,15,20,21],positive:'rgb(169, 117, 233)',negative:'rgb(241, 206, 70)'},
         answer:[9],term:[11]
       });
+      await page("q('closeProof').click();Worker.prototype.postMessage=sendLegacyTest");
     });
 
     await t.test('点击棋盘坐标按矩形增加或减去选区',async()=>{

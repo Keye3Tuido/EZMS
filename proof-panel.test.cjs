@@ -16,7 +16,7 @@ class Node {
     this.parts=[];
     this.dataset={};
     this.classes=new Set();
-    this.classList={add:name=>this.classes.add(name)};
+    this.classList={add:name=>this.classes.add(name),contains:name=>this.classes.has(name)};
   }
   set className(name) {this.classes=new Set(name.split(' '));}
   set textContent(text) {this.parts=[text];}
@@ -84,6 +84,18 @@ function renderMove(game,move,confirmed=[]) {
   }));
   return rows;
 }
+
+test('最短推导独立渲染整数界和结论，共用线索前提',()=>{
+  const {shortestTree}=require('./engine-shortest-proof')({});
+  const rows=[{vs:[1,2],rhs:1,source:4},{vs:[1,3],rhs:1,source:5},{vs:[0,2,3],rhs:2,source:6}];
+  const tree=shortestTree(rows,0,0);
+  const game={board:{w:4,h:2},visible:[-1,-1,-1,-1,1,1,2,-1]};
+  const move={shortest:{rows,conclusions:[{cell:0,value:0,cells:[0],tree}]}};
+  const rendered=renderSteps(game,move,new WeakMap(),new WeakMap()).children;
+  assert.equal(rendered.length,rows.length+tree.steps);
+  assert.match(rendered[3].children[2].textContent,/雷数是整数/);
+  assert.equal(rendered[4].classes.has('conclusion-safe'),true);
+});
 
 test('a circled clue focuses the number cell and previews its unknown neighbors', () => {
   const game=seeds.decode('J:eVyiz!}'), {board,visible,flags}=game;
@@ -276,6 +288,20 @@ test('停止求解控件只在状态变化时更新，并立即作废待处理�
   assert.deepEqual({...calls.at(-1)},{value:null,run:8,auto:false});
 });
 
+test('最短推导的候选不结束请求，取消后丢弃候选和最终结果',async()=>{
+  const events=[];
+  const worker={postMessage(){},addEventListener(){},terminate(){events.push('取消');}};
+  const requests=makeGameRequests({openWorker:()=>worker,onBusyChange:()=>{}});
+  const result=requests.ask('shortest',{},candidate=>events.push(candidate));
+  worker.onmessage({data:{progress:'可用推导'}});
+  assert.equal(requests.busy,true);
+  requests.cancel();
+  worker.onmessage({data:{progress:'迟到候选'}});
+  worker.onmessage({data:{status:'move'}});
+  assert.equal(await result,null);
+  assert.deepEqual(events,['可用推导','取消']);
+});
+
 test('提交后自动刷新的线索可立即关闭，取消后不渲染旧结果',async()=>{
   const section=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
   const events=[];
@@ -290,7 +316,8 @@ test('提交后自动刷新的线索可立即关闭，取消后不渲染旧结�
     const worker={postMessage(){},addEventListener(){},terminate(){events.push('terminate');}};
     const gameRequests=makeGameRequests({openWorker:()=>worker,onBusyChange:controls});
     const {cancel:cancelPlayRequest}=gameRequests;
-    let proofVisible=true, proofMode='focus', proofRequest, proofReturn, proofHighlight, shownProofClues;
+    const shortestRequests={cancel(){}};
+    let proofVisible=true, proofMode='focus', proofRequest, proofReturn, proofHighlight, shownProofClues, activePreview;
     const game={state:'playing',visible:[0,-1,-1],opened:1,board:{mines:1},
       flags:new Set(),proven:new Set(),notes:{discardConfirmations(){}},
       manual:{done:true,cells:kind=>kind==='mine'?[1]:[]}};
@@ -325,6 +352,7 @@ test('求解一步落红标后按新局面刷新，并保留原模式和折叠�
     let proofVisible=initiallyVisible;
     const compactReason={matches:false};
     function setReasonCollapsed(value){reasonCollapsed=value;}
+    function currentShownStep(){}
     function clearHint(visible){proofVisible=visible;events.push(['clear',visible]);}
     async function next(){return {move:{safe:[0],mines:[]}};}
     async function judge(){return {status:'complete',state:['safe']};}

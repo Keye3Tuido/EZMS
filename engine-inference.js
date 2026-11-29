@@ -1,4 +1,4 @@
-function makeMinesInference(board,model) {
+function makeMinesInference(board,model,shortest) {
   'use strict';
   const {range,adj,random,reveal,opening}=board;
   const {split,equivalentGroups,constraints,classify,transfer,transferRows,classifyRows}=model;
@@ -940,6 +940,63 @@ function makeMinesInference(board,model) {
     return {status:'complete',safe,mines};
   }
 
+  function shortestHint(p,visible,proven,flags,{confirmed=[],onCandidate}={}) {
+    const known=new Map(confirmed);
+    for(const cell of proven) known.set(cell,'mine');
+    const judged=classify(p,visible,{nodeBudget:Infinity});
+    if(judged.status!=='complete') return {status:judged.status,prior:[]};
+    const mines=new Set(),safe=new Set();
+    for(const [cell,value] of known) if(judged.state[cell]===value) (value==='mine'?mines:safe).add(cell);
+    const context=constraints(p,visible,mines,adj(p.w,p.h),safe);
+    const flagged=new Set(flags);
+    const targets=[];
+    const eligible=cell=>judged.state[cell]==='safe' || judged.state[cell]==='mine' && !flagged.has(cell);
+    function groups(rows) {
+      const members=equivalentGroups(rows);
+      const covered=new Set(members.flat());
+      return [...members,context.unknown.filter(cell=>!covered.has(cell))];
+    }
+    for(const group of groups(context.rows)) {
+      const cell=group.find(eligible);
+      if(cell!==undefined) targets.push({cell,value:Number(judged.state[cell]==='mine')});
+    }
+    if(!targets.length) return {status:judged.state.some((value,cell)=>eligible(cell))?'confirmed':'stuck',prior:[]};
+    const publicView=visible.map((value,cell)=>safe.has(cell)||mines.has(cell)?0:value);
+    function result(proof,provisional=false) {
+      const {rows}=proof;
+      const local=rows.filter(row=>row.source!==-1);
+      const frontier=new Set(local.flatMap(row=>row.vs));
+      const deduced=classifyRows(publicView,{rows,local,frontier,unknown:context.unknown},Infinity,true);
+      const conclusions=[];
+      const batch={safe:[],mines:[]};
+      for(const group of groups(rows)) {
+        const cells=group.filter(cell=>eligible(cell) && deduced.state[cell]===judged.state[cell]);
+        if(!cells.length) continue;
+        const primary=cells.includes(proof.cell);
+        const cell=primary ? proof.cell : cells[0];
+        const value=Number(deduced.state[cell]==='mine');
+        const tree=primary ? proof.tree : shortest.shortestTree(rows,cell,value);
+        conclusions.push({cell,cells,value,tree});
+        batch[value?'mines':'safe'].push(...cells);
+      }
+      conclusions.sort((a,b)=>Number(b.cell===proof.cell)-Number(a.cell===proof.cell));
+      return {status:'move',prior:[],move:{...batch,sources:rows.map(row=>row.source),
+        shortest:{...proof,conclusions},provisional}};
+    }
+
+    let candidateProof,candidateResult;
+    const {proof}=shortest.optimize(context.rows,targets,publicView,onCandidate && (proof=>{
+      candidateProof=proof;
+      candidateResult=result(proof,true);
+      onCandidate(candidateResult);
+    }));
+    // 最终仍采用已发布的证明时，复用整批结论，并让界面只更新验证状态。
+    if(candidateResult && proof===candidateProof) {
+      return {...candidateResult,verifiedCandidate:true,move:{...candidateResult.move,provisional:false}};
+    }
+    return proof ? result(proof) : {status:'error',prior:[]};
+  }
+
   function playableHint(p,visible,proven,flags,options={}) {
     const ns=adj(p.w,p.h), context=constraints(p,visible,new Set(),ns);
     const {exactRound,initialVisible}=options;
@@ -1135,7 +1192,7 @@ function makeMinesInference(board,model) {
     }
   }
 
-  return {analyze,minimumProof,enumerateNoGuess,confirmationTargets,advance,verify,verifyPlayable,hint,playableHint,inspect,expand,publicBoard,materialize,
+  return {analyze,minimumProof,enumerateNoGuess,confirmationTargets,advance,verify,verifyPlayable,hint,playableHint,shortestHint,inspect,expand,publicBoard,materialize,
     elementary,overlapProof,minimizeMove,openingProof,batchMove,summarizeSupports,compareDifficulty};
 }
 

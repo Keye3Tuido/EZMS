@@ -57,7 +57,103 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
     return preview;
   }
 
+  function shortestSteps(game,proof) {
+    const list=element('ol','proof-steps');
+    list.setAttribute('role','list');
+    const {rows}=proof;
+    function line(parts,note,preview,kind) {
+      const item=element('li',`proof-line${kind?` conclusion-${kind}`:''}`);
+      const id=list.children.length+1;
+      const formula=element('div',`formula${parts[0]?.classList?.contains('formula-chain-row')?' formula-chain':''}`);
+      formula.append(...parts);
+      item.append(element('span','equation-number equation-marker',String(id)),formula);
+      if(note) item.append(element('small','proof-note',note));
+      proofRows.set(item,preview);
+      list.append(item);
+      return id;
+    }
+    rows.forEach(({vs,rhs,source})=>{
+      const name=source<0?'全盘':format.coordinate(source,game.board.w);
+      const displayed=source<0?game.p?.mines??game.board.mines:game.visible[source];
+      const note=displayed>rhs?`已扣除 ${displayed-rhs} 个确认雷格` : null;
+      line([chip(game,vs,name,{clueRegion:source>=0,total:source<0,focusCell:source}),` = ${rhs}`],note,
+        proofPreview([[],vs],source<0));
+    });
+    function renderConclusion({cell,cells,value,tree}) {
+      const conclusion=()=>[chip(game,cell),` = ${value}`];
+      const preview=proofPreview([[],value?[]:cells,value?cells:[]]);
+      const kind=value?'mine':'safe';
+      const assumption=`${format.coordinate(cell,game.board.w)} = ${1-value}`;
+      function certificate(node) {
+        const {factors,bound,relation,rhs}=node;
+        const coefficients=new Map();
+        for(const [i,k] of factors) for(const v of rows[i].vs) {
+          if(v!==cell) coefficients.set(v,(coefficients.get(v)??0n)+k);
+        }
+        const groups=new Map();
+        for(const [v,k] of coefficients) if(k!==0n) {
+          if(!groups.has(k)) groups.set(k,[]);
+          groups.get(k).push(v);
+        }
+        const terms=[...groups].sort(([a],[b])=>Number(b>0n)-Number(a>0n));
+        const expr=terms.flatMap(([k,cells],i)=>[
+          k<0n?' − ':i?' + ':'',
+          k===1n || k===-1n?'':`${k<0n?-k:k}·`,
+          chip(game,cells),
+        ]);
+        if(!expr.length) expr.push('0');
+        const refs=factors.map(([i,k],index)=>
+          `${k<0n?' − ':index?' + ':''}${k===1n || k===-1n?'':`${k<0n?-k:k}·`}第 ${i+1} 式`).join('');
+        // 公式照实显示整数系数，棋盘阴影只需要有限的明暗等级。
+        const weights=new Map([...coefficients].map(([v,k])=>[v,k>16n?16:k< -16n?-16:Number(k)]));
+        const positive=terms.flatMap(([k,cells])=>k>0n?cells:[]);
+        const negative=terms.flatMap(([k,cells])=>k<0n?cells:[]);
+        return {terms,refs,formula:[...expr,` ${relation} ${bound}`],preview:proofPreview([[],positive,negative],false,weights)};
+      }
+      function chainRow(parts) {
+        const row=element('div','formula-chain-row');
+        const expression=element('div','formula-chain-expression');
+        expression.append(...parts);
+        row.append(element('span','operator',''),expression);
+        return row;
+      }
+      function emit(node,conditions,root=false) {
+        if(!node.cells) {
+          const cert=certificate(node);
+          const context=[assumption,...conditions].join('，');
+          if(root && cert.terms.length) {
+            return line([chainRow(conclusion()),chainRow(cert.formula)],`若 ${context}，${cert.refs}要求等于 ${node.rhs}，矛盾。`,cert.preview,kind);
+          }
+          return line(root?conclusion():cert.formula,
+            `若 ${context}，${cert.refs}要求等于 ${node.rhs}，与${root?` 0 ${node.relation} ${node.bound}`:'上式'}矛盾。`,
+            root?preview:cert.preview,root?kind:undefined);
+        }
+        const region=format.label(node.cells,game.board.w,game.board.h,game.visible);
+        const lower=`≤ ${node.threshold}`, upper=`≥ ${node.threshold+1}`;
+        if(node.cut) {
+          const rejectsLower=node.cut==='lower';
+          const [rejected,kept]=rejectsLower?[lower,upper]:[upper,lower];
+          const [witness,rest]=rejectsLower?[node.lower,node.upper]:[node.upper,node.lower];
+          const cert=certificate(witness);
+          const context=[assumption,...conditions,`${region} ${rejected}`].join('，');
+          line([chainRow([chip(game,node.cells,region),` ${kept}`]),chainRow(cert.formula)],
+            `若 ${context}，${cert.refs}要求等于 ${witness.rhs}，与第二行矛盾。雷数是整数，因此可得第一行的界。`,cert.preview);
+          return emit(rest,[...conditions,`${region} ${kept}`],root);
+        }
+        const left=emit(node.lower,[...conditions,`${region} ${lower}`]);
+        const right=emit(node.upper,[...conditions,`${region} ${upper}`]);
+        const parts=root?conclusion():[chip(game,node.cells,region),' 的两种取值范围均矛盾'];
+        return line(parts,`第 ${left} 步和第 ${right} 步覆盖 ${region} ${lower} 和 ${upper}。`,
+          root?preview:proofPreview([[],[],[],node.cells]),root?kind:undefined);
+      }
+      emit(tree,[],true);
+    }
+    for(const conclusion of proof.conclusions) renderConclusion(conclusion);
+    return list;
+  }
+
   function steps(game,batch,conclusionWeights=new Map()) {
+    if(batch.shortest) return shortestSteps(game,batch.shortest);
     const list = element('ol','proof-steps'), rows = new Map(), emitted = new Map(), lines = [];
     list.setAttribute('role','list');
     const targets=new Map([...batch.safe.map(v=>[v,0]),...batch.mines.map(v=>[v,1])]);
