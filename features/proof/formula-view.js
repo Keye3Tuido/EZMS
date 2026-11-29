@@ -1,0 +1,567 @@
+'use strict';
+
+function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTargets,proofRows,focusBoardCell,scrollToTotal}) {
+  const proofChains=new WeakMap();
+  function proofPreview(areas,total=false,weights) {
+    return {areas:areas.map(vs=>new Set(vs)),cells:new Set(areas.flat()),total,weights};
+  }
+
+  function signedProofPreview(terms) {
+    const weights=new Map();
+    for(const {cells,coefficient} of terms) {
+      for(const cell of cells) weights.set(cell,(weights.get(cell)??0)+coefficient);
+    }
+    const positive=[], negative=[];
+    for(const [cell,weight] of weights) {
+      if(weight>0) positive.push(cell);
+      else if(weight<0) negative.push(cell);
+    }
+    return proofPreview([[],positive,negative],false,weights);
+  }
+
+  function chip(game,indices, label, {clueRegion, description, weights, focusCell, total = indices === -1} = {}) {
+    const vs = indices === -1 ? [] : Array.isArray(indices) ? indices : [indices];
+    const {w,h} = game.board;
+    const text = label ?? (total ? '总雷数' : format.label(vs,w,h,game.visible));
+    const button = element('button','proof-cell');
+    button.type = 'button';
+    if (clueRegion) {
+      button.classList.add('clue-region');
+      button.append(element('span','clue-coordinate',text));
+    } else button.textContent = text;
+    proofTargets.set(button,proofPreview([[],[],[],vs],total,weights));
+    if (description) {
+      button.title = description;
+      button.setAttribute('aria-label',description);
+    } else if (vs.length > 1) button.title = `${vs.length} 格的雷数`;
+    button.onclick = () => total ? scrollToTotal() : focusBoardCell(focusCell ?? vs[0]);
+    return button;
+  }
+
+  function regionChips(game,vs,kind,weights) {
+    const {w,h}=game.board;
+    return format.regions(vs,w,h,game.visible).map(group=>{
+      const text=format.label(group,w,h,game.visible);
+      return chip(game,group,text,{description:`${text}：${group.length} 格${kind}`,weights});
+    });
+  }
+
+  function cancellationChip(inputs, reflected=false) {
+    const {cancelled,positive,negative,weights}=format.cancellation(inputs,reflected);
+    if (!cancelled.length) return '';
+    const preview=element('button','proof-cell cancellation-chip','相消');
+    preview.type='button';
+    preview.title=`灰纹：相消 ${cancelled.length} 格；紫：正项 ${positive.length} 格；黄：负项 ${negative.length} 格`;
+    preview.setAttribute('aria-label',preview.title);
+    proofTargets.set(preview,proofPreview([cancelled,positive,negative],false,weights));
+    preview.setAttribute('aria-pressed','false');
+    return preview;
+  }
+
+  function equationNumber(id) {
+    const number=element('span','equation-number',String(id));
+    number.dataset.equation=String(id);
+    return number;
+  }
+  function chainRow(operator,...parts) {
+    const row=element('div','formula-chain-row');
+    const expression=element('div','formula-chain-expression');
+    expression.append(...parts);
+    row.append(element('span','operator',operator),expression);
+    return row;
+  }
+
+  function formulaTerm(game,coefficient,cells,weights,showSign) {
+    const term=element('span','formula-term');
+    const negative=coefficient<0;
+    const magnitude=negative?-coefficient:coefficient;
+    if(showSign || negative) term.append(element('span','operator',negative?'−':'+'));
+    if(magnitude!==1 && magnitude!==1n) term.append(element('span','operator',`${magnitude}·`));
+    term.append(chip(game,cells,undefined,{weights}));
+    return term;
+  }
+
+  function shortestSteps(game,proof,style) {
+    const list=element('ol','proof-steps');
+    list.setAttribute('role','list');
+    const {rows}=proof;
+    function line(parts,note,preview,kind) {
+      const item=element('li',`proof-line${kind?` conclusion-${kind}`:''}`);
+      const id=list.children.length+1;
+      const formula=element('div',`formula${parts[0]?.classList?.contains('formula-chain-row')?' formula-chain':''}`);
+      formula.append(...parts);
+      const marker=equationNumber(id);
+      marker.classList.add('equation-marker');
+      item.append(marker,formula);
+      if(note) {
+        const explanation=element('small','proof-note');
+        explanation.append(...(Array.isArray(note)?note:[note]));
+        item.append(explanation);
+      }
+      proofRows.set(item,preview);
+      list.append(item);
+      return id;
+    }
+    rows.forEach(({vs,rhs,source})=>{
+      const name=source<0?'全盘':format.coordinate(source,game.board.w);
+      const displayed=source<0?game.p?.mines??game.board.mines:game.visible[source];
+      const note=displayed>rhs?`已扣除 ${displayed-rhs} 个确认雷格` : null;
+      line([chip(game,vs,name,{clueRegion:source>=0,total:source<0,focusCell:source}),` = ${rhs}`],note,
+        proofPreview([[],vs],source<0));
+    });
+    const references=ids=>ids.flatMap((id,i)=>[i?'、':'',equationNumber(id)]);
+    const writtenFacts=new Map();
+    const relation=fact=>fact.side==='low'?'≥':'≤';
+    function writeFact(fact) {
+      if(writtenFacts.has(fact)) return writtenFacts.get(fact);
+      if(fact.kind==='clue') return {number:fact.row+1,exact:true};
+      if(fact.kind==='capacity') return {number:null,exact:false};
+      const area=chip(game,fact.cells);
+      let number, exact=false;
+      if(fact.kind==='assumption') {
+        number=line([area,` ${relation(fact)} ${fact.value}`],'检验相反的整数界。',proofPreview([[],[],[],fact.cells]));
+      } else {
+        const terms=fact.terms.slice().sort((a,b)=>b.sign-a.sign);
+        const inputs=terms.map(({from})=>writeFact(from));
+        exact=inputs.every(input=>input.exact);
+        const refs=[...new Set(inputs.map(input=>input.number).filter(Boolean))];
+        const expression=terms.flatMap(({sign,from},i)=>[sign<0?' − ':i?' + ':'',chip(game,from.cells)]);
+        const values=terms.map(({sign,from},i)=>`${i?(sign<0?' − ':' + '):sign<0?'−':''}${from.value}`).join('');
+        const from=refs.length?['由 ',...references(refs),'，']:['取格数给出的自然界，'];
+        const note=[...from,`${exact?'代入等式':'按各项的符号取界'}得 ${values} = ${fact.value}。`];
+        const preview=signedProofPreview(terms.map(({sign,from})=>({coefficient:sign,cells:from.cells})));
+        number=line([chainRow('',area),chainRow('=',...expression),chainRow(exact?'=':relation(fact),String(fact.value))],note,preview);
+        list.children[number-1].classList.add('proof-transfer');
+      }
+      const result={number,exact};
+      writtenFacts.set(fact,result);
+      return result;
+    }
+    function renderTransfer({cells,value},trace) {
+      let note;
+      if(trace.kind==='refuted') {
+        const {number:assumed}=writeFact(trace.assumption);
+        const {low,high}=trace.contradiction;
+        const refs=[writeFact(low).number,writeFact(high).number].filter(Boolean);
+        note=['由 ',...references(refs),` 得同一区域的下界 ${low.value} 大于上界 ${high.value}，排除 `,equationNumber(assumed),'。'];
+      } else {
+        const {number,exact}=writeFact(trace.fact);
+        const reason=exact?`算得区域雷数等于 ${trace.fact.value}`:value?'达到区域的格数':'把区域上界压到 0';
+        note=[equationNumber(number),`${reason}，其中每格${value?'都有雷':'都安全'}。`];
+      }
+      line([chip(game,cells),` = ${value*cells.length}`],note,proofPreview([[],value?[]:cells,value?cells:[]]),value?'mine':'safe');
+    }
+    function renderConclusion({cell,cells,value,tree}) {
+      const conclusion=()=>[chip(game,cell),` = ${value}`];
+      const preview=proofPreview([[],value?[]:cells,value?cells:[]]);
+      const kind=value?'mine':'safe';
+      const assumption=`${format.coordinate(cell,game.board.w)} = ${1-value}`;
+      const label=cells=>format.label(cells,game.board.w,game.board.h,game.visible);
+      const describe=conditions=>[assumption,...conditions.map(({cells,side,value})=>`${label(cells)} ${relation({side})} ${value}`)].join('，');
+      function groupTerms(coefficients) {
+        const groups=new Map();
+        for(const [v,k] of coefficients) if(k!==0n) {
+          if(!groups.has(k)) groups.set(k,[]);
+          groups.get(k).push(v);
+        }
+        return [...groups].sort(([a],[b])=>Number(b>0n)-Number(a>0n));
+      }
+      function signedPreview(terms) {
+        // 精确系数用于公式，阴影只需要有限的明暗等级。
+        return signedProofPreview(terms.map(([k,cells])=>({
+          cells,coefficient:k>16n?16:k< -16n?-16:Number(k),
+        })));
+      }
+      function expression(terms,weights,leadingPlus=false) {
+        return terms.map(([k,vs],i)=>formulaTerm(game,k,vs,weights,i>0 || leadingPlus));
+      }
+      function certificate(node) {
+        const coefficients=new Map();
+        const factors=node.factors.slice().sort(([,a],[,b])=>Number(b>0n)-Number(a>0n));
+        for(const [i,k] of factors) for(const v of rows[i].vs) {
+          coefficients.set(v,(coefficients.get(v)??0n)+k);
+        }
+        const terms=groupTerms([...coefficients].filter(([v])=>v!==cell));
+        const refs=factors.flatMap(([i,k],index)=>{
+          const term=element('span','equation-ref');
+          term.append(k===1n || k===-1n?'':`${k<0n?-k:k}·`,equationNumber(i+1));
+          return [k<0n?' − ':index?' + ':'',term];
+        });
+        const preview=signedPreview(terms);
+        const parts=terms.length?expression(terms,preview.weights):['0'];
+        return {coefficients,terms,refs,formula:[...parts,` ${node.relation} ${node.bound}`],preview};
+      }
+      function regionBound(cells,side,conditions) {
+        const region=new Set(cells), bounds=new Map();
+        // 分类条件来自互不相交的变量组。同组多次收紧时只取最强界。
+        for(const condition of conditions) {
+          if(condition.side!==side || !condition.cells.every(v=>region.has(v))) continue;
+          const key=condition.cells.join(','), old=bounds.get(key);
+          if(!old || (side==='low'?condition.value>old.value:condition.value<old.value)) bounds.set(key,condition);
+        }
+        let value=side==='low'?0:cells.length;
+        for(const bound of bounds.values()) value+=bound.value-(side==='low'?0:bound.cells.length);
+        return {value,hasConditions:bounds.size>0};
+      }
+      function boundInputs(terms,resultSide,conditions) {
+        return terms.map(([coefficient,cells])=>{
+          const side=(resultSide==='low')===(coefficient>0n)?'low':'high';
+          return {coefficient,cells,side,...regionBound(cells,side,conditions)};
+        });
+      }
+      function expandBounds(bounds,conditions) {
+        if(style!=='chain' || !bounds.length) return [];
+        const context=describe(conditions);
+        const refs=bounds.map(({cells,side,value,hasConditions})=>{
+          const detail=hasConditions?'按当前分支的区域界合并。':'取格数给出的自然界。';
+          const id=line([chip(game,cells),` ${relation({side})} ${value}`],`若 ${context}，${detail}`,proofPreview([[],[],[],cells]));
+          list.children[id-1].classList.add('proof-transfer');
+          return id;
+        });
+        return ['由 ',...references(refs),' 放缩，'];
+      }
+      function isolate(cert,rhs,target,conditions,side,excludeAssumedCell=false) {
+        const coefficient=cert.coefficients.get(target[0])??0n;
+        if(!coefficient) return null;
+        const direction=coefficient>0n?1n:-1n;
+        const divisor=direction*coefficient, constant=direction*rhs;
+        const targetSet=new Set(target);
+        const terms=groupTerms([...cert.coefficients].filter(([v])=>!targetSet.has(v) && !(excludeAssumedCell && v===cell))
+          .map(([v,k])=>[v,-direction*k]));
+        const preview=signedPreview(terms);
+        const factor=divisor===1n?'':`1/${divisor} × (`;
+        const close=divisor===1n?'':')';
+        const formula=[chainRow('',chip(game,target)),
+          chainRow('=',factor,String(constant),...expression(terms,preview.weights,true),close)];
+        const bounds=boundInputs(terms,side,conditions);
+        const limit=bounds.reduce((sum,{coefficient,value})=>sum+coefficient*BigInt(value),constant);
+        const rounded=limit%divisor!==0n;
+        const upper=side==='high';
+        const quotient=limit/divisor;
+        const result=rounded && (upper?limit<0n:limit>0n)?quotient+(upper?-1n:1n):quotient;
+        if(!bounds.length) {
+          // 分数等式中的常数不参与放缩。整数取整在排除假设时单独说明。
+          if(rounded) return {formula,preview,bounds,roundedResult:result};
+          if(divisor!==1n) formula.push(chainRow('=',String(result)));
+          return {formula,preview,bounds,exact:true};
+        }
+        const values=bounds.map(({coefficient:k,value})=>`${k<0n?'−':'+'} ${(k<0n?-k:k)*BigInt(value)}`);
+        formula.push(chainRow(relation({side}),rounded?(upper?'⌊':'⌈'):'',factor,[constant,...values].join(' '),close,rounded?(upper?'⌋':'⌉'):''));
+        formula.push(chainRow('=',String(result)));
+        return {formula,preview,bounds};
+      }
+      function emit(node,conditions,root=false) {
+        if(!node.cells) {
+          const cert=certificate(node);
+          const context=describe(conditions);
+          if(root) {
+            const coefficient=cert.coefficients.get(cell)??0n;
+            const rhs=node.rhs+coefficient*BigInt(1-value);
+            const upper=(node.relation==='≥')===(coefficient>0n);
+            // 直接证明中的等价格系数相同，可整体移项；分支条件仍按原反证变量解释。
+            const target=style==='chain' || conditions.length ? [cell] : cells;
+            const isolated=isolate(cert,rhs,target,conditions,upper?'high':'low');
+            if(isolated) {
+              const subject=target.length===1?'目标格':'目标区域';
+              let contextNote=`按格数放缩，${subject}只能取所示整数值。`;
+              if(isolated.exact) contextNote=`化简得${subject}的雷数。`;
+              else if(conditions.length) contextNote=`若 ${context}，沿用已收紧的区域界，得出的界与假设矛盾，故 ${label([cell])} = ${value}。`;
+              const comparison=isolated.preview.cells.size ? isolated.preview : preview;
+              const basis=expandBounds(isolated.bounds,conditions);
+              return line(isolated.formula,['由 ',...cert.refs,' 得等式。',...basis,contextNote],comparison,kind);
+            }
+          }
+          const basis=expandBounds(boundInputs(cert.terms,node.relation==='≥'?'low':'high',conditions),conditions);
+          return line(root?conclusion():cert.formula,
+            [`若 ${context}，`,...basis,...cert.refs,` 要求等于 ${node.rhs}，与`,...(root?cert.formula:['上式']),'矛盾。'],
+            root?preview:cert.preview,root?kind:undefined);
+        }
+        const region=label(node.cells);
+        const lower=`≤ ${node.threshold}`, upper=`≥ ${node.threshold+1}`;
+        const leftCondition={cells:node.cells,side:'high',value:node.threshold};
+        const rightCondition={cells:node.cells,side:'low',value:node.threshold+1};
+        if(node.cut) {
+          const rejectsLower=node.cut==='lower';
+          const [rejected,kept]=rejectsLower?[leftCondition,rightCondition]:[rightCondition,leftCondition];
+          const [witness,rest]=rejectsLower?[node.lower,node.upper]:[node.upper,node.lower];
+          const cert=certificate(witness);
+          const isolated=isolate(cert,witness.rhs,node.cells,conditions,kept.side,true);
+          if(isolated) {
+            const basis=expandBounds(isolated.bounds,conditions);
+            let inference='雷数是整数，因此';
+            if(isolated.exact) inference='化简可得';
+            if(isolated.roundedResult!==undefined) inference=`雷数是整数，按${rejectsLower?'下界向上':'上界向下'}取整得`;
+            line(isolated.formula,[`若 ${describe(conditions)}，由 `,...cert.refs,' 得等式。',...basis,
+              `${inference} ${region} ${relation(kept)} ${isolated.roundedResult??kept.value}，与待排除的 ${region} ${relation(rejected)} ${rejected.value} 矛盾。`],isolated.preview);
+          } else {
+            const branch=[...conditions,rejected];
+            const basis=expandBounds(boundInputs(cert.terms,witness.relation==='≥'?'low':'high',branch),branch);
+            line(cert.formula,[`若 ${describe(branch)}，`,...basis,...cert.refs,` 要求等于 ${witness.rhs}，与上式矛盾。雷数是整数，因此 ${region} ${relation(kept)} ${kept.value}。`],cert.preview);
+          }
+          return emit(rest,[...conditions,kept],root);
+        }
+        const left=emit(node.lower,[...conditions,leftCondition]);
+        const right=emit(node.upper,[...conditions,rightCondition]);
+        const parts=root?conclusion():[chip(game,node.cells,region),' 的两种取值范围均矛盾'];
+        return line(parts,[equationNumber(left),' 和 ',equationNumber(right),` 覆盖 ${region} ${lower} 和 ${upper}。`],
+          root?preview:proofPreview([[],[],[],node.cells]),root?kind:undefined);
+      }
+      emit(tree,[],true);
+    }
+    if(style==='chain' && !proofChains.has(proof)) proofChains.set(proof,buildChain(rows,proof.conclusions));
+    const traces=style==='chain'?proofChains.get(proof):[];
+    for(const [i,conclusion] of proof.conclusions.entries()) {
+      if(traces[i]) renderTransfer(conclusion,traces[i]);
+      else renderConclusion(conclusion);
+    }
+    return list;
+  }
+
+  function steps(game,batch,conclusionWeights=new Map(),style) {
+    if(batch.shortest) return shortestSteps(game,batch.shortest,style);
+    const list = element('ol','proof-steps'), rows = new Map(), emitted = new Map(), lines = [];
+    list.setAttribute('role','list');
+    const targets=new Map([...batch.safe.map(v=>[v,0]),...batch.mines.map(v=>[v,1])]);
+    const covered=new Set();
+    const visited = new Set();
+    const gather = node => {
+      if (visited.has(node)) return;
+      visited.add(node);
+      if (node.row) rows.set(node.row.source,node.row);
+      else { gather(node.a); if (node.b) gather(node.b); }
+    };
+    for (const m of batch.proofs) {
+      if (m.kind === 'count') rows.set(m.row.source,m.row);
+      if (m.kind === 'difference') for (const row of [m.a,m.b]) rows.set(row.source,row);
+      if (m.kind === 'resolution') for (const node of m.nodes) if (node.row) rows.set(node.row.source,node.row);
+      if (m.inequality) gather(m.inequality);
+    }
+    const groups = equivalentGroups([...rows.values()]);
+    const ones = vs => vs.map(v => [v,1]);
+    const rowNumbers = new Map();
+    function arithmetic(refs, reflected=false) {
+      return format.referenceTerms(refs,reflected).flatMap(({id,operator,factor},i)=>{
+        const term=element('span','equation-ref');
+        term.append(factor,equationNumber(id));
+        const prefix=operator ? `${i?' ':''}${operator}${i?' ':''}` : '';
+        return [prefix,term];
+      });
+    }
+    function appendChainRow(formula,operator,...parts) {
+      formula.append(chainRow(operator,...parts));
+    }
+    function termElements(terms,weights,leadingPlus=false) {
+      return terms.map(({coefficient,cells},i)=>formulaTerm(game,coefficient,cells,weights,i>0 || leadingPlus));
+    }
+    function appendDerived(formula,kind,comparisonPreview,note,refs) {
+      const line=element('li',`proof-line conclusion-${kind}`);
+      proofRows.set(line,comparisonPreview);
+      const id=list.children.length+1, marker=equationNumber(id);
+      marker.classList.add('equation-marker');
+      const explanation=element('small','proof-note');
+      explanation.append(...note);
+      line.append(marker,formula,explanation);
+      list.append(line);
+      lines.push({keep:true,refs});
+    }
+    function appendMixed(terms,weights,constant,fresh,sourceId) {
+      const a=terms.filter(term=>term.coefficient>0);
+      const b=terms.filter(term=>term.coefficient<0).map(term=>({...term,coefficient:-term.coefficient}));
+      if(fresh.some(([,value])=>value===1)) {
+        const aResult=element('div','formula formula-chain');
+        appendChainRow(aResult,'',...termElements(a,weights));
+        const comparisonPreview=signedProofPreview(b);
+        appendChainRow(aResult,'=',String(constant),...termElements(b,comparisonPreview.weights,true));
+        appendChainRow(aResult,'≥',[constant,...b.map(()=>0)].join(' + '));
+        appendChainRow(aResult,'=',String(constant));
+        appendDerived(aResult,'mine',comparisonPreview,
+          ['由 ',equationNumber(sourceId),`，减项非负，正项至多为 ${constant}`],[sourceId]);
+      }
+      if(fresh.some(([,value])=>value===0)) {
+        const comparisonPreview=signedProofPreview(a);
+        const bResult=element('div','formula formula-chain');
+        appendChainRow(bResult,'',...termElements(b,weights));
+        appendChainRow(bResult,'=',...termElements(a,comparisonPreview.weights),element('span','operator',`− ${constant}`));
+        const upperBounds=a.map(({coefficient,cells})=>coefficient*cells.length);
+        appendChainRow(bResult,'≤',`${upperBounds.join(' + ')} − ${constant}`);
+        appendChainRow(bResult,'=','0');
+        appendDerived(bResult,'safe',comparisonPreview,
+          ['由 ',equationNumber(sourceId),`，正项至多为 ${constant}，减项非负，故为 0`],[sourceId]);
+      }
+    }
+    function appendIsolation(raw,sign,rhs,cells,value,sourceId) {
+      const {divisor,constant,terms,relation,bound,limit}=format.isolateConclusion(raw,sign,rhs,cells,value);
+      const isolated=format.terms(terms,groups.map(group=>group.filter(v=>!cells.includes(v))));
+      const comparisonPreview=signedProofPreview(isolated);
+      const targetWeights=new Map(cells.map(v=>[v,divisor]));
+      const factor=divisor===1?'':`1/${divisor} × `;
+      const formula=element('div','formula formula-chain');
+      const exactLimit=limit%divisor===0?String(limit/divisor):`${limit}/${divisor}`;
+      appendChainRow(formula,'',chip(game,cells,undefined,{weights:targetWeights}));
+      appendChainRow(formula,relation,`${factor}(${constant}`,...termElements(isolated,comparisonPreview.weights,true),')');
+      if(isolated.length) {
+        const substitutions=isolated.map(({coefficient,cells})=>{
+          const count=(coefficient>0)===(value===0)?cells.length:0;
+          return `${coefficient<0?'−':'+'} ${Math.abs(coefficient)*count}`;
+        });
+        appendChainRow(formula,bound,`${factor}(${[constant,...substitutions].join(' ')})`);
+        appendChainRow(formula,'=',exactLimit);
+      } else {
+        appendChainRow(formula,relation==='='?'=':bound,exactLimit);
+      }
+      appendDerived(formula,value?'mine':'safe',comparisonPreview,
+        ['由 ',equationNumber(sourceId),`，雷数为 0 至 ${cells.length} 的整数`],[sourceId]);
+    }
+    function add(raw, sign, rhs, note, sourceRow) {
+      const {key,flipped}=format.lineIdentity(raw,sign,rhs);
+      if(emitted.has(key)) {
+        const ref=emitted.get(key);
+        return {...ref,reflected:ref.reflected!==(ref.flipped!==flipped)};
+      }
+      const fixed=format.fixedCells(raw,sign,rhs).filter(([v,value])=>targets.get(v)===value);
+      const fresh=fixed.filter(([v])=>!covered.has(v));
+      const {w,h}=game.board;
+      const grouping=fresh.length ? format.conclusionGroups(raw,groups,w,h,game.visible) : groups;
+      const {terms,sign:comparison,constant,constantFirst}=format.comparison(raw,sign,rhs,grouping);
+      const preview=signedProofPreview(terms), {weights}=preview;
+      const mixed=sign==='=' && constant>0 && terms.some(t=>t.coefficient>0) && terms.some(t=>t.coefficient<0);
+      const positiveCapacity=terms.reduce((sum,{coefficient,cells})=>sum+Math.max(0,coefficient)*cells.length,0);
+      // When the positive side is at capacity, the subtracted side has to be zero.
+      const mixedConclusion=mixed && fresh.length>0 && positiveCapacity===constant;
+      const isolate=!mixedConclusion && fresh.some(([v])=>Math.abs(weights.get(v))>1);
+      const expanded=mixedConclusion || isolate;
+      const line=element('li','proof-line'), formula=element('div','formula');
+      for(const [v,value] of fresh) {
+        if(!expanded) line.classList.add(value?'conclusion-mine':'conclusion-safe');
+        covered.add(v);
+        if(Math.abs(weights.get(v))>1) conclusionWeights.set(v,weights.get(v));
+      }
+      const id=list.children.length+1;
+      const marker=equationNumber(id);
+      marker.classList.add('equation-marker');
+      if (sourceRow) {
+        formula.classList.add('clue-equation');
+        const s=sourceRow.source, clueRegion=s>=0, name=clueRegion?format.coordinate(s,game.board.w):'全盘';
+        const scope=clueRegion?`${name} 的邻域`:name;
+        formula.append(chip(game,sourceRow.vs,name,{clueRegion,total:!clueRegion,focusCell:clueRegion?s:undefined,
+          description:`${scope}：${sourceRow.vs.length} 个格子计入本式`}),element('span','operator',`${sign} ${rhs}`));
+      } else {
+        if (constantFirst) formula.append(element('span','operator',`${constant} ${comparison}`));
+        if (!terms.length) formula.append('0');
+        formula.append(...termElements(terms,weights));
+        if (!constantFirst) formula.append(element('span','operator',`${comparison} ${constant}`));
+      }
+      proofRows.set(line,preview);
+      line.append(marker,formula);
+      if (note) {
+        const small = element('small','proof-note');
+        small.append(...(Array.isArray(note) ? note : [note]));
+        line.append(small);
+      }
+      list.append(line);
+      lines.push({keep:!expanded && fresh.length>0,refs:[...line.querySelectorAll('.proof-note [data-equation]')]
+        .map(number=>Number(number.dataset.equation))});
+      if(mixedConclusion) appendMixed(terms,weights,constant,fresh,id);
+      if(isolate) {
+        for(const value of [0,1]) {
+          const sameValue=fresh.filter(([,fixedValue])=>fixedValue===value);
+          const targetTerms=sameValue.map(([v])=>[v,weights.get(v)]);
+          const targetCells=new Set(targetTerms.map(([v])=>v));
+          const targetGroups=groups.map(group=>group.filter(v=>targetCells.has(v)));
+          for(const {cells} of format.terms(targetTerms,targetGroups)) {
+            appendIsolation(raw,sign,rhs,cells,value,id);
+          }
+        }
+      }
+      const ref={id,reflected:constantFirst,exact:comparison==='=',flipped};
+      emitted.set(key,ref);
+      return ref;
+    }
+    for (const row of rows.values()) {
+      const shown = row.source < 0 ? game.board.mines : game.visible[row.source];
+      const details=[];
+      if (shown!==row.rhs) details.push(`${shown} − ${shown-row.rhs}（扣除已知雷）`);
+      if ([...game.manual?.marked??[]].some(([v,kind])=>kind==='safe' &&
+        (row.source<0 || game.board.ns[row.source].includes(v)))) details.push('已确认安全格计 0');
+      rowNumbers.set(row.source,add(ones(row.vs),'=',row.rhs,details.join('，'),row).id);
+    }
+    for(const m of batch.proofs) {
+    const saturated=m.kind==='linear' && m.slack===0;
+    if(m.symmetric.every(v=>covered.has(v)) &&
+      (!saturated || m.inequality.terms.every(([v])=>covered.has(v)))) continue;
+    if (m.kind === 'difference') {
+      const shared = new Set(m.shared);
+      const capacity = row => row.vs.filter(v => !shared.has(v)).length;
+      const a = rowNumbers.get(m.a.source), b = rowNumbers.get(m.b.source);
+      const inside=m.vs.every(v => shared.has(v));
+      if(!inside && (!capacity(m.a) || !capacity(m.b))) {
+        const [large,small]=capacity(m.a)?[m.a,m.b]:[m.b,m.a];
+        const note=[equationNumber(rowNumbers.get(large.source)),' − ',equationNumber(rowNumbers.get(small.source)),
+          ' ',cancellationChip([ones(large.vs),small.vs.map(v=>[v,-1])])];
+        add(ones(m.vs),'=',m.value ? m.vs.length : 0,note);
+      } else {
+        // A single bound saturates the target; the other direction is its capacity.
+        const useLower=inside===Boolean(m.value);
+        const bound=useLower
+          ? add(ones(m.shared),'≥',m.low,['max(0, ',equationNumber(a),` − ${capacity(m.a)}, `,equationNumber(b),` − ${capacity(m.b)})`])
+          : add(ones(m.shared),'≤',m.high,[`min(${m.shared.length}, `,equationNumber(a),', ',equationNumber(b),')']);
+        if (!inside) {
+          const row = m.vs.every(v => m.a.vs.includes(v)) ? a : b;
+          add(ones(m.vs),m.value?'≥':'≤',m.value?m.lower:m.upper,
+            [equationNumber(row),' − ',equationNumber(bound.id)]);
+        }
+      }
+    } else if (m.kind === 'resolution') {
+      const numbers = [];
+      for (const n of m.nodes) {
+        const terms = [...ones(n.positive),...n.negative.map(v => [v,-1])];
+        const rhs=1-n.negative.length;
+        if (n.row && terms.length===n.row.vs.length && (n.positive.length?n.row.rhs:-n.row.rhs)===rhs) {
+          numbers.push(rowNumbers.get(n.row.source));
+          continue;
+        }
+        const note = n.row ? [equationNumber(rowNumbers.get(n.row.source)),`，取区外${n.positive.length?'上':'下'}界`]
+          : [equationNumber(numbers[n.from[0]]),'、',equationNumber(numbers[n.from[1]]),' 取整消去 ',chip(game,n.pivot)];
+        numbers.push(add(terms,'≥',rhs,note).id);
+      }
+    } else if (m.inequality) {
+      const inequality=format.simplifyInequality(m.inequality);
+      const labels = new Map();
+      const visit = r => {
+        if (labels.has(r)) return labels.get(r);
+        let ref;
+        if (r.row) {
+          ref={id:rowNumbers.get(r.row.source),k:r.k,exact:true};
+        } else if (r.kind==='sum') {
+          const parts=format.summands(r), refs=parts.map(visit);
+          const sign=refs.every(ref=>ref.exact)?'=':'≤';
+          const reflected=format.relation(sign,r.rhs).constantFirst;
+          const note=[...arithmetic(refs,reflected),' ',cancellationChip(parts.map(part=>part.terms),reflected)];
+          ref={...add(r.terms,sign,r.rhs,note),k:1};
+        } else {
+          const a=visit(r.a), reflected=format.relation('≤',r.rhs).constantFirst;
+          const note=[...arithmetic([a],reflected),` ÷ 2，系数与常数${format.rounding(reflected)}`];
+          ref={...add(r.terms,'≤',r.rhs,note),k:1};
+        }
+        labels.set(r,ref);
+        return ref;
+      };
+      visit(inequality);
+    }
+    const group=m.symmetric.filter(v=>!m.vs.includes(v) && !covered.has(v));
+    if(group.length) add(ones(group),'=',m.value?group.length:0,['与 ',chip(game,m.vs),' 等价']);
+    }
+    const numbering=new Map(format.usedLines(lines).map((id,i)=>[id,i+1]));
+    for(const [i,line] of [...list.children].entries()) {
+      if(!numbering.has(i+1)) line.remove();
+      else for(const number of line.querySelectorAll('[data-equation]')) {
+        number.textContent=String(numbering.get(Number(number.dataset.equation)));
+      }
+    }
+    return list;
+  }
+
+  return {steps,chip,regionChips,proofPreview};
+}
+
+if(typeof module!=='undefined') module.exports=makeProofRenderer;

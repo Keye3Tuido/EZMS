@@ -1,0 +1,10 @@
+schema_version: '1.0'
+purpose: 页面与后台引擎的公共请求通道
+contents_summary: 按页面和 Worker 共同的引擎入口构建线程代码。功能专属 Worker 由对应功能维护。
+files:
+- name: game-handler.js
+  purpose: 分派分类、开格、开扩、补齐布局和精确提示
+- name: game-requests.js
+  purpose: 管理单通道请求、取消和失败回收
+- name: open-worker.js
+  purpose: 把同一组计算模块与处理器载入离线 Blob Worker

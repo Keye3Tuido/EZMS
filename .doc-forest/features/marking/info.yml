@@ -1,0 +1,12 @@
+schema_version: '1.0'
+purpose: 红蓝绿标记与历史
+contents_summary: 处理记号工具、笔画、确认批次和撤销重做。
+files:
+- name: controller.js
+  purpose: 管理标记菜单、落笔、撤销和重做操作
+- name: markup.js
+  purpose: 标记菜单、触发按钮和共用的撤销重做位置
+- name: model.js
+  purpose: 维护记号历史和红标的确认状态
+- name: view.js
+  purpose: 生成笔迹路径和标记图形，支持定位棋盘格

@@ -1,0 +1,14 @@
+schema_version: '1.0'
+purpose: 导入导出棋局种子
+contents_summary: 负责种子编解码、导入时的约束核对和读写对话框。
+files:
+- name: codec.js
+  purpose: 编码、解码兼容种子并检查尺寸
+- name: dialog.js
+  purpose: 管理种子对话框与导入、复制操作
+- name: markup.js
+  purpose: 种子按钮和导入导出对话框结构
+- name: position-loader.js
+  purpose: 核验种子中已有的红标、旗子和数字局面
+- name: view.js
+  purpose: 刷新种子入口可用性

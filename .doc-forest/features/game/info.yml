@@ -1,0 +1,10 @@
+schema_version: '1.0'
+purpose: 游戏对局界面与流程
+contents_summary: 对局操作、标齐后的提交、自动求解和重开通过控制器协调。
+files:
+- name: controller.js
+  purpose: 处理游戏操作及其回合状态转换
+- name: markup.js
+  purpose: 用时、重开和操作卡片的结构
+- name: view.js
+  purpose: 呈现用时、重开和操作状态卡

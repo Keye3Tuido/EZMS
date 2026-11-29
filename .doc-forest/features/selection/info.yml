@@ -1,0 +1,18 @@
+schema_version: '1.0'
+purpose: 游戏选区和精确雷数读数
+contents_summary: 维护选区增减、撤销、表达式、可能雷数和棋盘联动。
+files:
+- name: controller.js
+  purpose: 维护选区状态、触发运算并驱动预览
+- name: expression-worker.js
+  purpose: 后台组织最简区域表达式
+- name: expression.js
+  purpose: 合并线索邻域、矩形和离散项
+- name: markup.js
+  purpose: 选区读数、入口和菜单结构
+- name: model.js
+  purpose: 实现选区权重与历史
+- name: totals-worker.js
+  purpose: 后台计算符合公开条件的可能加权雷数
+- name: view.js
+  purpose: 呈现精确读数及其悬停目标

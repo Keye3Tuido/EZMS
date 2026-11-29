@@ -1,0 +1,16 @@
+schema_version: '1.0'
+purpose: 游戏页面外壳及共用浏览器功能
+contents_summary: 装配功能区块，协调浮动工具互斥、全屏和操作反馈。
+files:
+- name: feedback.js
+  purpose: 播放操作音效和动画反馈并保存用户偏好
+- name: fullscreen.js
+  purpose: 处理浏览器全屏和网页内全屏
+- name: page.js
+  purpose: 在初次装配时把各功能的静态结构填入页面插槽
+- name: radial-layout.js
+  purpose: 计算工具按钮位置、圆弧路径和边缘避让
+- name: tool-dock.js
+  purpose: 协调跨功能圆弧菜单、焦点及重叠布局刷新
+- name: tool-layout.js
+  purpose: 计算圆弧和推导窗口在视口内的布局

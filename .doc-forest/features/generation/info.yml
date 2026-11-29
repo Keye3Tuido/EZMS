@@ -1,0 +1,14 @@
+schema_version: '1.0'
+purpose: 游戏生成和采用候选
+contents_summary: 管理生成输入、搜索进度和并行搜索队列。
+files:
+- name: controller.js
+  purpose: 读取难度、启停搜索、采用已认证候选
+- name: markup.js
+  purpose: 尺寸与难度表单和状态卡
+- name: search-worker.js
+  purpose: 在线程中执行棋盘生成与候选筛选
+- name: view.js
+  purpose: 刷新搜索操作和搜索卡状态
+- name: worker-pool.js
+  purpose: 调度原目标和候选搜索线程

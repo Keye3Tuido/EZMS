@@ -1,0 +1,41 @@
+.proof { margin-top: 12px; min-width: 0; font-size: 13px; }
+.proof-card { overflow: hidden; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; }
+.proof-top { padding: 12px 14px; background: #edf1ee; }
+.proof-top.safe { color: #0c5d4b; background: #e3f3eb; }
+.proof-top.mine { color: #81253b; background: #f8e8ec; }
+.proof-top h3 { margin: 0; font-size: 19px; }
+.proof-top .targets { margin-top: 7px; }
+.proof-body { padding: 11px 14px 13px; }
+.proof-caption { margin: 0 0 8px; color: var(--muted); font-weight: 650; }
+.proof-chips, .formula { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.proof-chips { max-height: 115px; overflow: auto; }
+.proof-cell { min-height: 0; padding: 2px 6px; border-radius: 5px; font: 600 12px/1.35 ui-monospace, "Microsoft YaHei UI", monospace; }
+.proof-cell:hover { border-color: currentColor; }
+.clues .proof-cell, .proof-note .proof-cell { background: #fff3d5; border-color: #e6cf9c; color: #6c410a; }
+.targets .proof-cell { color: inherit; border-color: #a4bfb5; }
+.mine .targets .proof-cell { border-color: #d4a2af; }
+.proof-detail { padding-top: 9px; margin-top: 10px; border-top: 1px solid var(--line); }
+.proof-steps { margin: 9px 0 0; padding: 0 0 0 24px; list-style: none; }
+.proof-line { position: relative; padding: 4px 0; }
+.equation-number { display: inline-block; min-width: 1.25em; height: 1.25em; padding-inline: .13em; border: 1px solid currentColor; border-radius: 1em; text-align: center; font: 600 10px/1.1 ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+.equation-marker { position: absolute; inset-inline-end: 100%; margin-inline-end: 3px; top: 8px; color: var(--muted); }
+.equation-ref { white-space: nowrap; }
+.proof-detail h4 { margin: 8px 0 4px; font-size: 13px; }
+.formula { display: inline-flex; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; vertical-align: baseline; }
+.formula-term { display: inline-flex; align-items: baseline; gap: 3px; }
+.formula .proof-cell { color: #233e5c; background: #f0f5fb; font-size: 13px; overflow-wrap: anywhere; }
+.proof-line .clue-region { gap: 3px; padding: 0; border: 0; background: transparent; }
+.clue-coordinate { display: inline-grid; place-items: center; min-inline-size: 2.2em; block-size: 2.2em; padding-inline: .3em; border: 1px solid currentColor; border-radius: 50%; white-space: nowrap; }
+.formula.clue-equation { padding: 2px 6px; border: 1px solid #be8b24; border-radius: 3px; background: #fff6dc; }
+.clue-equation .proof-cell { background: transparent; }
+.clue-region:hover .clue-coordinate, .clue-region:focus-visible .clue-coordinate { background: #f6e4ad; }
+.formula .operator { white-space: nowrap; }
+.formula.formula-chain { display: grid; gap: 3px; }
+.formula-chain-row { display: grid; grid-template-columns: 1em minmax(0,1fr); align-items: baseline; gap: 4px; }
+.formula-chain-expression { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; overflow-wrap: anywhere; }
+.formula-chain-expression .formula-term { min-width: 0; }
+.formula-chain + .proof-note { display: inline-block; }
+.proof-note { margin-inline-start: 9px; color: var(--muted); font-size: 11px; }
+.proof-note .proof-cell { padding: 0 3px; font-size: inherit; }
+.proof-note .cancellation-chip { background: #f0f3f5; border-color: #c2ccd3; color: #4c5b65; }
+.proof-note .cancellation-chip[aria-pressed="true"] { background: #e1eaf4; border-color: #235ec1; color: #153e79; }

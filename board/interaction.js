@@ -1,0 +1,153 @@
+'use strict';
+
+function bindBoardInteraction({$,getGame,allowFlagKey,isAuto,gameRequests,input,ready,selection,viewport,element,icon,feedback,dismissSearchResult,activateCell,play,clearHint,recordManual,boardView}) {
+  const board = $('board');
+  const touchFlagHold=320;
+  let flagDrag, inkDrag, skipDragClick=false;
+  document.addEventListener('click',event=>{
+    if(!event.detail || !skipDragClick || !board.contains(event.target)) return;
+    skipDragClick=false;
+    event.preventDefault();
+    event.stopPropagation();
+  },true);
+  board.addEventListener('touchstart',e=>{
+    if(input.writing && e.target.closest('[data-cell]')) e.preventDefault();
+  },{passive:false});
+  board.addEventListener('touchmove',e=>{
+    // On the split board, a held touch on an open tile drags a flag; a swipe pans natively.
+    if(e.touches.length===1 && flagDrag?.holdUntil && e.timeStamp>=flagDrag.holdUntil) e.preventDefault();
+  },{passive:false});
+  function cellAt(x,y) {
+    const cell=document.elementFromPoint(x,y)?.closest('[data-cell]');
+    if(cell && board.contains(cell)) return Number(cell.dataset.cell);
+  }
+  function moveInk(e) {
+    if(inkDrag?.id!==e.pointerId) return;
+    const {x,y,spacing}=inkDrag, dx=e.clientX-x, dy=e.clientY-y;
+    // Capture keeps the gesture active across gaps; sample the segment to avoid skipping cells.
+    const count=Math.max(1,Math.ceil(Math.hypot(dx,dy)/spacing)), cells=[];
+    for(let step=1;step<=count;step++) {
+      const i=cellAt(x+dx*step/count,y+dy*step/count);
+      if(i!==undefined) cells.push(i);
+    }
+    inkDrag.x=e.clientX;inkDrag.y=e.clientY;
+    input.drawStroke(cells);
+  }
+  function stopInk(e,finish=false) {
+    if(inkDrag?.id!==e.pointerId) return;
+    if(finish) moveInk(e);
+    inkDrag=null;input.endStroke();
+  }
+  board.addEventListener('pointerdown',e=>{
+    if(!e.isPrimary || e.button!==0) return;
+    if(inkDrag) return;
+    flagDrag=null; skipDragClick=false;
+    const cell=e.target.closest('[data-cell]');
+    if(!cell) return;
+    const i=Number(cell.dataset.cell);
+    if(selection.active) return;
+    if(input.writing) {
+      if(input.startStroke(i)) {
+        dismissSearchResult();
+        inkDrag={id:e.pointerId,x:e.clientX,y:e.clientY,spacing:Math.max(1,cell.offsetWidth/4)};
+        skipDragClick=true;
+        board.setPointerCapture(e.pointerId);
+        cell.focus({preventScroll:true});
+        if(getGame().visible[i]>=0) feedback.sound('click');
+        input.drawStroke([i]);
+      }
+      return;
+    }
+    if(!ready() || gameRequests.busy || isAuto() || !$('markFlower').inert) return;
+    const from=getGame().flags.has(i)?i:undefined;
+    if(getGame().visible[i]<0 && from===undefined) return;
+    const holdUntil=e.pointerType==='touch' && from===undefined && viewport.classList.contains('mobile-proof-split')
+      ? e.timeStamp+touchFlagHold : 0;
+    flagDrag={id:e.pointerId,x:e.clientX,y:e.clientY,from,game:getGame(),holdUntil};
+  });
+  board.addEventListener('pointermove',e=>{
+    if(inkDrag?.id===e.pointerId) {moveInk(e);return;}
+    const drag=flagDrag;
+    if(drag?.id!==e.pointerId || drag.game!==getGame()) return;
+    if(!drag.ghost) {
+      if(!e.buttons || Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<8) return;
+      if(e.timeStamp<drag.holdUntil) {flagDrag=null;return;}
+      // 越过拖动阈值后再捕获指针，让直接点按仍落在原格子上。
+      dismissSearchResult();
+      board.setPointerCapture(e.pointerId);
+      drag.ghost=element('span','drag-flag');
+      drag.ghost.innerHTML=icon('flag');
+      drag.ghost.setAttribute('aria-hidden','true');
+      viewport.append(drag.ghost);
+    }
+    const previewOffset=32;
+    drag.ghost.style.transform=`translate(${e.clientX-previewOffset}px,${e.clientY-previewOffset}px) translate(-50%,-50%)`;
+  });
+  function stopFlagDrag(e,drop=false) {
+    const drag=flagDrag;
+    if(drag?.id!==e.pointerId) return;
+    flagDrag=null;
+    if(!drag.ghost) {
+      // Releasing a held touch without dragging must not play the tile's tap action.
+      if(drop && drag.holdUntil && e.timeStamp>=drag.holdUntil) skipDragClick=true;
+      return;
+    }
+    drag.ghost.remove();
+    skipDragClick=true;
+    if(!drop || drag.game!==getGame() || !ready() || gameRequests.busy || isAuto() || input.writing) return;
+    const i=cellAt(e.clientX,e.clientY);
+    if(i===undefined || getGame().visible[i]>=0) {
+      if(drag.from!==undefined) play(drag.from,true);
+      else feedback.sound('click');
+    } else if(!getGame().flags.has(i)) {
+      clearHint(); getGame().focus=i;
+      void recordManual(getGame(),[i],'mine',drag.from);
+    } else feedback.sound('click');
+  }
+  document.addEventListener('pointerup',e=>{stopInk(e,true);stopFlagDrag(e,true);});
+  document.addEventListener('pointercancel',e=>{stopInk(e);stopFlagDrag(e);});
+  board.addEventListener('lostpointercapture',e=>{if(e.target===board) {stopInk(e);stopFlagDrag(e);}});
+  board.addEventListener('click',e=>{
+    const b=e.target.closest('[data-cell]'); if(!b) return;
+    dismissSearchResult();
+    const i=Number(b.dataset.cell);
+    if(selection.selectBoardCell(i)) return;
+    if(input.stamp(i)) return;
+    activateCell(i,e.shiftKey);
+  });
+  board.addEventListener('contextmenu',e=>{
+    const b=e.target.closest('[data-cell]'); if (b) {
+      e.preventDefault();
+      if(inkDrag || flagDrag?.holdUntil) return;
+      dismissSearchResult();
+      const i=Number(b.dataset.cell);
+      if(selection.selectBoardCell(i)) return;
+      if(input.erase(i)) return;
+      activateCell(i,true);
+    }
+  });
+  board.addEventListener('keydown',e=>{
+    const b=e.target.closest('[data-cell]'); if (!b || !getGame()) return;
+    const i=Number(b.dataset.cell), w=getGame().board.w;
+    let n=i;
+    switch (e.key) {
+      case 'ArrowLeft': if(i%w) n--; break;
+      case 'ArrowRight': if(i%w<w-1) n++; break;
+      case 'ArrowUp': if(i>=w) n-=w; break;
+      case 'ArrowDown': if(i+w<boardView.buttons.length) n+=w; break;
+      case 'f': case 'F':
+        if(!allowFlagKey()) return;
+        e.preventDefault();
+        dismissSearchResult();
+        if(selection.selectBoardCell(i)) return;
+        if(!input.writing) activateCell(i,true);
+        return;
+      default: return;
+    }
+    e.preventDefault();
+    if(n!==i) dismissSearchResult();
+    getGame().focus=n; boardView.buttons[i].tabIndex=-1; boardView.buttons[n].tabIndex=0; boardView.buttons[n].focus();
+  });
+}
+
+if(typeof module!=='undefined') module.exports=bindBoardInteraction;

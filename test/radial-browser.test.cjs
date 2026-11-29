@@ -1,0 +1,1434 @@
+const assert=require('node:assert/strict');
+const {spawn}=require('node:child_process');
+const {existsSync}=require('node:fs');
+const {mkdtemp,readFile,rm}=require('node:fs/promises');
+const {tmpdir}=require('node:os');
+const {join}=require('node:path');
+const test=require('node:test');
+const {setTimeout:wait}=require('node:timers/promises');
+const {pathToFileURL}=require('node:url');
+
+const chrome=process.env.CHROME_BIN||[
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/usr/bin/google-chrome','/usr/bin/chromium','/usr/bin/chromium-browser',
+].find(existsSync);
+
+async function until(check,message) {
+  const deadline=Date.now()+6000;
+  do {
+    const result=await check();
+    if(result) return result;
+    await wait(25);
+  } while(Date.now()<deadline);
+  assert.fail(message);
+}
+
+test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
+  skip:chrome&&typeof WebSocket==='function'?false:'需要 Chromium 和 Node.js WebSocket',timeout:45000,
+},async t=>{
+  const profile=await mkdtemp(join(tmpdir(),'ezms-radial-'));
+  const browser=spawn(chrome,['--headless','--no-first-run','--remote-debugging-port=0',
+    `--user-data-dir=${profile}`,'about:blank'],{stdio:'ignore'});
+  const browserStopped=new Promise(resolve=>browser.once('close',resolve));
+  let socket,launchError;
+  browser.once('error',error=>{launchError=error;});
+  try {
+    const port=await until(async()=>{
+      if(launchError) throw launchError;
+      return (await readFile(join(profile,'DevToolsActivePort'),'utf8').catch(()=>'')).split('\n')[0];
+    },'Chromium 未启动');
+    const pages=await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    socket=new WebSocket(pages.find(page=>page.type==='page').webSocketDebuggerUrl);
+    await new Promise((resolve,reject)=>{socket.onopen=resolve;socket.onerror=reject;});
+    const pending=new Map();
+    let sequence=0;
+    socket.onmessage=({data})=>{
+      const {id,result,error}=JSON.parse(data);
+      const callbacks=pending.get(id);
+      if(!callbacks) return;
+      pending.delete(id);
+      if(error) callbacks.reject(new Error(error.message));
+      else callbacks.resolve(result);
+    };
+    socket.onclose=()=>{
+      for(const {reject} of pending.values()) reject(new Error('Chromium 调试连接关闭'));
+      pending.clear();
+    };
+    const send=(method,params={})=>new Promise((resolve,reject)=>{
+      const id=++sequence;
+      pending.set(id,{resolve,reject});
+      socket.send(JSON.stringify({id,method,params}));
+    });
+    const page=async (expression,awaitPromise=false)=>{
+      const {exceptionDetails,result}=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise});
+      assert.ok(!exceptionDetails,exceptionDetails?.exception?.description);
+      return result.value;
+    };
+    const size=(width,height)=>send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
+    const click=async id=>{
+      const [x,y,target]=await page(`center('${id}')`);
+      assert.equal(target,id,`${id} 在 ${x},${y} 被 ${target} 挡住`);
+      for(const type of ['mousePressed','mouseReleased']) {
+        await send('Input.dispatchMouseEvent',{type,x,y,button:'left',clickCount:1});
+      }
+    };
+    async function waitForHits(ids,label,checkArc=false) {
+      // Leave time for resize observers and radial layout to run before sampling the new frame.
+      await page('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))',true);
+      await until(()=>page(`(() => {
+        const ids=${JSON.stringify(ids)};
+        const locations=ids.map(center);
+        if(!locations.every(([, ,hit],i)=>hit===ids[i])) return false;
+        if([q('reasonFlower'),...ids.map(q)].some(el=>el.getAnimations()
+          .some(animation=>['transform','translate'].includes(animation.transitionProperty)))) return false;
+        if(!${checkArc}) return true;
+        const [x,y]=locations[0];
+        const petals=[...q('reasonFlower').querySelectorAll('.petal')];
+        const radii=petals.map(petal=>{
+          const [px,py]=locations[ids.indexOf(petal.id)];
+          return Math.hypot(px-x,py-y);
+        });
+        return / A /.test(q('reasonTrack').getAttribute('d')) &&
+          radii.every(radius=>Math.abs(radius-radii[0])<.5) &&
+          petals.every(petal=>petal.offsetWidth>=44 && petal.scrollWidth<=petal.clientWidth);
+      })()`),`${label} 圆弧未就位、标签被裁剪或按钮被遮挡`);
+    }
+    const loadGame=async(seed="C('JKn6a1FFf31{",resize=()=>size(960,720))=>{
+      await resize();
+      await send('Page.navigate',{url:pathToFileURL(join(__dirname,'..','index.html')).href});
+      await until(()=>page("document.readyState==='complete' && typeof document.getElementById('importPosition')?.onclick==='function'"),'游戏未启动');
+      await page(`window.q=id=>document.getElementById(id);
+        window.center=id=>{const {x,y,width,height}=q(id).getBoundingClientRect();
+          const cx=x+width/2,cy=y+height/2;
+          return [cx,cy,document.elementFromPoint(cx,cy)?.closest('button')?.id??null];};
+        document.documentElement.requestFullscreen=()=>Promise.reject(new Error('测试网页内全屏'));
+        q('importPosition').click();
+        q('positionSeedText').value=${JSON.stringify(seed)};
+        q('confirmImport').click()`);
+      await until(()=>page("!q('seedDialog').open && !q('reasonMenu').disabled"),'测试棋局未载入');
+    };
+    await loadGame();
+    await waitForHits(['reasonMenu'],'初次载入');
+    const [launchX,launchY]=await page("center('reasonMenu')");
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:launchX,y:launchY});
+    await click('reasonMenu');
+    await until(()=>page("!q('reasonFlower').inert"),'提示菜单未展开');
+    const actions=['reasonMenu','focus','hint','answers','apply','solve','markMenu','selectionMenu'];
+    for(const [width,height,fullscreen] of [[960,720,false],[300,220,false],[240,180,false],
+      [240,190,true],[320,270,true],[500,280,true],[960,720,false]]) {
+      await size(width,height);
+      if(Boolean(await page('document.documentElement.dataset.fullscreenMode'))!==fullscreen) {
+        await page("q('fullscreenToggle').click()");
+      }
+      await until(()=>page(`Boolean(document.documentElement.dataset.fullscreenMode)===${fullscreen}`),'网页内全屏状态错误');
+      await waitForHits(actions,`${width}×${height} ${fullscreen?'网页内全屏':'普通窗口'}`,true);
+      await click('answers');
+      await until(()=>page("q('answers').getAttribute('aria-pressed')==='true' && q('board').getAttribute('aria-busy')==='false'"),'答案未打开');
+      await click('answers');
+      await until(()=>page("q('answers').getAttribute('aria-pressed')==='false'"),'答案未关闭');
+    }
+    await click('focus');
+    await until(()=>page("q('focus').getAttribute('aria-pressed')==='true'"),'线索未打开');
+    await click('reasonMenu');
+    assert.equal(await page("q('reasonFlower').inert"),true);
+
+    await t.test('红标清除同格蓝绿标，撤销重做有效，提交回合后清理历史',async()=>{
+      const seed=await page(`(() => {
+        const codec=makePositionSeeds(makeMinesEngine().adj);
+        return codec.encode(codec.create(5,5,'21000'+'11000'+'00100'+'0'.repeat(10)));
+      })()`);
+      await loadGame(seed);
+      await page(`q('board').querySelector('[data-cell="1"]').id='overlapCell';
+        for(const [symbol,id] of [['x','overlapBlue'],['+','overlapArchive']]) {
+          q('markFlower').querySelector('[data-ink="'+symbol+'"]').id=id;
+        }`);
+      const marksOnCell=`(() => {
+        const cell=q('overlapCell');
+        return [cell.ariaLabel.includes('已确认有雷'),Boolean(q('board').querySelector('.board-ink .blue')),
+          Boolean(cell.querySelector('.archived-note'))];
+      })()`;
+      async function chooseBlue() {
+        await waitForHits(['markMenu'],'蓝笔开关未就位');
+        await click('markMenu');
+        await waitForHits(['markMenu','overlapBlue'],'蓝笔未展开');
+        await click('overlapBlue');
+      }
+      await chooseBlue();
+      await click('overlapCell');
+      const [x,y,target]=await page("center('overlapArchive')");
+      assert.equal(target,'overlapArchive');
+      await send('Input.dispatchMouseEvent',{type:'mousePressed',x,y,button:'left',clickCount:1});
+      await until(()=>page("q('overlapCell').querySelector('.archived-note')!==null"),'长按加号后没有生成绿标');
+      await send('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,button:'left',clickCount:1});
+      await click('overlapCell');
+      assert.deepEqual(await page(marksOnCell),[false,true,true]);
+      await click('markMenu');
+      async function confirmMine(id) {
+        const [x,y,hit]=await page(`center('${id}')`);
+        assert.equal(hit,id);
+        for(const type of ['mousePressed','mouseReleased']) {
+          await send('Input.dispatchMouseEvent',{type,x,y,button:'right',clickCount:1});
+        }
+        await until(()=>page(`q('${id}').ariaLabel.includes('已确认有雷')`),'未确认雷格');
+      }
+      await confirmMine('overlapCell');
+      assert.deepEqual(await page(marksOnCell),[true,false,false]);
+      await chooseBlue();
+      await click('overlapCell');
+      assert.deepEqual(await page(marksOnCell),[true,false,false]);
+      await click('markMenu');
+      await click('undoMark');
+      assert.deepEqual(await page(marksOnCell),[false,true,true]);
+      await click('redoMark');
+      assert.deepEqual(await page(marksOnCell),[true,false,false]);
+      for(const cell of [5,6]) {
+        const id=`confirmMine${cell}`;
+        await page(`q('board').querySelector('[data-cell="${cell}"]').id='${id}'`);
+        await confirmMine(id);
+      }
+      await click('commitMarks');
+      await until(()=>page("q('overlapCell').classList.contains('flagged')"),'回合未提交');
+      assert.deepEqual(await page(marksOnCell),[false,false,false]);
+      assert.equal(await page("q('undoMark').disabled && q('redoMark').disabled"),true);
+    });
+
+    async function openFullscreen() {
+      await loadGame();
+      await click('fullscreenToggle');
+      await until(()=>page("document.documentElement.dataset.fullscreenMode==='page'"),'网页内全屏未打开');
+    }
+
+    async function openProof() {
+      await click('reasonMenu');
+      await wait(380);
+      await click('hint');
+      await until(()=>page("!q('proofPane').inert && q('board').getAttribute('aria-busy')==='false'"),'推导未打开');
+    }
+
+    await t.test('短窗口提示展开后可以直接点击退出全屏',async()=>{
+      await openFullscreen();
+      await size(361,230);
+      await wait(380);
+      await click('reasonMenu');
+      await wait(380);
+      await click('fullscreenToggle');
+      await until(()=>page('!document.documentElement.dataset.fullscreenMode'),'未退出网页内全屏');
+    });
+
+    await t.test('侧栏推导和提示同时展开后可以点击关闭推导',async()=>{
+      await openFullscreen();
+      await openProof();
+      await size(800,340);
+      await wait(380);
+      assert.equal(await page("q('proofPane').getAttribute('role')"),'region');
+      await click('closeProof');
+      assert.equal(await page("q('proofPane').inert"),true);
+    });
+
+    await t.test('浮动推导和提示同时展开时缩放后可以点击收起圆弧',async()=>{
+      await openFullscreen();
+      await openProof();
+      await size(361,230);
+      await wait(380);
+      await size(361,240);
+      await wait(380);
+      assert.equal(await page("q('proofPane').getAttribute('role')"),'dialog');
+      const hits=await page(`${JSON.stringify(actions)}.map(id=>center(id)[2])`);
+      assert.deepEqual(hits,actions);
+      await click('reasonMenu');
+      assert.equal(await page("q('reasonFlower').inert"),true);
+      assert.equal(await page("q('proofPane').inert"),false);
+      await click('closeProof');
+      assert.equal(await page("q('proofPane').inert"),true);
+    });
+
+    await t.test('极小全屏中可以同时操作提示、推导和页头按钮',async()=>{
+      await openFullscreen();
+      await openProof();
+      await size(240,190);
+      await wait(380);
+      const controls=[...actions,'fullscreenToggle','closeProof','gameMode','editMode','soundToggle','motionToggle'];
+      const hits=await page(`${JSON.stringify(controls)}.map(id=>center(id)[2])`);
+      assert.deepEqual(hits,controls);
+      await click('closeProof');
+      assert.equal(await page("q('proofPane').inert"),true);
+      await click('fullscreenToggle');
+      await until(()=>page('!document.documentElement.dataset.fullscreenMode'),'未退出网页内全屏');
+    });
+    await t.test('桌面和窄屏切换后，键盘焦点留在推导窗的关闭按钮',async()=>{
+      await loadGame();
+      await click('reasonMenu');
+      await waitForHits(['hint'],'推导按钮');
+      await click('hint');
+      await until(()=>page("!!q('proof').querySelector('.proof-line')"),'推导未渲染');
+      await page("q('closeProof').focus({preventScroll:true})");
+      assert.equal(await page('document.activeElement.id'),'closeProof');
+      for(const width of [375,960]) {
+        await size(width,720);
+        await until(()=>page(`q('proofPane').getAttribute('role')===${JSON.stringify(width===375?'dialog':'region')}`),'推导窗未切换布局');
+        assert.equal(await page('document.activeElement.id'),'closeProof');
+      }
+    });
+
+    await t.test('推导侧栏和浮窗随可用空间向下伸缩',async()=>{
+      await loadGame();
+      await openProof();
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短')"),'最短推导尚未渲染');
+      await page(`(() => {
+        q('reasonMenu').click();
+        const content=document.createElement('div');
+        content.style.height='1500px';
+        q('proof').append(content);
+      })()`);
+      const read=()=>page(`(() => {
+        const pane=q('proofPane'), body=q('proof');
+        const {top,bottom,height}=pane.getBoundingClientRect();
+        const oldScroll=body.scrollTop;
+        body.scrollTop=14;
+        const scrollable=body.scrollTop>0;
+        body.scrollTop=oldScroll;
+        return {top,bottom,height,scrollable};
+      })()`);
+      for(const fullscreen of [false,true]) {
+        if(fullscreen) {
+          await click('fullscreenToggle');
+          await until(()=>page("document.documentElement.dataset.fullscreenMode==='page'"),'网页内全屏未打开');
+        }
+        for(const height of [620,860]) {
+          await size(960,height);
+          await until(async()=>Math.abs((await read()).bottom-(height-12))<=1,'推导侧栏未填满窗口下方可用空间');
+          assert.equal((await read()).scrollable,true);
+        }
+      }
+      await click('fullscreenToggle');
+      await until(()=>page('!document.documentElement.dataset.fullscreenMode'),'网页内全屏未关闭');
+      await size(390,960);
+      await until(()=>page("q('proofPane').getAttribute('role')==='dialog'"),'推导浮窗未打开');
+      await until(async()=>{
+        const {height,bottom}=await read();
+        const {room,controls}=await page(`({room:parseFloat(q('proofPane').style.getPropertyValue('--proof-room')),
+          controls:q('toolDock').getBoundingClientRect().top})`);
+        return height>960*.55 && Math.abs(height-room)<=1 && bottom<controls;
+      },'推导浮窗没有利用工具栏上方的可用空间');
+      const tall=await read();
+      await size(390,600);
+      await until(async()=>{
+        const short=await read();
+        return short.height<tall.height && short.bottom<=600-12 && short.scrollable;
+      },'窗口缩短后推导浮窗没有收缩');
+      await click('closeProof');
+      assert.equal(await page("q('proofPane').inert"),true);
+    });
+
+    await t.test('推导请求发送失败或无法读取返回值时，棋盘解锁并可重试',async()=>{
+      await loadGame();
+      await click('reasonMenu');
+      await page(`window.sendWorkerMessage=Worker.prototype.postMessage;
+        Worker.prototype.postMessage=function(data,...rest) {
+          if(data.kind==='hint' && window.hintFault) {
+            const fault=window.hintFault;
+            window.hintFault=undefined;
+            if(fault==='send') throw new DOMException('模拟无法发送','DataCloneError');
+            setTimeout(()=>this.dispatchEvent(new MessageEvent('messageerror')),0);
+            return;
+          }
+          return window.sendWorkerMessage.call(this,data,...rest);
+        };`);
+      for(const fault of ['send','receive']) {
+        await page(`window.hintFault=${JSON.stringify(fault)};q('hint').click()`);
+        await until(()=>page("q('board').getAttribute('aria-busy')==='false' && q('proof').textContent.includes('计算失败')"),`提示失败后未解锁 ${fault}`);
+        await page("q('hint').click();q('hint').click()");
+        await until(()=>page("!!q('proof').querySelector('.proof-line')"),'重试未渲染推导');
+        await page("q('hint').click()");
+      }
+    });
+    await t.test('停止正在计算的自动求解时解锁一次并忽略迟到的提示',async()=>{
+      await loadGame();
+      await click('reasonMenu');
+      assert.deepEqual(await page(`(() => {
+        const sendWorkerMessage=Worker.prototype.postMessage;
+        let request;
+        Worker.prototype.postMessage=function(data,...args) {
+          if(data.kind==='hint') {request=this;return;}
+          return sendWorkerMessage.call(this,data,...args);
+        };
+        try {
+          q('solve').click();
+          const board=q('board');
+          const started=!!request && board.getAttribute('aria-busy')==='true';
+          const observer=new MutationObserver(()=>{});
+          observer.observe(board,{attributeFilter:['aria-busy'],attributeOldValue:true});
+          q('solve').click();
+          request?.onmessage({data:{status:'error'}});
+          const busyUpdates=observer.takeRecords().map(record=>record.oldValue);
+          observer.disconnect();
+          return {started,busyUpdates,busy:board.getAttribute('aria-busy'),label:q('solve').textContent};
+        } finally {
+          Worker.prototype.postMessage=sendWorkerMessage;
+        }
+      })()`),{started:true,busyUpdates:['true'],busy:'false',label:'自动求解'});
+    });
+
+    await t.test('总雷数高亮留出文字边距且页头不抖动',async()=>{
+      await loadGame('J:eVyiz!}');
+      const geometry=`JSON.stringify(['totalMines','board','restart'].map(id=>{
+        const {offsetLeft,offsetTop,offsetWidth,offsetHeight}=q(id);
+        return [offsetLeft,offsetTop,offsetWidth,offsetHeight];
+      }))`;
+      const before=await page(geometry);
+      await click('reasonMenu');
+      await page("q('focus').click()");
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短') && q('totalMines').classList.contains('clue-total')"),'总雷数未高亮');
+      const paddedFrame=`(() => {
+        const total=q('totalMines');
+        const frame=getComputedStyle(total,'::before');
+        const prefix=document.createRange();
+        prefix.selectNode(q('size').firstChild);
+        const frameLeft=total.getBoundingClientRect().left+parseFloat(frame.left);
+        return frame.content!=='none' && frameLeft>=prefix.getBoundingClientRect().right-.5 &&
+          ['top','right','bottom','left'].every(side=>
+            -parseFloat(frame[side])-parseFloat(frame.getPropertyValue('border-'+side+'-width'))>=2);
+      })()`;
+      assert.equal(await page(paddedFrame),true,'高亮边框压在文字边缘');
+      assert.equal(await page(geometry),before);
+      await page("q('hint').click()");
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短') && [...q('proof').querySelectorAll('.proof-cell')].some(el=>el.textContent==='全盘')"),'缺少全盘线索公式');
+      const token="[...q('proof').querySelectorAll('.proof-cell')].find(el=>el.textContent==='全盘')";
+      await page(`(${token}).scrollIntoView({block:'nearest'})`);
+      const [x,y]=await until(()=>page(`(() => {
+        const token=${token};
+        const {left,top,width,height}=token.getBoundingClientRect();
+        const x=left+width/2, y=top+height/2;
+        return token.contains(document.elementFromPoint(x,y))?[x,y]:null;
+      })()`),'全盘线索公式未能命中');
+      await send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y});
+      await until(()=>page("q('totalMines').classList.contains('proof-hover')"),'悬停全盘线索未高亮总雷数');
+      assert.equal(await page(paddedFrame),true,'悬停边框压在文字边缘');
+      assert.equal(await page(geometry),before);
+    });
+
+    await t.test('推导异步核验最少线索和步数，关闭后忽略迟到结果',async()=>{
+      await loadGame();
+      await page(`window.ezmsSend=Worker.prototype.postMessage;
+        Worker.prototype.postMessage=function(data,...rest) {
+          if(data.kind==='shortest') window.ezmsLateShortest=this.onmessage;
+          if(data.kind!=='shortest' || !window.ezmsHoldShortest) return window.ezmsSend.call(this,data,...rest);
+        };
+        q('reasonMenu').click();q('hint').click();`);
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短')"),'没有显示最短推导');
+      assert.equal(await page(`q('proof').querySelectorAll('.proof-line').length===
+        [...q('proof').querySelector('.proof-caption').textContent.matchAll(/\\d+/g)].reduce((sum,value)=>sum+Number(value[0]),0)`),true);
+      await page("window.ezmsLateShortest=null;window.ezmsHoldShortest=true;q('hint').click();q('hint').click()");
+      await until(()=>page("!!window.ezmsLateShortest && q('board').getAttribute('aria-busy')==='false'"),'后台最短推导锁定了棋盘');
+      assert.equal(await page(`q('hint').click();window.ezmsLateShortest({data:{status:'error'}});
+        Worker.prototype.postMessage=window.ezmsSend;delete window.ezmsHoldShortest;
+        q('proofPane').inert`),true);
+    });
+
+    await t.test('生成启动时停止最短推导，失败后保留原棋盘并可重新推导',async()=>{
+      await loadGame(':JY=N');
+      await page(`(() => {
+        const send=Worker.prototype.postMessage, terminate=Worker.prototype.terminate;
+        window.resumeProofWorkers=()=>{
+          Worker.prototype.postMessage=send;
+          Worker.prototype.terminate=terminate;
+        };
+        Worker.prototype.terminate=function() {
+          if(this===window.heldProofWorker) window.proofWorkerStopped=true;
+          return terminate.call(this);
+        };
+        Worker.prototype.postMessage=function(data,...rest) {
+          if(data.kind==='shortest') {window.heldProofWorker=this;return;}
+          if(data.originalTarget!==undefined) throw Error('模拟生成启动失败');
+          return send.call(this,data,...rest);
+        };
+        q('reasonMenu').click();q('hint').click();
+      })()`);
+      await until(()=>page("!!window.heldProofWorker && !q('generate').disabled"),'后台推导未启动');
+      const board=await page("[...q('board').querySelectorAll('[data-cell]')].map(cell=>cell.getAttribute('aria-label'))");
+      await page("q('generate').click()");
+      assert.equal(await page("window.proofWorkerStopped===true"),true,'生成未取消旧棋局的推导线程');
+      assert.equal(await page("!q('generate').disabled && q('proofPane').inert"),true,'生成失败后仍留着旧推导窗口');
+      assert.deepEqual(await page("[...q('board').querySelectorAll('[data-cell]')].map(cell=>cell.getAttribute('aria-label'))"),board);
+      await page("window.resumeProofWorkers();if(q('reasonFlower').inert)q('reasonMenu').click();q('hint').click()");
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短')"),'生成失败后无法重新推导');
+    });
+
+    await t.test('求解一步使用当前显示的推导并落在同一批格子上',async()=>{
+      await loadGame(':JY=N');
+      await page("q('reasonMenu').click();q('hint').click()");
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短')"),'最短推导未就绪');
+      const targets=await page("[...q('proof').querySelectorAll('.proof-top .proof-cell')].map(el=>el.textContent)");
+      assert.deepEqual(targets,['B3']);
+      await page("q('apply').click()");
+      await until(()=>page("[...q('board').querySelectorAll('[data-cell]')].some(el=>el.getAttribute('aria-label').includes('已确认'))"),'求解一步未落标');
+      assert.deepEqual(await page("[...q('board').querySelectorAll('[data-cell]')].flatMap((el,i)=>el.getAttribute('aria-label').includes('已确认')?[i]:[])"),[9]);
+    });
+
+    await t.test('核心和推导链实时切换并保留正在验证的求解步骤',async()=>{
+      await loadGame(':%6Y%');
+      await page(`(() => {
+        const send=Worker.prototype.postMessage;
+        window.proofJobs=0;
+        Worker.prototype.postMessage=function(data,...rest) {
+          if(data.kind==='shortest') {
+            proofJobs++;
+            const receive=this.onmessage;
+            this.onmessage=event=>{
+              if(event.data.progress) receive.call(this,event);
+              else window.finishChainProof=()=>receive.call(this,event);
+            };
+          }
+          return send.call(this,data,...rest);
+        };
+        q('reasonMenu').click();q('hint').click();
+      })()`);
+      await until(()=>page("!!window.finishChainProof && q('proof').querySelector('.proof-caption')?.textContent.includes('已找到')"),'候选推导未显示');
+      const targets="[...q('proof').querySelectorAll('.proof-top .proof-cell')].map(chip=>chip.textContent)";
+      const core=await page(targets);
+      await page("q('proofChain').click()");
+      assert.equal(await page("q('proofChain').getAttribute('aria-pressed')"),'true');
+      assert.ok(await page("q('proof').querySelectorAll('.proof-transfer').length")>0);
+      assert.ok(await page("q('proof').querySelector('.proof-pending')?.textContent.includes('正在验证')"));
+      assert.deepEqual(await page(targets),core);
+      await page("q('proofCore').click()");
+      assert.equal(await page("q('proof').querySelectorAll('.proof-transfer').length"),0);
+      await page("q('proofChain').click();finishChainProof()");
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短')"),'最短推导未就绪');
+      assert.equal(await page("proofJobs===1 && !!q('proof').querySelector('.proof-transfer') && !q('proof').querySelector('.proof-pending')"),true);
+      assert.deepEqual(await page(targets),core);
+      await size(300,480);
+      await waitForHits(['proofCore','proofChain','closeProof'],'窄屏推导模式开关');
+      await click('proofCore');
+      assert.equal(await page("q('proofCore').getAttribute('aria-pressed')"),'true');
+      await click('proofChain');
+      assert.deepEqual(await page(targets),core);
+      await size(960,720);
+      await page("q('focus').click()");
+      assert.equal(await page("q('proofStyles').hidden"),true);
+    });
+
+    await t.test('刷新推理状态时保留提示按钮的命中节点',async()=>{
+      await loadGame(':%6Y%');
+      await page(`window.reasonIconBefore=q('reasonMenu').querySelector('svg');
+        q('reasonMenu').click();q('answers').click()`);
+      await until(()=>page("q('answers').getAttribute('aria-pressed')==='true' && q('board').getAttribute('aria-busy')==='false'"),'答案未打开');
+      assert.equal(await page("q('reasonMenu').querySelector('svg')===window.reasonIconBefore"),true);
+    });
+
+    await t.test('同一份推导核验完成时保留选中的公式和棋盘高亮',async()=>{
+      await loadGame(':%6Y%');
+      await page(`(() => {
+        const send=Worker.prototype.postMessage;
+        Worker.prototype.postMessage=function(data,...rest) {
+          if(data.kind==='shortest') {
+            const receive=this.onmessage;
+            this.onmessage=event=>{
+              if(event.data.progress) receive.call(this,event);
+              else window.finishProof=()=>receive.call(this,event);
+            };
+          }
+          return send.call(this,data,...rest);
+        };
+        q('reasonMenu').click();q('hint').click();
+      })()`);
+      await until(()=>page("!!window.finishProof && q('proof').querySelector('.proof-caption')?.textContent.includes('已找到')"),'候选推导未显示');
+      const pinned=await page(`(() => {
+        const proof=q('proof');
+        window.pinnedProofToken=proof.querySelector('.proof-body .proof-cell');
+        pinnedProofToken.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch'}));
+        pinnedProofToken.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1}));
+        return [...q('board').querySelectorAll('.cell.proof-preview')].map(cell=>cell.dataset.cell);
+      })()`);
+      assert.ok(pinned.length,'点击公式未高亮棋盘');
+      await page('finishProof()');
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短')"),'最短推导未显示');
+      assert.deepEqual(await page("[...q('board').querySelectorAll('.cell.proof-preview')].map(cell=>cell.dataset.cell)"),pinned);
+      assert.equal(await page("q('proof').contains(window.pinnedProofToken) && !q('proof').querySelector('.proof-pending')"),true);
+    });
+
+    await t.test('后台核验更新时保留公式按钮焦点和阅读位置',async()=>{
+      await loadGame('J:eVyiz!}');
+      await page(`(() => {
+        const send=Worker.prototype.postMessage;
+        Worker.prototype.postMessage=function(data,...rest) {
+          if(data.kind==='shortest') {
+            const receive=this.onmessage;
+            this.onmessage=event=>{if(!event.data.progress) window.deliverShortest=()=>receive.call(this,event);};
+          }
+          return send.call(this,data,...rest);
+        };
+        q('reasonMenu').click();q('hint').click();
+      })()`);
+      await until(()=>page("!!window.deliverShortest && !!q('proof').querySelector('.proof-cell')"),'后台结果未就绪');
+      await page("q('proof').style.maxHeight='100px';q('proof').querySelector('.proof-cell').focus({preventScroll:true});q('proof').scrollTop=35");
+      assert.equal(await page("q('proof').scrollTop"),35);
+      await page('deliverShortest()');
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短')"),'后台结果未显示');
+      assert.equal(await page("q('proof').contains(document.activeElement)"),true);
+      assert.equal(await page("q('proof').scrollTop"),35);
+    });
+
+    await t.test('等待最短推导时，技巧提示仍按结论第二行联动高亮',async()=>{
+      await loadGame();
+      await page(`const sendLegacyTest=Worker.prototype.postMessage;
+        Worker.prototype.postMessage=function(data,...rest) {
+          if(data.kind!=='shortest') return sendLegacyTest.call(this,data,...rest);
+        };
+        q('reasonMenu').click(); q('hint').click()`);
+      // 暂停精确结果，独立核验计算期间保留的技巧推导。
+      await until(()=>page("!!q('proof').querySelector('.conclusion-safe .formula-chain')"),'连续结论未渲染');
+      const preview=await page(`(() => {
+        const board=q('board');
+        const [first,second]=q('proof').querySelector('.conclusion-safe .formula-chain').children;
+        const hover=target=>target.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
+        const cells=()=>[...board.querySelectorAll('.cell.proof-preview')].map(cell=>Number(cell.dataset.cell));
+        const fill=kind=>{const path=board.querySelector('.board-proof path.'+kind+':not(.boundary)');
+          return path ? getComputedStyle(path).fill : null;};
+        hover(first);
+        const whole={cells:cells(),positive:fill('positive'),negative:fill('negative')};
+        hover(first.querySelector('.proof-cell'));
+        const answer=cells();
+        hover(second.querySelector('.proof-cell'));
+        return {whole,answer,term:cells()};
+      })()`);
+      assert.deepEqual(preview,{
+        whole:{cells:[3,4,8,11,15,20,21],positive:'rgb(169, 117, 233)',negative:'rgb(241, 206, 70)'},
+        answer:[9],term:[11]
+      });
+      await page("q('closeProof').click();Worker.prototype.postMessage=sendLegacyTest");
+    });
+
+    await t.test('最短推导替换后保留圆圈式号、逐行放缩和第二行悬停',async()=>{
+      await loadGame();
+      await page("q('reasonMenu').click();q('hint').click()");
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短')"),'最短推导未就绪');
+      const proof=await page(`(() => {
+        const row=q('proof').querySelector('.conclusion-safe');
+        const lines=[...row.querySelectorAll('.formula-chain-row')];
+        const references=[...row.querySelectorAll('.proof-note .equation-number')];
+        const hover=target=>target.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
+        const cells=()=>[...q('board').querySelectorAll('.cell.proof-preview')].map(cell=>Number(cell.dataset.cell));
+        hover(lines[0]);
+        const whole=cells();
+        hover(lines[0].querySelector('.proof-cell'));
+        return {
+          operators:lines.map(line=>line.firstElementChild.textContent),
+          final:lines.at(-1).lastElementChild.textContent,
+          refs:references.map(el=>Number(el.textContent)),
+          circled:references.every(el=>getComputedStyle(el).borderTopWidth==='1px' && parseFloat(getComputedStyle(el).borderTopLeftRadius)>0),
+          markers:[...q('proof').querySelectorAll('.proof-line')].map(el=>el.querySelectorAll('.equation-marker').length),
+          whole, answer:cells(),
+        };
+      })()`);
+      assert.deepEqual(proof,{
+        operators:['','=','≤','='],final:'0',refs:[1,2,4,3,5],circled:true,markers:[1,1,1,1,1,1],
+        whole:[2,3,4,8,15,20,21],answer:[9],
+      });
+    });
+
+    await t.test('点击棋盘坐标按矩形增加或减去选区',async()=>{
+      await loadGame();
+      await page(`window.axis=name=>q('board').querySelector('button.axis[aria-label="'+name+'"]');
+        window.areas=[];
+        const post=Worker.prototype.postMessage;
+        Worker.prototype.postMessage=function(data,...args) {
+          if(data.p && data.weights instanceof Map) areas.push([...data.weights].sort((a,b)=>a[0]-b[0]));
+          return post.call(this,data,...args);
+        };`);
+      const corner='选择全盘', row='选择第 1 行', column='选择 B 列';
+      const names=[corner,row,column];
+      assert.equal(await page(`${JSON.stringify(names)}.every(name=>axis(name)?.disabled)`),true);
+      const cellGeometry=`JSON.stringify([...q('board').querySelectorAll('[data-cell]')].map(el=>
+        [el.offsetLeft,el.offsetTop,el.offsetWidth,el.offsetHeight]))`;
+      const before=await page(cellGeometry);
+      await page("q('selectionMenu').click();q('selectionAdd').click()");
+      assert.equal(await page(cellGeometry),before);
+      const clickAxis=async name=>{
+        const [x,y,hit]=await page(`(() => {
+          const el=axis(${JSON.stringify(name)}), {x,y,width,height}=el.getBoundingClientRect();
+          const cx=x+width/2,cy=y+height/2;
+          return [cx,cy,document.elementFromPoint(cx,cy)?.closest('button')===el && !el.disabled];
+        })()`);
+        assert.equal(hit,true,`${name}不可点击`);
+        for(const type of ['mousePressed','mouseReleased']) {
+          await send('Input.dispatchMouseEvent',{type,x,y,button:'left',clickCount:1});
+        }
+      };
+      await clickAxis(row);
+      assert.deepEqual(await page('areas.at(-1)'),[[1,1],[2,1],[3,1],[4,1]]);
+      await until(()=>page("q('selectionTerms').textContent==='A1:E1'"),'整行没有按首尾坐标显示');
+      await page("q('selectionUndo').click()");
+      assert.equal(await page("q('selectionReadout').hidden"),true);
+      await page("q('selectionRedo').click();q('selectionSubtract').click()");
+      await clickAxis(column);
+      assert.deepEqual(await page('areas.at(-1)'),[[2,1],[3,1],[4,1],[11,-1],[16,-1],[21,-1]]);
+      await page("q('selectionUndo').click();q('selectionUndo').click();q('selectionAdd').click()");
+      await size(375,720);
+      await page('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))',true);
+      const alignment=await page(`(() => {
+        const mid=el=>{const {x,y,width,height}=el.getBoundingClientRect();return [x+width/2,y+height/2];};
+        const [corner,row,column]=${JSON.stringify(names)}.map(name=>mid(axis(name)));
+        const first=mid(q('board').querySelector('[data-cell="0"]'));
+        const second=mid(q('board').querySelector('[data-cell="1"]'));
+        return [corner[0]-row[0],corner[1]-column[1],first[1]-row[1],second[0]-column[0]];
+      })()`);
+      assert.ok(alignment.every(delta=>Math.abs(delta)<.5),`坐标轴未对齐：${alignment}`);
+      await clickAxis(corner);
+      const covered=[1,2,3,4,5,8,9,11,13,15,16,17,18,20,21,23,24];
+      assert.deepEqual(await page('areas.at(-1)'),covered.map(cell=>[cell,1]));
+      await until(()=>page("q('selectionBounds').textContent==='6'"),'全盘雷数未正确显示');
+      await until(()=>page("q('selectionTerms').textContent==='A1:E5'"),'全盘没有合并为一个矩形');
+      await page("q('selectionUndo').click()");
+      await clickAxis('选择 C 列');
+      await until(()=>page("q('selectionTerms').textContent==='C1:C5'"),'整列没有按首尾坐标显示');
+      await page("q('selectionAdd').click();q('editMode').click()");
+      assert.equal(await page(`${JSON.stringify(names)}.every(name=>axis(name)?.disabled)`),true);
+    });
+
+    await t.test('编辑器可新建和编辑局面，回到游戏时恢复原棋盘',async()=>{
+      await loadGame();
+      const snapshot=()=>page(`({size:q('size').textContent,cells:[...q('board').querySelectorAll('[data-cell]')]
+        .map(node=>node.getAttribute('aria-label'))})`);
+      const playing=await snapshot();
+      await click('editMode');
+      await page(`q('editWidth').value=4;q('editHeight').value=3;q('blankPosition').click()`);
+      await until(()=>page("q('board').querySelectorAll('[data-cell]').length===12"),'编辑器未新建棋盘');
+      await page(`q('board').querySelector('[data-cell="0"]').click()`);
+      assert.equal(await page("q('totalMines').textContent"),'1 雷');
+      assert.equal(await page(`q('board').querySelector('[data-cell="0"]').classList.contains('edit-mine')`),true);
+      await page(`q('mineTools').querySelector('[data-edit="open"]').click();q('board').querySelector('[data-cell="1"]').click()`);
+      assert.equal(await page(`q('board').querySelector('[data-cell="1"]').textContent`),'1');
+      await page(`q('editTools').querySelector('[data-draft="numbers"]').click()`);
+      assert.equal(await page("q('numberTools').hidden"),false);
+      await until(()=>page("!q('draftMines').disabled && !!q('draftMines').querySelector('option[value=\"2\"]')"),'未计算出可选总雷数');
+      await page(`q('draftMines').value=2;q('draftMines').dispatchEvent(new Event('change'))`);
+      assert.equal(await page("q('totalMines').textContent"),'2 雷');
+      await click('gameMode');
+      assert.deepEqual(await snapshot(),playing);
+    });
+
+    await t.test('编辑器快捷键优先作用于悬停格并保留表单输入',async()=>{
+      await loadGame();
+      const shortcutHints=()=>page(`Array.from(q('editTools').querySelectorAll('.editor-shortcuts'))
+        .filter(hint=>hint.getClientRects().length)
+        .map(hint=>Array.from(hint.querySelectorAll('kbd'),key=>key.textContent))`);
+      assert.deepEqual(await shortcutHints(),[]);
+      await click('editMode');
+      assert.deepEqual(await shortcutHints(),[['M','O','F']]);
+      await page(`q('editWidth').value=3;q('editHeight').value=3;q('blankPosition').click();
+        window.cell=i=>q('board').querySelector('[data-cell="'+i+'"]');
+        cell(0).focus()`);
+      const hover=async i=>{
+        const point=await page(`(() => {const {x,y,width,height}=cell(${i}).getBoundingClientRect();
+          return {x:x+width/2,y:y+height/2};})()`);
+        await send('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
+      };
+      const press=async (key,code,extra={})=>{
+        await send('Input.dispatchKeyEvent',{type:'keyDown',key,code,...extra});
+        await send('Input.dispatchKeyEvent',{type:'keyUp',key,code,...extra});
+      };
+      const has=(i,name)=>page(`cell(${i}).classList.contains('${name}')`);
+      await hover(4);
+      await press('m','KeyM');
+      assert.equal(await has(4,'edit-mine'),true,'鼠标指向中心格时应直接标雷');
+      assert.equal(await has(0,'edit-mine'),false);
+      await press('m','KeyM',{autoRepeat:true});
+      assert.equal(await has(4,'edit-mine'),true);
+      await press('f','KeyF');
+      assert.equal(await has(4,'flagged'),true);
+      assert.equal(await has(0,'flagged'),false);
+      assert.equal(await page("q('mineTools').querySelector('[aria-pressed=true]').dataset.edit"),'mine');
+      await page(`q('markMenu').click();q('markFlower').querySelector('[data-ink="x"]').click()`);
+      assert.equal(await page("q('board').classList.contains('writing-ink')"),true);
+      await press('f','KeyF');
+      assert.equal(await has(4,'flagged'),true,'画笔开启时不应切换旗子');
+      await press('m','KeyM');
+      assert.equal(await has(4,'edit-mine'),true,'画笔开启时不应改动雷位');
+      await press('Escape','Escape');
+      await hover(1);
+      await press('o','KeyO');
+      assert.equal(await has(1,'open'),true);
+      assert.equal(await page('cell(1).textContent'),'1');
+      await press('o','KeyO');
+      assert.equal(await has(1,'covered'),true);
+
+      await page(`q('editTools').querySelector('[data-draft="numbers"]').click();cell(0).focus()`);
+      assert.deepEqual(await shortcutHints(),[['0–8','Delete','Backspace']]);
+      await hover(4);
+      await press('8','Numpad8',{isKeypad:true,location:3});
+      assert.equal(await page('cell(4).textContent'),'8');
+      assert.equal(await has(0,'covered'),true);
+      await press('9','Numpad9',{isKeypad:true,location:3});
+      assert.equal(await page('cell(4).textContent'),'8');
+      await page("q('editWidth').focus()");
+      await press('2','Numpad2',{isKeypad:true,location:3});
+      assert.equal(await page('cell(4).textContent'),'8');
+      await page('cell(0).focus()');
+      await press('Delete','Delete');
+      assert.equal(await has(4,'covered'),true);
+      await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:0,y:0});
+      await press('1','Digit1');
+      assert.equal(await page('cell(0).textContent'),'1');
+      await size(240,360);
+      assert.deepEqual(await shortcutHints(),[['0–8','Delete','Backspace']]);
+      assert.equal(await page(`(() => {
+        const hint=q('numberTools').querySelector('.editor-shortcuts');
+        return hint.scrollWidth<=hint.clientWidth && hint.getBoundingClientRect().right<=innerWidth;
+      })()`),true,'窄屏快捷键提示应完整换行');
+      await page("q('gameMode').click()");
+      assert.deepEqual(await shortcutHints(),[]);
+    });
+
+    await t.test('设置区无常驻草稿标记校验，载入时仍报告无法证实的旗标',async()=>{
+      await loadGame();
+      await click('editMode');
+      await page(`q('editWidth').value=3;q('editHeight').value=3;q('blankPosition').click();
+        const first=q('board').querySelector('[data-cell="0"]');
+        first.click();
+        q('mineTools').querySelector('[data-edit="flag"]').click();
+        first.click()`);
+      assert.equal(await page("!!q('draftMarkStatus')"),false);
+      await page("q('playPosition').click()");
+      await until(()=>page("q('operationText').textContent.includes('A1 的旗子尚不能由公开线索证实')"),'载入未报告无法证实的旗标');
+      assert.equal(await page("q('editMode').getAttribute('aria-pressed')"),'true');
+    });
+
+    await t.test('数字草稿实时更新精确总雷数并保留有效选择',async()=>{
+      await loadGame();
+      await click('editMode');
+      const seed=await page(`(() => {
+        const codec=makePositionSeeds(makeMinesEngine().adj);
+        return codec.encode(codec.numbers(4,4,4,'.....3.21..2.11.'));
+      })()`);
+      await page(`q('importPosition').click();q('positionSeedText').value=${JSON.stringify(seed)};q('confirmImport').click()`);
+      const options=()=>page(`[...q('draftMines').options].map(o=>o.value).filter(Boolean)`);
+      await until(async()=> (await options()).join(',')==='3,5,6','离散的总雷数未显示');
+      assert.equal(await page("q('draftMines').value"),'');
+      assert.equal(await page("q('totalMines').textContent"),'— 雷');
+      assert.equal(await page("q('playPosition').disabled"),true);
+      await page(`q('draftMines').value='5';q('draftMines').dispatchEvent(new Event('change'))`);
+      assert.equal(await page("q('totalMines').textContent"),'5 雷');
+      await page(`q('digitPalette').querySelector('[data-digit="-1"]').click();
+        q('board').querySelector('[data-cell="5"]').click()`);
+      await until(async()=> (await options()).length>3,'盖回数字后没有更新总雷数');
+      assert.equal(await page("q('draftMines').value"),'5');
+      await page(`q('editWidth').value=3;q('editHeight').value=1;q('blankPosition').click()`);
+      await until(async()=> (await options()).join(',')==='0,1,2,3','空白草稿未提供所有总雷数');
+      await page(`q('digitPalette').querySelector('[data-digit="2"]').click();q('board').querySelector('[data-cell="1"]').click()`);
+      await until(()=>page("q('draftMines').value==='2' && q('totalMines').textContent==='2 雷'"),'唯一总雷数未自动选中');
+    });
+
+    await t.test('大幅数字草稿在可无猜的总雷数下通过验证并可载入游戏',async()=>{
+      const seed='n&>U-!%}*J+.+@,!,w-?.O.s/@/f0-0A0S0f0v1=1a242Y3j405!5b5t6V;+?V@:@LA.B&BKC[D!DLDrE9EME`ErF%FIFmG@GfHvI<J.JnK#KcP7TcUFUXV:W2WWXhY.YXY~~ZEZYZlZ~~[1[U[y]L]r_%_H`:`za/aofDkZ';
+      await loadGame();
+      await click('editMode');
+      await page(`q('importPosition').click();q('positionSeedText').value=${JSON.stringify(seed)};q('confirmImport').click()`);
+      await until(()=>page("q('draftMines').value==='511' && q('currentStatus').textContent.includes('有确定结论')"),
+        '未能分析原设总雷数下的开局');
+      await page(`q('draftMines').value='148';q('draftMines').dispatchEvent(new Event('change'))`);
+      await until(()=>page("q('verificationStatus').textContent==='可行雷图的无猜验证通过' && !q('playPosition').disabled"),
+        '148 雷的数字草稿未通过验证');
+      await page("q('playPosition').click()");
+      await until(()=>page("q('gameMode').getAttribute('aria-pressed')==='true' && q('verificationStatus').textContent==='无猜验证通过'"),
+        '148 雷的游戏局面未通过验证');
+      await page("q('hint').click()");
+      await until(()=>page("q('proof').textContent.includes('由当前全部公开条件确定') && !q('apply').disabled"),
+        '推导没有显示公开约束给出的结论');
+      assert.equal(await page("q('currentClues').textContent"),'—');
+      await page("q('apply').click()");
+      await until(()=>page(`q('board').querySelector('[data-cell="0"]').ariaLabel.includes('已确认安全')`),
+        '求解一步没有确认公开线索确定的安全格');
+      await page("q('apply').click()");
+      await until(()=>page("q('operationText').textContent.includes('本轮已打开') && !q('solve').disabled"),
+        '求解一步没有提交首轮');
+      await page("q('solve').click()");
+      await until(()=>page("q('operationText').textContent.includes('所有安全格已打开')"),
+        '自动求解接手已有进度后没有按整轮确认并通关');
+
+      await page("q('restart').click()");
+      await until(()=>page("q('operationText').textContent.includes('已恢复原始开局') && !q('solve').disabled"),
+        '没有恢复原局面');
+      await page(`(() => {
+        const progress=q('roundProgress');
+        const pause=new MutationObserver(()=>{
+          if(!progress.hasAttribute('data-complete') || q('solve').textContent!=='停止求解') return;
+          pause.disconnect();
+          q('solve').click();
+        });
+        pause.observe(progress,{attributes:true,attributeFilter:['data-complete']});
+        q('solve').click();
+      })()`);
+      await until(()=>page("q('operationText').textContent==='已停止自动求解。' && q('roundProgress').hasAttribute('data-complete')"),
+        '自动求解没有在首轮已确认时暂停');
+      await page("q('solve').click()");
+      await until(()=>page("q('operationText').textContent.includes('所有安全格已打开')"),
+        '恢复自动求解后没有按整轮确认并通关');
+
+      await page("q('restart').click()");
+      await until(()=>page("q('operationText').textContent.includes('已恢复原始开局') && !q('answers').disabled"),
+        '没有恢复原局面供手动确认');
+      await page("q('answers').click()");
+      await until(()=>page("q('board').querySelectorAll('.target-safe,.target-mine').length===505"),
+        '未显示首轮全部确定格');
+      await page(`(async()=>{
+        const targets=[...q('board').querySelectorAll('.target-safe,.target-mine')]
+          .map(cell=>({cell,mine:cell.classList.contains('target-mine')}));
+        q('answers').click();
+        for(const {cell,mine} of targets) {
+          if(mine) cell.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2}));
+          else cell.click();
+          await Promise.resolve();
+        }
+      })()`,true);
+      await until(()=>page("q('roundProgress').hasAttribute('data-complete') && !q('commitMarks').disabled"),
+        '直接标记棋盘未完成首轮确认');
+      await page("q('commitMarks').click()");
+      await until(()=>page("q('operationText').textContent.includes('本轮已打开') && !q('solve').disabled"),
+        '手动提交首轮未开格');
+      await page("q('solve').click()");
+      await until(()=>page("q('operationText').textContent.includes('所有安全格已打开')"),
+        '直接标记并提交首轮后，自动求解没有按整轮确认并通关');
+    });
+
+    await t.test('总雷数计算超出预算仍可原样导出数字草稿',async()=>{
+      await loadGame();
+      await click('editMode');
+      const seed=await page(`(() => {
+        const {adj,random}=makeMinesBoard(), codec=makePositionSeeds(adj);
+        const ns=adj(60,60), r=random(432), bombs=ns.map(()=>r(100)<22);
+        const digits=ns.map((row,i)=>!bombs[i] && r(100)<30?row.filter(v=>bombs[v]).length:'.').join('');
+        return codec.encode(codec.numbers(60,60,bombs.filter(Boolean).length,digits));
+      })()`);
+      await page(`q('importPosition').click();q('positionSeedText').value=${JSON.stringify(seed)};q('confirmImport').click()`);
+      await until(()=>page("!q('seedDialog').open && q('reasonStatus').dataset.state==='total-budget'"),'未复现总雷数预算耗尽');
+      assert.equal(await page("q('playPosition').disabled"),true);
+      assert.equal(await page("q('exportPosition').disabled"),false);
+      await page("q('exportPosition').click()");
+      assert.equal(await page("q('positionSeedText').value"),seed);
+    });
+
+    await t.test('标雷切换等待数字草稿验证，矛盾确认前保留原草稿',async()=>{
+      const seed='S#2!!o###6$3$F$W%V%h%{';
+      await loadGame();
+      await click('editMode');
+      await page(`window.draftTest={Worker:window.Worker,confirm:window.confirm,prompts:0};
+        window.confirm=()=>{draftTest.prompts++;return false;};
+        window.Worker=class extends draftTest.Worker {
+          postMessage(data,...args) {
+            if(!data.numbers || !('hasVerification' in data)) return super.postMessage(data,...args);
+            draftTest.pending={release:()=>super.postMessage(data,...args),fail:()=>this.dispatchEvent(new ErrorEvent('error'))};
+          }
+        };`);
+      const mine="q('editTools').querySelector('[data-draft=mine]')";
+      const digits=()=>page(`[...q('board').querySelectorAll('[data-cell]')]
+        .filter(cell=>/^[0-8]$/.test(cell.textContent)).map(cell=>[cell.dataset.cell,cell.textContent])`);
+      const importDraft=async seed=>{
+        await page(`draftTest.pending=null;q('importPosition').click();
+          q('positionSeedText').value=${JSON.stringify(seed)};q('confirmImport').click()`);
+        await until(()=>page("!q('seedDialog').open && !!draftTest.pending"),'数字草稿未进入验证');
+      };
+      try {
+        await importDraft(seed);
+        const opening=await digits();
+        assert.equal(opening.length,9);
+        await page(`${mine}.click()`);
+        assert.equal(await page('draftTest.prompts'),0);
+        assert.equal(await page(`${mine}.disabled`),true);
+        assert.deepEqual(await digits(),opening);
+        await page('draftTest.pending.fail()');
+        await until(()=>page("q('reasonStatus').dataset.state==='error'"),'未收到验证错误');
+        await page(`${mine}.click()`);
+        assert.equal(await page('draftTest.prompts'),0);
+        assert.deepEqual(await digits(),opening);
+
+        await importDraft(seed);
+        await page('draftTest.pending.release()');
+        await until(()=>page(`!${mine}.disabled && !q('playPosition').disabled`),'验证通过后未恢复标雷按钮');
+        await page(`${mine}.click()`);
+        await until(()=>page("!q('mineTools').hidden"),'验证通过后未切到标雷');
+        assert.deepEqual(await digits(),opening);
+        assert.equal(await page('draftTest.prompts'),0);
+
+        const numericSeed=(mines,digits)=>page(`(() => {
+          const codec=makePositionSeeds(makeMinesEngine().adj);
+          return codec.encode(codec.numbers(3,1,${mines},${JSON.stringify(digits)}));
+        })()`);
+        await importDraft(await numericSeed(1,'...'));
+        await page(`${mine}.click()`);
+        assert.equal(await page("q('numberTools').hidden"),false);
+        assert.equal(await page("q('totalMines').textContent"),'1 雷');
+        await page('draftTest.pending.release()');
+        await until(()=>page(`!${mine}.disabled`),'总雷数草稿未完成验证');
+        await page(`${mine}.click()`);
+        assert.equal(await page("q('board').querySelectorAll('.edit-mine').length"),1);
+
+        const invalid=await numericSeed(0,'2..');
+        await page(`q('importPosition').click();q('positionSeedText').value=${JSON.stringify(invalid)};q('confirmImport').click()`);
+        await until(()=>page(`!q('seedDialog').open && q('reasonStatus').dataset.state==='invalid-digits' && !${mine}.disabled`),
+          '未收到数字矛盾结果');
+        await page(`${mine}.click()`);
+        assert.equal(await page('draftTest.prompts'),1);
+        assert.deepEqual(await digits(),[['0','2']]);
+      } finally {
+        await page('window.Worker=draftTest.Worker;window.confirm=draftTest.confirm;delete window.draftTest');
+      }
+    });
+
+    await t.test('数字种子可在编辑器显示推导，载入后能确认无猜并完成首轮求解',async()=>{
+      const seed='S#2!!o###6$3$F$W%V%h%{';
+      await loadGame();
+      await click('editMode');
+      const importDraft=async()=>{
+        await page(`q('importPosition').click();
+          q('positionSeedText').value=${JSON.stringify(seed)};q('confirmImport').click()`);
+        await until(()=>page("!q('seedDialog').open && !q('numberTools').hidden && !q('playPosition').disabled"),
+          '数字草稿未生成可用雷图');
+        assert.equal(await page("q('reasonStatus').dataset.state"),'deducible');
+        assert.equal(await page("q('currentSafe').textContent"),'8');
+        assert.equal(await page("q('currentMines').textContent"),'4');
+      };
+      const digits=()=>page(`[...q('board').querySelectorAll('[data-cell]')]
+        .filter(cell=>/^[0-8]$/.test(cell.textContent)).map(cell=>[cell.dataset.cell,cell.textContent])`);
+      await importDraft();
+      const opening=await digits();
+      assert.equal(opening.length,9);
+      await until(()=>page("q('verificationStatus').textContent==='可行雷图的无猜验证通过'"),'编辑器未通过雷图验证');
+      assert.deepEqual(await page("[...q('toolDock').children].filter(el=>!el.hidden).map(el=>el.id)"),
+        ['markMenu','draftProof']);
+      await waitForHits(['markMenu','draftProof'],'编辑器悬浮工具');
+      await click('markMenu');
+      await until(()=>page("!q('markFlower').inert"),'编辑器记号菜单未展开');
+      await waitForHits(['markMenu','draftProof'],'展开记号菜单后的编辑器推导按钮');
+      await click('markMenu');
+      await click('draftProof');
+      await until(()=>page("!!q('proof').querySelector('.proof-line') && !q('draftProof').disabled"),'编辑器没有显示实际推导');
+      assert.match(await page("q('proof').querySelector('.proof-caption').textContent"),/最少 5 条线索/);
+      assert.equal(await page("q('draftProof').getAttribute('aria-pressed')"),'true');
+      assert.deepEqual(await digits(),opening);
+      await click('draftProof');
+      assert.equal(await page("q('proofPane').inert && q('draftProof').getAttribute('aria-pressed')==='false'"),true);
+
+      await click('fullscreenToggle');
+      await until(()=>page('!!document.documentElement.dataset.fullscreenMode'),'编辑器未进入全屏');
+      await size(568,240);
+      const markMine=async()=>page(`(() => {
+        const button=q('markFlower').querySelector('[data-ink="x"]');
+        const {left,top,width,height}=button.getBoundingClientRect();
+        return document.elementFromPoint(left+width/2,top+height/2)?.closest('button')===button;
+      })()`);
+      for(const [first,second] of [['markMenu','draftProof'],['draftProof','markMenu']]) {
+        await waitForHits(['markMenu','draftProof'],'矮屏全屏的编辑器悬浮工具');
+        await click(first);
+        if(first==='draftProof') await until(()=>page("!!q('proof').querySelector('.proof-line') && !q('markMenu').disabled"),'编辑器推导未完成');
+        await waitForHits([second],'另一个编辑器悬浮工具');
+        await click(second);
+        await until(()=>page("!!q('proof').querySelector('.proof-line') && !q('draftProof').disabled"),'矮屏全屏未显示推导');
+        await waitForHits(['markMenu','draftProof','closeProof'],'记号和推导同时展开');
+        assert.equal(await page("q('markFlower').inert"),false,'矮屏有空间同时保留记号工具和推导');
+        assert.equal(await markMine(),true,'展开的红色标雷按钮也应可点击');
+        await click('closeProof');
+        assert.equal(await page("q('proofPane').inert && document.activeElement===q('draftProof')"),true);
+        await waitForHits(['markMenu'],'关闭推导后的记号按钮');
+        await click('markMenu');
+        assert.equal(await page("q('markFlower').inert"),true);
+      }
+
+      await size(240,180);
+      await waitForHits(['markMenu','draftProof'],'编辑器极小全屏的悬浮工具');
+      await click('draftProof');
+      await until(()=>page("!!q('proof').querySelector('.proof-line') && !q('draftProof').disabled"),'极小全屏未显示推导');
+      await waitForHits(['markMenu','draftProof','closeProof'],'编辑器极小全屏打开推导后的悬浮工具');
+      await click('closeProof');
+      assert.equal(await page("document.activeElement===q('draftProof')"),true);
+      await size(960,720);
+      await waitForHits(['fullscreenToggle'],'编辑器退出全屏');
+      await click('fullscreenToggle');
+      await until(()=>page('!document.documentElement.dataset.fullscreenMode'),'编辑器未退出全屏');
+
+      await send('Emulation.setTouchEmulationEnabled',{enabled:true});
+      try {
+        await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+        await waitForHits(['markMenu','draftProof'],'手机编辑器的悬浮工具');
+        const [x,y]=await page("center('draftProof')");
+        await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+        await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+        await until(()=>page("!!document.querySelector('.mobile-proof-split') && !q('draftProof').disabled"),'手机编辑器未打开分屏推导');
+        await waitForHits(['markMenu','draftProof','closeProof'],'手机编辑器分屏后的悬浮工具');
+        await click('closeProof');
+        assert.equal(await page("q('proofPane').inert"),true);
+      } finally {
+        await send('Emulation.setTouchEmulationEnabled',{enabled:false});
+        await size(960,720);
+      }
+      await page(`q('editTools').querySelector('[data-draft="mine"]').click()`);
+      await until(()=>page("!q('mineTools').hidden"),'数字草稿未能切换到标雷');
+      assert.equal(await page("q('board').querySelectorAll('.edit-mine').length"),16);
+      assert.deepEqual(await digits(),opening);
+      await importDraft();
+      await click('playPosition');
+      await until(()=>page("q('editorSettings').hidden && !q('reasonMenu').disabled"),'数字草稿未能载入游戏');
+      assert.deepEqual(await page("[...q('toolDock').children].filter(el=>!el.hidden).map(el=>el.id)"),
+        ['markMenu','selectionMenu','reasonMenu']);
+      assert.equal(await page("q('board').querySelectorAll('[data-cell]').length"),49);
+      assert.deepEqual(await digits(),opening);
+      await until(()=>page("q('verificationStatus').textContent==='无猜验证通过'"),'载入游戏后未通过整局验证');
+      await click('reasonMenu');
+      const step=async()=>{
+        await until(()=>page("center('apply')[2]==='apply' && !q('apply').disabled"),'求解一步未就绪');
+        await click('apply');
+      };
+      await step();
+      await until(()=>page("q('roundProgress').value===8"),'求解一步没有确认 8 个安全格');
+      await step();
+      await until(()=>page("q('roundProgress').value===12"),'第二步没有确认 4 个雷格');
+      await step();
+      await until(async()=> (await digits()).length>opening.length,'完成确认后没有开格');
+      await page(`q('importPosition').click();q('positionSeedText').value=${JSON.stringify(seed)};q('confirmImport').click()`);
+      await until(()=>page("!q('seedDialog').open && q('verificationStatus').textContent==='无猜验证通过'"),
+        '直接导入游戏后未通过整局验证');
+      assert.deepEqual(await digits(),opening);
+    });
+
+    await t.test('超矮全屏中提示圆弧和关闭推导可点击',async()=>{
+      await loadGame();
+      await click('fullscreenToggle');
+      await until(()=>page('!!document.documentElement.dataset.fullscreenMode'),'未进入网页内全屏');
+      await click('reasonMenu');
+      await until(()=>page("center('hint')[2]==='hint'"),'推导按钮未展开');
+      await click('hint');
+      await until(()=>page("!!q('proof').querySelector('.proof-line')"),'推导未渲染');
+      const controls=[...actions,'closeProof','fullscreenToggle'];
+      for(const [width,height] of [[240,150],[200,180]]) {
+        await size(width,height);
+        await waitForHits(controls,`${width}×${height} 网页内全屏`);
+      }
+      await size(320,120);
+      await waitForHits(['closeProof','fullscreenToggle'],'320×120 网页内全屏');
+      const scrollPoint=await page(`(() => {
+        const body=q('proof'), {left,right,top,height}=body.getBoundingClientRect();
+        if(body.clientHeight<16) return null;
+        const y=top+height/2;
+        for(let x=left+4;x<right;x+=4) {
+          if(body.contains(document.elementFromPoint(x,y))) return {x,y};
+        }
+        return null;
+      })()`);
+      assert.ok(scrollPoint,'超矮全屏的推导正文被裁掉或遮挡');
+      await send('Input.dispatchMouseEvent',{type:'mouseWheel',...scrollPoint,deltaX:0,deltaY:60});
+      await until(()=>page("q('proof').scrollTop>0"),'超矮全屏的推导正文无法滚动');
+      const closeArea=()=>page(`(() => {
+        const button=q('closeProof'), rect=button.getBoundingClientRect();
+        const misses=[];
+        for(let dy=4;dy<rect.height-3;dy+=4) for(let dx=4;dx<rect.width-3;dx+=4) {
+          const x=rect.left+dx,y=rect.top+dy;
+          const hit=document.elementFromPoint(x,y)?.closest('button');
+          if(hit!==button) misses.push({x,y,hit:hit?.id});
+        }
+        return misses;
+      })()`);
+      await size(320,140);
+      await waitForHits(['closeProof','fullscreenToggle'],'320×140 网页内全屏');
+      const shorter=await page("q('proof').clientHeight");
+      const covered=await closeArea();
+      await size(320,141);
+      await waitForHits(['closeProof','fullscreenToggle'],'320×141 网页内全屏');
+      const taller=await page("q('proof').clientHeight");
+      assert.ok(taller>=shorter,`窗口增高后推导正文由 ${shorter}px 缩到 ${taller}px`);
+      assert.deepEqual(covered,[],'320×140 的关闭按钮与提示圆弧重叠');
+      assert.deepEqual(await closeArea(),[],'320×141 的关闭按钮与提示圆弧重叠');
+      await size(320,140);
+      await waitForHits(['closeProof','fullscreenToggle'],'缩回 320×140 网页内全屏');
+      const before=await page("q('roundProgress').value");
+      const corner=await page(`(() => {
+        const {left,top}=q('closeProof').getBoundingClientRect();
+        return {x:left+5,y:top+5};
+      })()`);
+      for(const type of ['mousePressed','mouseReleased']) {
+        await send('Input.dispatchMouseEvent',{type,...corner,button:'left',clickCount:1});
+      }
+      assert.equal(await page("q('roundProgress').value"),before);
+      assert.equal(await page("q('proofPane').inert"),true);
+      await click('fullscreenToggle');
+      await until(()=>page('!document.documentElement.dataset.fullscreenMode'),'未退出网页内全屏');
+    });
+    await t.test('收起圆弧后增高狭窄全屏不会缩短推导正文',async()=>{
+      await openFullscreen();
+      await openProof();
+      await click('reasonMenu');
+      assert.equal(await page("q('reasonFlower').inert"),true);
+      let previous=0;
+      for(const height of [180,181,219,220,240,241,300,301]) {
+        await size(220,height);
+        await waitForHits(['closeProof','fullscreenToggle'],`220×${height} 网页内全屏`);
+        const current=await page("q('proof').clientHeight");
+        assert.ok(current>=previous,`窗口增高到 ${height}px 时，推导正文由 ${previous}px 缩到 ${current}px`);
+        previous=current;
+      }
+    });
+    await t.test('狭窄全屏可关闭推导且不触发求解',async()=>{
+      for(const {width,height,motion,expanded} of [
+        {width:220,height:190,motion:false,expanded:true},
+        {width:200,height:150,motion:true,expanded:false},
+      ]) {
+        await openFullscreen();
+        await openProof();
+        await page(`if(q('motionToggle').getAttribute('aria-pressed')!==String(${motion})) q('motionToggle').click()`);
+        await size(width,height);
+        await page('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))',true);
+        assert.equal(await page("!q('reasonFlower').inert"),expanded);
+        const before=await page("q('roundProgress').value");
+        await click('closeProof');
+        assert.equal(await page("q('proofPane').inert"),true);
+        assert.equal(await page("q('roundProgress').value"),before);
+        if(!expanded) await click('reasonMenu');
+        await waitForHits(actions,`${width}×${height} 关闭推导后提示圆弧可用`);
+      }
+    });
+    await send('Emulation.setTouchEmulationEnabled',{enabled:true});
+    const phoneSize=(width,height)=>send('Emulation.setDeviceMetricsOverride',{
+      width,height,deviceScaleFactor:1,mobile:true,
+    });
+    const touch=(type,x,y)=>send('Input.dispatchTouchEvent',{
+      type,touchPoints:type==='touchEnd'?[]:[{x,y}],
+    });
+    async function tap(id) {
+      const [x,y,hit]=await page(`center('${id}')`);
+      assert.equal(hit,id,`${id} 在 ${x},${y} 被 ${hit} 挡住`);
+      await touch('touchStart',x,y);
+      await touch('touchEnd');
+    }
+    async function openTouchProof() {
+      await tap('reasonMenu');
+      await waitForHits(['hint'],'触屏推导按钮可点击');
+      await tap('hint');
+      await until(()=>page("!!q('proof').querySelector('.proof-line') && q('board').getAttribute('aria-busy')==='false'"),'触屏推导未就绪');
+    }
+    await t.test('手机竖屏和横屏时棋盘与推导各占半屏',async()=>{
+      await loadGame(undefined,()=>phoneSize(390,844));
+      assert.equal(await page("matchMedia('(pointer: coarse)').matches"),true);
+      await page('window.scrollTo(0,150)');
+      const previousScroll=await page('scrollY');
+      assert.ok(previousScroll>0);
+      await openTouchProof();
+      await page(`const longProof=document.createElement('div');
+        longProof.style.height='1200px';q('proof').append(longProof)`);
+      for(const [width,height] of [[390,844],[844,390],[360,640]]) {
+        await phoneSize(width,height);
+        const [board,proof]=await page(`[document.querySelector('.game'),q('proofPane')]
+          .map(el=>el.getBoundingClientRect().toJSON())`);
+        if(width<height) {
+          assert.deepEqual([board.top,board.bottom,proof.top,proof.bottom],[0,height/2,height/2,height]);
+          assert.deepEqual([board.width,proof.width],[width,width]);
+        } else {
+          assert.deepEqual([board.left,board.right,proof.left,proof.right],[0,width/2,width/2,width]);
+          assert.deepEqual([board.height,proof.height],[height,height]);
+        }
+        assert.equal(await page(`(() => {
+          const cell=q('board').querySelector('.cell');
+          const {x,y,width,height}=cell.getBoundingClientRect();
+          return document.elementFromPoint(x+width/2,y+height/2)?.closest('.cell')===cell;
+        })()`),true);
+        await waitForHits(['closeProof','markMenu','selectionMenu','reasonMenu'],`${width}×${height} 手机分屏`);
+        assert.equal(await page(`(() => {
+          const proof=q('proof'),board=document.querySelector('.board-scroll');
+          const boardTop=board.scrollTop;
+          proof.scrollTop=70;
+          return proof.scrollTop===70 && board.scrollTop===boardTop;
+        })()`),true);
+      }
+      assert.equal(await page(`(() => {
+        const board=document.querySelector('.board-scroll'), proof=q('proof');
+        q('board').style.minHeight='1200px';
+        board.scrollTop=90;
+        return board.scrollTop===90 && proof.scrollTop===70;
+      })()`),true);
+      await phoneSize(390,844);
+      await waitForHits(['closeProof'],'恢复竖屏后可关闭推导');
+      await tap('closeProof');
+      assert.equal(await page("q('proofPane').inert && getComputedStyle(document.querySelector('header')).display!=='none'"),true);
+      assert.equal(await page('scrollY'),previousScroll);
+    });
+    await t.test('矮屏打开推导后全部五行棋格可操作',async()=>{
+      await loadGame(undefined,()=>phoneSize(320,480));
+      await openTouchProof();
+      const visible=await page(`(() => {
+        const {top,bottom}=document.querySelector('.board-scroll').getBoundingClientRect();
+        return [...q('board').querySelectorAll('.cell')].filter(cell=>{
+          const r=cell.getBoundingClientRect();
+          return r.top>=top && r.bottom<=bottom &&
+            document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('.cell')===cell;
+        }).length;
+      })()`);
+      assert.equal(visible,25);
+    });
+    await t.test('分屏大棋盘可以从已开格起手滑动',async()=>{
+      await loadGame(undefined,()=>phoneSize(320,568));
+      const seed=await page(`(() => {
+        const codec=makePositionSeeds(makeMinesEngine().adj),w=25,h=34;
+        const cells=Array.from({length:w*h},(_,i)=>i%w===w-1 && (i/w|0)%2===0?'1':i%w<20?'2':'0').join('');
+        return codec.encode(codec.create(w,h,cells));
+      })()`);
+      await loadGame(seed,()=>phoneSize(320,568));
+      await openTouchProof();
+      assert.equal(await page("q('reasonFlower').inert"),true);
+      const [x,y]=await page(`(() => {
+        const r=document.querySelector('.board-scroll').getBoundingClientRect();
+        const x=r.left+70,y=r.bottom-6;
+        return document.elementFromPoint(x,y)?.closest('.cell.open')?[x,y]:[];
+      })()`);
+      assert.ok(Number.isFinite(x),'滑动起点不是已开格');
+      await touch('touchStart',x,y);
+      for(let step=1;step<=8;step++) {
+        await touch('touchMove',x,y-step*8);
+        await wait(20);
+      }
+      await touch('touchEnd');
+      await until(()=>page("document.querySelector('.board-scroll').scrollTop>25"),'从已开格上滑无法滚动');
+      assert.equal(await page("q('proofPane').inert || Boolean(document.querySelector('.drag-flag'))"),false);
+    });
+    async function loadTouchFlagPosition() {
+      const seed=await page(`(() => {
+        const codec=makePositionSeeds(makeMinesEngine().adj);
+        return codec.encode(codec.create(5,5,'21000'+'22000'+'0'.repeat(15)));
+      })()`);
+      await loadGame(seed,()=>phoneSize(390,640));
+      await openTouchProof();
+    }
+    await t.test('分屏长按后原地松手保留推导和高亮，随后点按仍生效',async()=>{
+      await loadTouchFlagPosition();
+      const [proofX,proofY]=await page(`(() => {
+        const {x,y,width,height}=q('proof').querySelector('.proof-line').getBoundingClientRect();
+        return [x+width/2,y+height/2];
+      })()`);
+      const proofHighlighted="!!q('proof').querySelector('.proof-line.proof-active')";
+      await touch('touchStart',proofX,proofY);
+      await touch('touchEnd');
+      await until(()=>page(proofHighlighted),'点按公式应保留高亮');
+      const [x,y,cell]=await page(`(() => {
+        const {x,y,width,height}=q('board').querySelector('[data-cell="0"]').getBoundingClientRect();
+        const cx=x+width/2,cy=y+height/2;
+        return [cx,cy,document.elementFromPoint(cx,cy)?.closest('.cell')?.dataset.cell];
+      })()`);
+      const mineConfirmed=`q('board').querySelector('[data-cell="1"]').ariaLabel.includes('已确认有雷')`;
+      assert.equal(cell,'0');
+      assert.equal(await page(mineConfirmed),false);
+      await touch('touchStart',x,y);
+      await wait(430);
+      await touch('touchEnd');
+      await page('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))',true);
+      assert.equal(await page("!q('proofPane').inert"),true,'长按后松手不应关闭推导');
+      assert.equal(await page(mineConfirmed),false,'长按后松手不应确认雷格');
+      assert.equal(await page(proofHighlighted),true,'长按后松手应保留公式高亮');
+      await touch('touchStart',x,y);
+      await touch('touchEnd');
+      await until(()=>page(mineConfirmed),'随后点按已开格仍应确认雷格');
+    });
+    await t.test('分屏画笔和长按拖旗保持可用',async()=>{
+      await loadTouchFlagPosition();
+      await tap('markMenu');
+      await page(`q('markFlower').querySelector('[data-ink="x"]').id='testBluePen'`);
+      await waitForHits(['testBluePen'],'分屏画笔可选');
+      await tap('testBluePen');
+      const points=await until(()=>page(`(() => {
+        const cells=[...q('board').querySelectorAll('.cell.covered')];
+        const point=cell=>{
+          const {x,y,width,height}=cell.getBoundingClientRect(), cx=x+width/2, cy=y+height/2;
+          return document.elementFromPoint(cx,cy)?.closest('.cell')===cell?[cx,cy,cell.dataset.cell]:null;
+        };
+        for(const cell of cells) {
+          const i=Number(cell.dataset.cell);
+          const next=i%5!==4 && cells.find(other=>Number(other.dataset.cell)===i+1);
+          if(next) {
+            const a=point(cell),b=point(next);
+            if(a && b) return [a,b];
+          }
+        }
+      })()`),'分屏没有可用于画线的相邻棋格');
+      await touch('touchStart',...points[0]);
+      await touch('touchMove',...points[1]);
+      await touch('touchEnd');
+      assert.equal(await page(`!q('proofPane').inert && ${JSON.stringify(points.map(point=>point[2]))}.every(i=>
+        q('board').querySelector('[data-cell="'+i+'"]').ariaLabel.includes('蓝色 x'))`),true);
+      await waitForHits(['markMenu'],'分屏可以退出画笔');
+      await tap('markMenu');
+      const [[x,y],[targetX,targetY]]=await page(`[0,1].map(i=>{
+        const {x,y,width,height}=q('board').querySelector('[data-cell="'+i+'"]').getBoundingClientRect();
+        return [x+width/2,y+height/2];
+      })`);
+      await touch('touchStart',x,y);
+      await wait(360);
+      await touch('touchMove',targetX,targetY);
+      const [ghostX,ghostY]=await page(`(() => {
+        const {left,top,width,height}=document.querySelector('.drag-flag').getBoundingClientRect();
+        return [left+width/2,top+height/2];
+      })()`);
+      assert.ok(Math.abs(targetX-ghostX-32)<1 && Math.abs(targetY-ghostY-32)<1,'触屏拖旗预览应在触点左上方');
+      await touch('touchEnd');
+      await until(()=>page(`q('board').querySelector('[data-cell="1"]').ariaLabel.includes('已确认有雷')`),'长按拖旗未确认雷格');
+    });
+
+    await t.test('默认参数通过并行搜索生成并载入棋局',async()=>{
+      await send('Emulation.setTouchEmulationEnabled',{enabled:false});
+      await size(960,720);
+      await send('Page.navigate',{url:pathToFileURL(join(__dirname,'..','index.html')).href});
+      await until(()=>page("document.readyState==='complete' && typeof document.getElementById('importPosition')?.onclick==='function'"),'游戏未启动');
+      await page(`(() => {
+        Object.defineProperty(navigator,'hardwareConcurrency',{value:4});
+        // 辅助线程使用相邻种子 13，固定在首轮找到达标局面。
+        crypto.getRandomValues=values=>values.fill(12);
+        window.searchErrors=[];
+        window.Worker=class extends Worker {
+          constructor(...args) {
+            super(...args);
+            this.addEventListener('message',({data})=>{if(data.error) searchErrors.push(data.error);});
+          }
+        };
+        document.getElementById('generate').click();
+      })()`);
+      await until(()=>page("['success','error'].includes(document.getElementById('status').dataset.tone)"),'默认参数搜索未返回结果');
+      const {tone,text,cells}=await page(`(() => {
+        const status=document.getElementById('status');
+        const board=document.getElementById('board');
+        return {tone:status.dataset.tone,text:status.textContent,cells:board.querySelectorAll('[data-cell]').length};
+      })()`);
+      assert.deepEqual(await page('searchErrors'),[],'生成线程异常退出');
+      assert.equal(tone,'success',text);
+      assert.equal(cells,25);
+    });
+
+    await t.test('10×10 峰值 30 经生成表单载入并显示无猜认证',async()=>{
+      await page(`(() => {
+        crypto.getRandomValues=values=>values.fill(9);
+        const q=id=>document.getElementById(id);
+        q('width').value=10;
+        q('height').value=10;
+        q('minPeakClues').value=30;
+        q('generate').click();
+      })()`);
+      await until(()=>page(`(() => {
+        const q=id=>document.getElementById(id);
+        return q('board').querySelectorAll('[data-cell]').length===100 && q('peakClues').textContent==='30' &&
+          q('verificationStatus').textContent==='无猜验证通过' && q('status').dataset.tone==='success';
+      })()`),'10×10 未载入峰值为 30 的无猜棋局');
+      assert.deepEqual(await page('searchErrors'),[],'生成线程异常退出');
+    });
+
+    await t.test('峰值下限 40 时可停止并采用峰值 30 的已认证候选',async()=>{
+      await page(`window.q=id=>document.getElementById(id);q('minPeakClues').value=40;q('generate').click()`);
+      await until(()=>page("!q('useCandidate').disabled && q('generate').disabled"),'峰值 40 搜索中没有可采用的候选');
+      assert.equal(await page("q('useCandidate').textContent"),'停止并采用候选');
+      await page("q('useCandidate').click()");
+      await until(()=>page(`!q('generate').disabled && q('peakClues').textContent==='30' &&
+        q('verificationStatus').textContent==='无猜验证通过' && q('status').textContent.includes('采用候选')`),
+      '没有停止并采用已认证的峰值 30 候选');
+      assert.equal(await page("q('minPeakClues').valueAsNumber"),40);
+      assert.deepEqual(await page('searchErrors'),[],'生成线程异常退出');
+    });
+  } finally {
+    socket?.close();
+    browser.kill();
+    await browserStopped;
+    await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:100});
+  }
+});

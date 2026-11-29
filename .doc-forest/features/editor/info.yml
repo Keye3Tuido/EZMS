@@ -1,0 +1,16 @@
+schema_version: '1.0'
+purpose: 局面编辑器
+contents_summary: 管理草稿、编辑方式、快捷键和可选总雷数。
+files:
+- name: controller.js
+  purpose: 维护编辑操作、草稿验证和载入游戏的交接
+- name: markup.js
+  purpose: 编辑尺寸、工具、推导入口和载入按钮
+- name: model.js
+  purpose: 管理数字草稿、明雷布局和棋盘编辑规则
+- name: shortcuts.js
+  purpose: 把鼠标所指或聚焦格上的快捷键交给编辑流程
+- name: totals-worker.js
+  purpose: 后台计算数字草稿的全部可行总雷数
+- name: view.js
+  purpose: 显示编辑工具、可用总雷数与工具状态

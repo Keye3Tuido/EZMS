@@ -1,0 +1,18 @@
+schema_version: '1.0'
+purpose: 供游戏和局面编辑器共用的棋盘
+contents_summary: 包含局面状态装配、尺寸输入、棋盘渲染与指针和键盘路由。由应用决定当前模式下点击行为。
+files:
+- name: dimensions-input.js
+  purpose: 为生成和编辑器读取并校验棋盘尺寸
+- name: interaction.js
+  purpose: 棋盘指针、触屏和键盘路由
+- name: overlays.js
+  purpose: 绘制笔迹和公式及选区的区域覆盖层
+- name: position-model.js
+  purpose: 共用局面装配、复制和回合状态更新
+- name: region-contour.js
+  purpose: 把格集合转换为轮廓路径
+- name: region-format.js
+  purpose: 共用棋盘坐标、区域名称和加权公式格式
+- name: view.js
+  purpose: 显示棋盘、坐标、格子、状态和焦点

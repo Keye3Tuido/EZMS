@@ -1,0 +1,24 @@
+schema_version: '1.0'
+purpose: 推导面板与推理指标
+contents_summary: 协调提示和证书核验，按核心或推导链呈现公式与棋盘区域。
+files:
+- name: chain.js
+  purpose: 根据公开约束构建可回溯的区域上下界
+- name: controller.js
+  purpose: 管理面板、提示请求、进行中的核验与模式切换
+- name: formula-view.js
+  purpose: 渲染圆圈式号、连续公式、公式元素和悬停范围
+- name: hover-view.js
+  purpose: 管理公式范围的悬停、焦点和触摸预览
+- name: launcher.js
+  purpose: 处理提示菜单入口的点击和长按
+- name: markup.js
+  purpose: 推导侧栏、模式按钮和提示菜单结构
+- name: panel-view.js
+  purpose: 刷新推导面板和推理指标
+- name: proof.css
+  purpose: 推导面板及公式样式
+- name: verification.js
+  purpose: 调度当前布局和开局的验证
+- name: window-layout.js
+  purpose: 计算推导窗正文尺寸和关闭按钮避让

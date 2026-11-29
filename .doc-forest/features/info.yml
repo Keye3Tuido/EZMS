@@ -1,0 +1,11 @@
+schema_version: '1.0'
+purpose: 按玩家功能维护界面和流程
+contents_summary: 各功能保存自己的页面区块与交互。由应用装配共用棋盘和领域能力。
+directories:
+- name: editor
+- name: game
+- name: generation
+- name: marking
+- name: proof
+- name: seed
+- name: selection

@@ -1,0 +1,60 @@
+schema_version: '1.0'
+purpose: 根据公开约束推理，生成并验证棋盘
+contents_summary: 对局、编辑器和 Worker 共用纯计算引擎。入口组装棋盘规则、公开约束、技巧、最短证明、选区计数和生成模块。
+files:
+- name: board.js
+  purpose: 提供基础棋盘规则与可复现的随机序列
+  details: 定义八邻域、初始雷位、自动展开、数字格操作和种子随机数。
+- name: clue-composition.js
+  purpose: 拼接并向外生长线索结构
+- name: constraints.js
+  purpose: 将公开线索转换为约束，求全部可行布局中的必然结论、草稿总雷数和选区可能取值
+  details: 区域传递跟踪各条边界线索的联合余量，宽边界分类先传播可直接确定的格，缩小待分类范围。宽分区优先沿当前边界推进，预算允许时复试棋盘顺序。按公开总雷数合并后反向分类，也能反向取得一张可行雷图。数字草稿先传播确定格，再在不预设总雷数的情况下合并各分区可取值。选区用分层动态规划保留离散取值。符合公开条件但后续需要猜的布局也计入。
+  depends_on:
+  - target: engine/board.js
+    reason: 由组装层注入八邻域规则
+- name: generation.js
+  purpose: 用线索拼接、随机生长和消去结构构造候选棋局，并以难度目标排名
+  details: 复用已拼子块和同档已放置的结构，保留独立的原峰值搜索。候选二分以已认证峰值为下界，探测失手时暂时收窄上界并轮换复查，峰值提高时恢复原目标上界。10 × 10 高峰值搜索可使用密排相消开局，逐条去掉线索认证开局最小性，再验证完整通关并参与排名。随机生长局部更新可用接点，从多接点扩出支路，接触多个相容节点时闭环，并支持多个数字共享一组未开格。高峰值候选可交换未判定雷位，复用已认证的前缀并重新回放整局。峰值都达标时优先比较多线索步骤占比。
+  depends_on:
+  - target: engine/board.js
+    reason: 由组装层注入棋盘操作和随机数
+  - target: engine/constraints.js
+    reason: 由组装层注入约束能力，预筛开局和续接结构
+  - target: engine/inference.js
+    reason: 由组装层注入证明与全局认证能力，核验每个发放候选
+- name: index.js
+  purpose: 组装棋盘、公开约束、技巧推理与生成能力，提供浏览器和 Node.js 共用的公开 API
+  details: 按模块的依赖顺序打包同一组工厂函数，供离线页面的 Blob Worker 执行。
+  core: true
+  depends_on:
+  - target: engine/board.js
+    reason: 提供八邻域、开格和基础棋盘状态
+  - target: engine/constraints.js
+    reason: 提供公开约束、精确分类和加权选区的可能取值
+  - target: engine/inference.js
+    reason: 提供可展示的最少线索推导、确认和通关验证
+  - target: engine/shortest-proof.js
+    reason: 在页面和 Worker 中注入精确最短推导搜索
+  - target: engine/generation.js
+    reason: 提供局部拼接、候选排名和棋局搜索
+- name: inference.js
+  purpose: 从公开线索构造技巧证明、找最少线索，协调开格和全局通关认证
+  details: 用棋盘规则回放确定格以验证无猜通关。游玩验证根据待推导的边界大小选择证明策略，已确认格缩小边界后恢复完整证明搜索。必要时按完整公开约束验证通关并支持游玩提示。精确提示将所选线索下的全部新增结论归成同一步，每组结论附证明。最少线索指标只在完成对应认证后提供。生成认证要求逐步验证最少线索，复用区域传递求反例并验证共享区。数字草稿优先采用通过通关验证的兼容雷图，完整参考生成器按公开约束逆向枚举开局。
+  depends_on:
+  - target: engine/board.js
+    reason: 由组装层注入邻域、开局和揭示规则
+  - target: engine/constraints.js
+    reason: 由组装层注入局面约束和精确判定，用于核对最少线索及安全开格
+  - target: engine/shortest-proof.js
+    reason: 为已分类的公开局面搜索最少线索与最短不等式反证
+- name: proof-techniques.js
+  purpose: 从公开线索生成基础、交集、加权和分支消去证明
+- name: selection-totals.js
+  purpose: 统计所有符合公开线索的布局中选区加权雷数的可取值
+- name: shortest-proof.js
+  purpose: 按最少公开线索和最少推导步数的顺序搜索反证证书
+  details: 用相反取值的雷图排除不足以证明结论的线索集合，按互不相交的反例约束缩小搜索范围。使用公开等式的精确线性组合核对矛盾，按整数区域雷数收紧上下界或拆分分支。
+  depends_on:
+  - target: engine/constraints.js
+    reason: 对删减线索后的公开约束求可行反例

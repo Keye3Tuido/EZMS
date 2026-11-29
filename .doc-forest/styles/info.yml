@@ -1,0 +1,16 @@
+schema_version: '1.0'
+purpose: 管理页面和指南的样式
+contents_summary: 按基础与棋盘、推导公式、游戏布局和覆盖层、全屏、手机分屏及动画加载样式。入口保留样式的层叠顺序。
+files:
+- name: base.css
+  purpose: 定义主题、控件和基础棋盘样式
+- name: fullscreen.css
+  purpose: 定义全屏和超窄窗口的布局
+- name: game.css
+  purpose: 管理常规与响应式游戏布局、控件和棋盘覆盖层
+- name: guide.css
+  purpose: 玩法指南的桌面和窄屏排版、标记示意与可读性样式
+- name: motion.css
+  purpose: 统一按钮、圆弧菜单、面板和对话框的过渡，保留长按进度反馈
+- name: split-screen.css
+  purpose: 定义手机棋盘与推导分屏的布局

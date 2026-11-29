@@ -1,0 +1,287 @@
+'use strict';
+
+function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepAction,gameRequests,getGame,isEditing,ready,generation:generation,
+  proof,feedback,boardView,boardOverlays,updateOperationCard,historyControls,controls,render,say,dismissSearchResult,
+  scheduleVerification,clearSelection,discardOpenedMarks,resetDraftTotals:resetDraftTotals,prepareGame,mount,coord}) {
+  let auto=false, run=0;
+  const {ask,cancel:cancelPlayRequest}=gameRequests;
+  const {removeFlag}=gameModel;
+
+  function batchControls() {
+    const batch=getGame()?.manual, complete=!!batch?.done, live=ready();
+    const locked = auto || gameRequests.busy;
+    const commit=$('commitMarks');
+    const canCommit=live && complete;
+    if(!canCommit && document.activeElement===commit) boardView.buttons[getGame()?.focus]?.focus({preventScroll:true});
+    commit.hidden=!canCommit;
+    commit.disabled=locked || !canCommit;
+    const progress=$('roundProgress');
+    const showProgress=live && !!batch?.marked.size;
+    $('operationRound').hidden=!showProgress && !canCommit;
+    progress.max=batch?.total || 1;
+    progress.value=batch?.marked.size || 0;
+    progress.toggleAttribute('data-complete',complete);
+    const text=$('roundText');
+    const message=!showProgress?'':`本轮已确认 ${batch.marked.size} / ${batch.total} 格${complete?'，可以开格并插旗。':''}`;
+    if(text.textContent!==message) text.textContent=message;
+    text.toggleAttribute('data-complete',complete);
+    updateOperationCard();
+    // 标齐后，求解一步直接提交这一批；未标齐时才执行下一条推导。
+    $('apply').disabled = locked || !live;
+    historyControls();
+  }
+
+  function updateSolveControl(live) {
+    const button=$('solve');
+    const label=button.querySelector('span');
+    const text=auto?'停止求解':'自动求解';
+    button.disabled=!auto && (generation.searching || !live || gameRequests.busy);
+    if(label.textContent!==text) {
+      button.querySelector('use').setAttribute('href',auto?'#stopIcon':'#play');
+      label.textContent=text;
+    }
+  }
+
+  function stopAuto() {
+    const wasSolving=auto;
+    auto=false;
+    run++;
+    cancelPlayRequest();
+    if(wasSolving) proof.showAutoStopped();
+    controls();
+  }
+  async function judge(g) {
+    if(g.judgment?.status==='complete') return g.judgment;
+    const view=g.visible;
+    const result=await ask('classify',{p:g.p,visible:view});
+    if(g!==getGame() || g.visible!==view || !ready() || !result || result.status==='error') return null;
+    g.judgment=result;
+    if(g.answers) render();
+    return result;
+  }
+
+  async function toggleAnswers() {
+    if(!ready() || gameRequests.busy || auto) return;
+    dismissSearchResult();
+    const g=getGame();
+    g.answers=!g.answers;
+    if(g.answers) clearSelection();
+    controls(); render();
+    if(!g.answers) return;
+    const result=await judge(g);
+    if(g===getGame() && g.answers && result?.status!=='complete') say('只显示已证实的答案；其余格尚未判定。','error');
+  }
+
+  function finish() {
+    gameModel.markWon(getGame(),Date.now());
+    stopAuto();
+    say('通关 · 所有安全格已打开','success');
+    feedback.sound('won');
+  }
+
+  async function recordManual(g,cells,kind,from) {
+    const task=run;
+    if(g.judgment?.status!=='complete') say('正在核对当前局面…');
+    const judgment=await judge(g);
+    if(task!==run || g!==getGame() || !ready()) return;
+    if(judgment?.status!=='complete') {
+      feedback.sound('rejected');
+      say(judgment?.status==='invalid'?'当前线索互相矛盾。':'未能核对当前局面。','error'); return;
+    }
+    const batch=g.manual??makeManualBatch(judgment.state,g.flags,engine.confirmationTargets,g.notes);
+    const added=cells.filter(i=>!batch.marked.has(i));
+    const wasDone=batch.done;
+    const result=batch.record(cells,kind,from);
+    if(result.wrong!==undefined) {
+      feedback.tile('rejected',boardView.buttons[result.wrong]);
+      feedback.sound('rejected');
+      const cell=coord(result.wrong);
+      say(kind==='mine'?`无法插旗：${cell} 可能安全。`:`无法开格：${cell} 可能有雷。`,'rejected'); return;
+    }
+    for(const i of cells) feedback.clearRejection(boardView.buttons[i]);
+    g.manual=batch;
+    const confirmed=added.filter(i=>batch.marked.has(i));
+    if(!confirmed.length) feedback.sound(from===undefined?'click':'erase');
+    showMarks(g,confirmed,wasDone);
+  }
+
+  function showMarks(g,added,wasDone) {
+    g.started??=Date.now();
+    say('');
+    g.current=g.verification=undefined; scheduleVerification();
+    render();
+    for(const i of added) feedback.tile('ink',boardView.buttons[i]);
+    if(added.length) feedback.sound(!wasDone && g.manual.done?'ready':'ink');
+  }
+
+  async function commitBatch(g) {
+    if(g!==getGame() || !g.manual?.done || !ready() || gameRequests.busy) return false;
+    dismissSearchResult();
+    const task=run;
+    const refreshProof=!auto&&proof.visible;
+    const {safe,mines,proven,flags}=gameModel.prepareCommit(g);
+    if(safe.length) {
+      say('正在开格并插旗…');
+      const result=await ask('advance',{board:g.board,p:g.p,visible:g.visible,cells:safe,
+        proven:new Set([...proven].filter(v=>flags.has(v))),flags,allowUnsolved:true,exact:true});
+      if(task!==run || g!==getGame() || !ready()) return false;
+      if(!result?.board || !result.visible || !(result.opened>=safe.length)) {
+        feedback.sound('rejected');
+        say('未能更新棋盘，红色标记已保留。','error'); return false;
+      }
+      gameModel.applyAdvance(g,result);
+      for(const i of result.cells??safe) flags.delete(i);
+      discardOpenedMarks(g,result.cells??safe);
+    }
+    feedback.handoff(boardOverlays.inkDrawing);
+    g.proven=proven;
+    g.flags=flags;
+    discardOpenedMarks(g,safe);
+    gameModel.resetConfirmation(g);
+    g.current=g.verification=undefined; scheduleVerification();
+    const won=g.opened===g.visible.length-g.board.mines;
+    proof.clearHint(!won && proof.visible);
+    if(won) finish();
+    else {
+      say(`本轮已打开 ${safe.length} 格，插旗 ${mines.length} 格。`,'success');
+      feedback.sound(safe.length?'commit':'flag');
+    }
+    render();
+    if(safe.length && g.answers && ready()) {
+      const result=await judge(g);
+      if(g===getGame() && run===task && g.answers && result?.status!=='complete') say('只显示已证实的答案；其余格尚未判定。','error');
+    }
+    if(refreshProof && !won && g===getGame() && run===task && proof.visible) await proof.previewNextProof(proof.mode);
+    return true;
+  }
+
+  function play(i, marking) {
+    if (!ready() || auto || gameRequests.busy) return;
+    const g = getGame();
+    g.focus = i;
+    say('');
+    proof.clearHint();
+    if (g.visible[i] >= 0) {
+      const action = engine.numberAction(g.board.ns,g.visible,g.flags,i,marking,g.manual?.marked);
+      if(action) void recordManual(g,action.cells,action.kind==='flag'?'mine':'safe');
+      else feedback.sound('click');
+    } else if(marking && g.flags.has(i)) {
+      removeFlag(g,i);
+      g.current=undefined; scheduleVerification();
+      say(`已撤销 ${coord(i)} 的旗子。`);
+      feedback.sound('erase');
+    } else void recordManual(g,[i],marking?'mine':'safe');
+    render();
+  }
+
+  function next(exactRound=false) {
+    const {p,visible,proven,flags} = getGame();
+    if(isEditing()) return ask('hint',{p,visible,proven:[],flags:[],opening:true});
+    return ask('hint',{p,visible,proven:[...proven].filter(v=>flags.has(v)),flags,opening:getGame().opened===getGame().original.opening.length,
+      confirmed:getGame().manual ? [...getGame().manual.marked] : undefined,exactRound,
+      initialVisible:visible.length>128 && visible!==getGame().originalVisible?getGame().originalVisible:undefined});
+  }
+
+  async function stageStep(a) {
+    const g=getGame(), task=run;
+    if(auto && proof.visible) proof.display(a,proof.mode==='focus');
+    if(!a.move) return false;
+    const judgment=await judge(g);
+    if(task!==run || g!==getGame() || !ready()) return false;
+    if(judgment?.status!=='complete') {say('未能核对当前局面。','error');return false;}
+    const {safe,mines}=a.move;
+    if(safe.some(v=>judgment.state[v]!=='safe') || mines.some(v=>judgment.state[v]!=='mine')) {
+      say('推导未通过核对，红色标记未改变。','error');return false;
+    }
+    g.manual??=makeManualBatch(judgment.state,g.flags,engine.confirmationTargets,g.notes);
+    const added=[...safe,...mines].filter(i=>!g.manual.marked.has(i));
+    const wasDone=g.manual.done;
+    g.manual.recordStep(safe,mines);
+    const confirmed=added.filter(i=>g.manual.marked.has(i));
+    if(!confirmed.length) return false;
+    if(a.move.exact) g.batchAutoSolve=true;
+    showMarks(g,confirmed,wasDone);
+    return true;
+  }
+
+  function pauseSolve() {
+    stopAuto();
+    say('已停止自动求解。');
+  }
+
+  async function solve() {
+    if (auto) { pauseSolve(); return; }
+    if (!ready() || gameRequests.busy) return;
+    dismissSearchResult();
+    let first=proof.currentShownStep();
+    proof.cancelProofRequest();
+    auto = true;
+    const task=++run, g=getGame();
+    if(proof.visible) proof.showPendingProof();
+    controls();
+    try {
+      while (task === run && ready()) {
+        if(g.manual?.done) {
+          first=undefined;
+          if(!await commitBatch(g)) break;
+          continue;
+        }
+        const a = first ?? await next(g.batchAutoSolve);
+        first=undefined;
+        if (task !== run || !ready() || !a || !await stageStep(a)) break;
+        // Let the red marks paint before another proof or the automatic commit.
+        await new Promise(resolve=>setTimeout(resolve,250));
+      }
+    } finally { if (task === run) stopAuto(); }
+  }
+
+  $('expandPosition').onclick=async()=>{
+    const g=getGame();
+    if(!g || g.current?.status!=='blocked' || gameRequests.busy || generation.searching || auto) return;
+    const board=g.numbers?g.witness:g.board;
+    if(!board) return;
+    dismissSearchResult();
+    const result=await ask('expand',{board,visible:g.visible,flags:isEditing()?[]:g.flags});
+    if(g!==getGame()) return;
+    if(result?.status!=='expanded') {say('未能确定最少开扩格数，局面未改变。','error');return;}
+    gameModel.resetConfirmation(g);
+    g.visible=result.visible; g.opened+=result.cells.length;
+    discardOpenedMarks(g,result.cells);
+    if(isEditing()) {
+      if(g.numbers) resetDraftTotals();
+      g.board.opening=g.visible.flatMap((n,i)=>n>=0?[i]:[]);
+      g.board.first=g.board.opening[0]??0;
+    } else {
+      proof.clearHint();
+      g.started??=Date.now();
+      if(g.opened===g.visible.length-g.board.mines) finish();
+    }
+    g.verification=g.current=g.judgment=g.witness=undefined;
+    scheduleVerification(); render();
+    say(`已开扩 ${result.cells.length} 格 · ${result.cells.map(coord).join('、')}`,'success');
+    if(g.answers && ready()) void judge(g);
+  };
+  $('restart').onclick = async () => {
+    if (!getGame() || generation.searching || gameRequests.busy && !auto) return;
+    dismissSearchResult();
+    stopAuto();
+    const {original,p,originalVisible,originalFlags}=getGame();
+    try {
+      const position=await prepareGame({board:original,visible:originalVisible,flags:originalFlags},p);
+      mount(position);
+      say(getGame().state === 'won' ? '首开通关 · 所有安全格已打开' : '已恢复原始开局。');
+    } catch(error) {say(error.message,'error');}
+  };
+  $('apply').onclick = () => {
+    if (!ready() || auto || gameRequests.busy) return;
+    if (manualStepAction(getGame()?.manual)==='commit') void commitBatch(getGame());
+    else void proof.requestHint($('apply'));
+  };
+  $('commitMarks').dataset.soundHandled='';
+  $('commitMarks').onclick = () => {if(!auto) void commitBatch(getGame());};
+  $('solve').onclick = solve;
+  $('answers').onclick = toggleAnswers;
+  return {stopAuto,batchControls,updateSolveControl,play,recordManual,showMarks,next,stageStep,get auto(){return auto;},get run(){return run;}};
+}
+
+if(typeof module!=='undefined') module.exports=makeRoundController;
