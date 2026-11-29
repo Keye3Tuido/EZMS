@@ -676,7 +676,7 @@ function makeMinesGeneration(board,model,inference,makeComposition=makeClueCompo
 
   // 交替加减密排数字，让四方交叠尽量相消。系数不为零的格由极值决定，
   // 相消格按本轮随机密度铺雷。首步和后续全部由独立的技巧回放认证。
-  function denseOpeningSearch(p,ns,seed,peak) {
+  function denseOpeningSearch(p,ns,seed,peak,targetPeak) {
     const r=random(seed), cells=range(ns.length), marks=new Set();
     function geometry() {
       const transform=squareTransform(p.w,r(4),r(2));
@@ -745,15 +745,32 @@ function makeMinesGeneration(board,model,inference,makeComposition=makeClueCompo
       if(!move || move.sources.length<peak-1) return;
       // 先跳过造局时已知的极值步骤，廉价检查后继能否继续。
       // 即使筛选通过，发放前也必须从实际开局重新验证。
-      const proven=new Set();
+      const initialVisible=visible.slice(), proven=new Set();
       for(const v of cells) if(!open.has(v) && coefficients[v] && bombs[v]) proven.add(v);
       for(const v of cells) if(!open.has(v) && coefficients[v] && !bombs[v]) reveal(board,visible,v,proven);
       const replay=verify(board,p,{visible,marks:proven,measureDifficulty:false,useTotal:true});
-      return {board,replay};
+      return {board,replay,visible:initialVisible,local:rows.local,unknown:rows.unknown};
     }
-    let shape, best, round=0;
+    function hasShortOpening({visible,local,unknown}) {
+      // 删去一条数字并排除总雷数。如果仍有定解，首步可以少用线索。
+      // 先检查覆盖较广的数字，预算耗尽时仍送交完整认证。
+      const probes=local.slice().sort((a,b)=>b.vs.length-a.vs.length).slice(0,8);
+      for(const removed of probes) {
+        const remaining=local.filter(row=>row!==removed);
+        const result=transferRows(visible,{local:remaining,rows:remaining,unknown},20000);
+        if(result.status==='complete' && unknown.some(v=>result.state[v]==='safe' || result.state[v]==='mine')) return true;
+      }
+      return false;
+    }
+    let shape, best, fallback, round=0;
+    const previews=new Map();
+    const fraction=({board,replay})=>replay.opened/(ns.length-board.mines);
     function* candidates() {
-      if(round++%4===0) {shape=geometry();best=undefined;}
+      if(round++%4===0) {
+        shape=geometry();
+        best=fallback=undefined;
+        previews.clear();
+      }
       for(let i=0;i<10;i++) {
         let bombs;
         if(best && i%3!==0) {
@@ -771,12 +788,19 @@ function makeMinesGeneration(board,model,inference,makeComposition=makeClueCompo
             if(r(3)===0) {const second=pool[r(pool.length)];bombs[second]=!bombs[second];}
           }
         } else bombs=sample(shape);
-        const trial=bombs && makeCandidate(shape,bombs);
+        if(!bombs) continue;
+        const key=bombs.map(Number).join('');
+        const cached=previews.has(key);
+        if(!cached) previews.set(key,makeCandidate(shape,bombs));
+        const trial=previews.get(key);
         if(!trial) continue;
-        const fraction=({board,replay})=>replay.opened/(ns.length-board.mines);
         if(!best || fraction(trial)>fraction(best) || fraction(trial)===fraction(best) && r(2)===0) best=trial;
-        if(trial.replay.status==='passed') yield trial;
+        if(cached || trial.replay.status!=='passed') continue;
+        if(targetPeak<peak || !hasShortOpening(trial)) yield trial;
+        else fallback??=trial;
       }
+      // 保留首步较短但后面可能出现峰值的候选，每种开局结构给它一次完整认证机会。
+      if(round%4===0 && fallback) yield fallback;
     }
     return candidates;
   }
@@ -1095,7 +1119,7 @@ function makeMinesGeneration(board,model,inference,makeComposition=makeClueCompo
     const composeFallback=originalTarget ? composeClueSearch(p,composeSeed) : undefined;
     const densePeak=(Math.floor(p.w/2)+1)*Math.floor(p.h/2);
     const denseSearch=p.w===10 && p.h===10 && target.peak>=densePeak-1
-      ? denseOpeningSearch(p,ns,seed^0x53ce,densePeak) : null;
+      ? denseOpeningSearch(p,ns,seed^0x53ce,densePeak,target.peak) : null;
     const compactSearch=p.w===5 && p.h===5 && target.peak>=10 ? compactCancellation(p,ns,seed) : null;
     const randomTrials=Math.max(0,4-Math.max(target.peak,Math.ceil(target.average*2),2+Math.ceil(target.multiPercent/4)));
     const linkRounds=target.peak>=10 && (target.multiPercent>=20 || target.average>=1.8);

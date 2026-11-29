@@ -2079,6 +2079,18 @@ test('10×10 峰值 30 从不同种子生成的雷位不局限于两个对称类
   assert.ok(openings.size>2,`开局仅有 ${openings.size} 种非对称局面`);
 });
 
+test('10×10 峰值 30 优先认证首步没有短解的密排棋局', () => {
+  const p={w:10,h:10,minPeakClues:30};
+  const rounds=engine.generate(p,2,undefined,{originalTarget:true});
+  let result;
+  for(let i=0;i<50 && !result?.board;i++) result=rounds.next().value;
+  assert.ok(result?.board,'未找到达标棋局');
+  assert.equal(result.route,'dense-transfer');
+  assert.ok(result.constructed<=30,`送交完整认证的布局有 ${result.constructed} 个`);
+  assert.ok(engine.generationRanking(p).fits(result.report));
+  assert.deepEqual(engine.verify(result.board,p,{certify:true}),result.report);
+});
+
 test('10×10 密排搜索保留峰值 30 的认证候选，同时继续搜索原目标', () => {
   const p={w:10,h:10,minPeakClues:40,minAverage:3,minMultiPercent:30};
   const updates=[];
