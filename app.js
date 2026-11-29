@@ -708,11 +708,12 @@
     render();
   }
 
-  function next() {
+  function next(exactRound=false) {
     const {p,visible,proven,flags} = game;
     if(editing) return ask('hint',{p,visible,proven:[],flags:[],opening:true});
     return ask('hint',{p,visible,proven:[...proven].filter(v=>flags.has(v)),flags,opening:game.opened===game.original.opening.length,
-      confirmed:game.manual ? [...game.manual.marked] : undefined});
+      confirmed:game.manual ? [...game.manual.marked] : undefined,exactRound,
+      initialVisible:visible.length>128 && visible!==game.originalVisible?game.originalVisible:undefined});
   }
 
   function element(tag, className, text) {
@@ -726,7 +727,7 @@
     if(!proofVisible) return;
     proofMode=weak?'focus':'hint';
     updateProofButtons();
-    const selectedClues=a.move?.sources.length;
+    const selectedClues=a.move?.exact?undefined:a.move?.sources.length;
     if(shownProofClues!==selectedClues) {
       shownProofClues=selectedClues;
       showVerification();
@@ -753,6 +754,7 @@
     g.manual.recordStep(safe,mines);
     const confirmed=added.filter(i=>g.manual.marked.has(i));
     if(!confirmed.length) return false;
+    if(a.move.exact) g.batchAutoSolve=true;
     showMarks(g,confirmed,wasDone);
     return true;
   }
@@ -776,7 +778,7 @@
           if(!await commitBatch(g)) break;
           continue;
         }
-        const a = await next();
+        const a = await next(g.batchAutoSolve);
         if (task !== run || !ready() || !a || !await stageStep(a)) break;
         // Let the red marks paint before another proof or the automatic commit.
         await new Promise(resolve=>setTimeout(resolve,250));
@@ -1085,13 +1087,13 @@
               }
               if(!hasVerification) {
                 const usable=current.status!=='invalid' && current.status!=='finished';
-                const report=(numbers?draft?.report:usable&&engine.verify(board,p,{visible,opening,marks:proven,flags,
-                  certify:true,confirmed,allowEmpty:true})) || {status:current.status};
+                const report=(numbers?(draft?.report??draft):usable&&engine.verifyPlayable(board,p,{visible,opening,marks:proven,flags,
+                  confirmed,allowEmpty:true})) || {status:current.status};
                 const verification=summarize(report);
                 postMessage({verification,...(sameAsOpening?{openingVerification:verification}:{})});
               }
               if(original) {
-                const report=engine.verify(original.board,p,{visible:original.visible,opening:true,flags:original.flags,marks:original.flags,certify:true,allowEmpty:true});
+                const report=engine.verifyPlayable(original.board,p,{visible:original.visible,opening:true,flags:original.flags,marks:original.flags,allowEmpty:true});
                 postMessage({openingVerification:summarize(report)});
               }
               postMessage({done:true});

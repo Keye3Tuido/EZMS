@@ -24,7 +24,8 @@ function makeReasonView({$,element,format,chip,steps,regionChips}) {
     const check=$('verificationStatus');
     const showCheck=game && !['finished','invalid','invalid-total','invalid-digits','total-budget','total-error','no-safe-cell'].includes(current?.status);
     check.textContent=!showCheck?'':verification?.status==='passed' ? (game.numbers?'可行雷图的无猜验证通过':'无猜验证通过') :
-      verification?.status==='stuck' ? '技巧推导卡住，未证实无猜可解' :
+      verification?.status==='stuck' ? '局面推导卡住，未证实无猜可解' :
+      verification?.status==='budget' ? '计算达到上限，尚未完成无猜验证' :
       verification ? '未能证实无猜可解' : '正在验证无猜通关…';
   }
 
@@ -36,13 +37,14 @@ function makeReasonView({$,element,format,chip,steps,regionChips}) {
       panel.textContent = a.status === 'confirmed' && game.manual?.done ? '本轮已标记完毕，可以开格并插旗。'
         : a.status === 'confirmed' ? '本轮已无新的确定格。'
         : a.status === 'error' ? '推理提示计算失败，请重试。'
+        : a.status === 'budget' ? '计算达到上限，尚未确认下一步。'
         : a.status === 'minimum-unavailable' ? '本次未能完成最少线索验证。'
         : a.status === 'batch-unavailable' ? '本次未能为这组线索的全部结论写出技巧证明。' : '现有技巧未找到下一步。';
     } else {
       const sources=[...new Set([...a.prior.flatMap(p=>p.sources),...m.sources])];
       const safe=m.safe.filter(v=>!game.manual?.marked.has(v));
       const mines=m.mines.filter(v=>!game.manual?.marked.has(v) && !game.flags.has(v));
-      const weights=new Map(), stepsList=weak?null:steps(game,m,weights);
+      const weights=new Map(), stepsList=weak || m.exact?null:steps(game,m,weights);
       highlight = {sources,safe:weak?[]:safe,mines:weak?[]:mines,weights};
       const card=element('article','proof-card');
       const top=element('div','proof-top');
@@ -57,10 +59,11 @@ function makeReasonView({$,element,format,chip,steps,regionChips}) {
       const body=element('div','proof-body'), clues=element('div','proof-chips clues');
       const tokens=ss=>ss.slice().sort((a,b)=>a-b).map(s=>chip(game,s,s<0?'总雷数':`${format.coordinate(s,game.board.w)} · ${game.visible[s]}`));
       clues.append(...tokens(weak?sources:m.sources));
-      body.append(element('p','proof-caption',`最少 ${m.sources.length} 条线索`));
+      const caption=m.exact?'由当前全部公开条件确定，最少线索公式尚未验证。':`最少 ${m.sources.length} 条线索`;
+      body.append(element('p','proof-caption',caption));
       if (weak) body.append(clues);
       if (!weak) {
-        body.append(stepsList);
+        if(stepsList) body.append(stepsList);
         if(a.prior.length) {
           const prior=element('div','proof-detail');
           const toggle=element('button','proof-detail-toggle','本步之前证实的旗子');

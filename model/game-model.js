@@ -14,7 +14,7 @@ function makeGameModel({engine,seeds,makeMarkHistory,makeSelectionHistory}) {
     return {board,original:board,originalVisible:visible,originalFlags:[...flags],p:{...p,w:board.w,h:board.h,mines:board.mines},
       numbers,visible,flags:new Set(flags),notes:history,proven:new Set(),opened,
       state:opened===visible.length-board.mines?'won':'playing',started:null,ended:null,focus:board.first,
-      judgment:null,answers:false,selection:makeSelectionHistory()};
+      judgment:null,answers:false,batchAutoSolve:false,selection:makeSelectionHistory()};
   }
 
   function copyPosition(g) {
@@ -43,8 +43,9 @@ function makeGameModel({engine,seeds,makeMarkHistory,makeSelectionHistory}) {
     return {safe,mines,proven,flags};
   }
 
-  function applyAdvance(g,{board,visible,opened}) {
+  function applyAdvance(g,{board,visible,opened,wideFrontier}) {
     Object.assign(g,{board,visible,opened:g.opened+opened,judgment:null});
+    if(wideFrontier) g.batchAutoSolve=true;
   }
 
   function discardOpenedMarks(g,cells) {

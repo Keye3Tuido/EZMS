@@ -65,7 +65,64 @@ function makeMinesConstraints(board) {
     return transferCounts(visible,context,budget,witnessOnly?'witness':'cells');
   }
 
-  function transferCounts(visible,{rows,local,unknown,invalid},budget,mode) {
+  function makeBoundaryOrder(groups,byRow,capacity) {
+    const queue=[], entries=new Map();
+    const indices=new Map(groups.map((group,index)=>[group,index]));
+    const compare=(a,b)=>a.delta-b.delta || b.touches-a.touches || a.index-b.index;
+    function update(group,active) {
+      let delta=0,touches=0;
+      for(const id of group.rows) {
+        const open=Number(active.has(id));
+        touches+=open;
+        delta+=capacity.get(id)===group.cells.length ? -open : 1-open;
+      }
+      const previous=entries.get(group);
+      if(previous?.delta===delta && previous.touches===touches) return;
+      const entry={group,index:indices.get(group),delta,touches};
+      entries.set(group,entry);
+      let i=queue.length;
+      while(i>0) {
+        const parent=Math.floor((i-1)/2);
+        if(compare(queue[parent],entry)<=0) break;
+        queue[i]=queue[parent];
+        i=parent;
+      }
+      queue[i]=entry;
+    }
+    function pop() {
+      const first=queue[0], last=queue.pop();
+      if(queue.length) {
+        let i=0;
+        while(2*i+1<queue.length) {
+          let child=2*i+1;
+          if(child+1<queue.length && compare(queue[child+1],queue[child])<0) child++;
+          if(compare(last,queue[child])<=0) break;
+          queue[i]=queue[child];
+          i=child;
+        }
+        queue[i]=last;
+      }
+      return first;
+    }
+    const initial=new Set();
+    for(const group of groups) update(group,initial);
+    return {
+      take() {
+        let entry;
+        do {entry=pop();} while(entries.get(entry.group)!==entry);
+        entries.delete(entry.group);
+        return entry.group;
+      },
+      changed(rows,active) {
+        // 只有共享这些线索的剩余分组会改变优先级。
+        const neighbors=new Set(rows.flatMap(id=>byRow[id]));
+        const open=new Set(active);
+        for(const group of neighbors) if(entries.has(group)) update(group,open);
+      },
+    };
+  }
+
+  function transferCounts(visible,{rows,local,unknown,invalid},budget,mode,{sweep=false}={}) {
     const witnessOnly=mode==='witness', totalsOnly=mode==='totals';
     const state=visible.map(v=>v>=0?'open':'unknown');
     let nodes=0, reverseEdges=0;
@@ -118,17 +175,18 @@ function makeMinesConstraints(board) {
     }
     const tables=[];
     for(const groups of components) {
-      // 优先选使待完成线索最少的分组。宽分区可直接使用棋盘顺序，避免二次扫描。
+      // 优先缩小仍待完成的线索边界。宽分区同分时沿当前边界推进，避免同时展开多支。
       const capacity=new Map();
       for(const group of groups) for(const id of group.rows) {
         capacity.set(id,(capacity.get(id)??0)+group.cells.length);
       }
       const waiting=new Set(groups), layers=[];
+      const order=!sweep && groups.length>128 ? makeBoundaryOrder(groups,byRow,capacity) : undefined;
       let active=[], states=new Map([['',{counts:1n,values:[],edges:[]}]]);
       while(waiting.size) {
         const slots=new Map(active.map((id,i)=>[id,i]));
-        let choice=waiting.values().next().value;
-        if(groups.length<=128) {
+        let choice=order?order.take():waiting.values().next().value;
+        if(!order && !sweep) {
           let best=Infinity;
           for(const group of waiting) {
             const delta=group.rows.reduce((sum,id)=>sum+(capacity.get(id)===group.cells.length ?
@@ -142,6 +200,7 @@ function makeMinesConstraints(board) {
         for(const id of ids) capacity.set(id,capacity.get(id)-size);
         const boundary=active.concat(ids.filter(id=>!slots.has(id)));
         const nextActive=boundary.filter(id=>capacity.get(id)>0);
+        order?.changed(ids,nextActive);
         const next=new Map();
         for(const from of states.values()) {
           const need=id=>slots.has(id)?from.values[slots.get(id)]:local[id].rhs;
@@ -269,16 +328,11 @@ function makeMinesConstraints(board) {
     return result('complete');
   }
 
-  function possibleMineTotals({w,h},visible,budget=1000000) {
-    if(visible.every(value=>value<0)) {
-      return {status:'complete',values:Array.from({length:visible.length+1},(_,mines)=>mines)};
-    }
-    const ns=adj(w,h), mines=new Set(), safe=new Set();
-    let context=constraints({},visible,mines,ns,safe);
-    if(context.invalid) return {status:'invalid'};
-    // 传播 0 和满雷约束，避免大片已确定区域把互不相干的子问题连在一起。
+  // 一条线索的余量为零或等于未定格数时，传播可以安全地移除这些格。
+  function propagateRows(rows) {
+    const mines=new Set(), safe=new Set();
     const byCell=new Map(), settled=[];
-    for(const {rhs,vs} of context.local) {
+    for(const {rhs,vs} of rows) {
       const row={rhs,vs,free:vs.length};
       if(rhs===0 || rhs===row.free) settled.push(row);
       for(const v of vs) {
@@ -294,11 +348,41 @@ function makeMinesConstraints(board) {
         for(const row of byCell.get(v)) {
           row.free--;
           row.rhs-=mine;
-          if(row.rhs<0 || row.rhs>row.free) return {status:'invalid'};
+          if(row.rhs<0 || row.rhs>row.free) return null;
           if(row.free && (row.rhs===0 || row.rhs===row.free)) settled.push(row);
         }
       }
     }
+    return {mines,safe};
+  }
+
+  function reduceContext(context,{mines,safe}) {
+    const unresolved=v=>!mines.has(v) && !safe.has(v);
+    const rows=[], local=[], frontier=new Set();
+    for(const row of context.rows) {
+      const vs=row.vs.filter(unresolved);
+      if(!vs.length) continue;
+      const rhs=row.rhs-row.vs.filter(v=>mines.has(v)).length;
+      const reduced={vs,rhs,source:row.source};
+      rows.push(reduced);
+      if(row.source!==-1) {
+        local.push(reduced);
+        for(const v of vs) frontier.add(v);
+      }
+    }
+    return {rows,local,frontier,unknown:context.unknown.filter(unresolved)};
+  }
+
+  function possibleMineTotals({w,h},visible,budget=1000000) {
+    if(visible.every(value=>value<0)) {
+      return {status:'complete',values:Array.from({length:visible.length+1},(_,mines)=>mines)};
+    }
+    const ns=adj(w,h);
+    let context=constraints({},visible,new Set(),ns);
+    if(context.invalid) return {status:'invalid'};
+    const fixed=propagateRows(context.local);
+    if(!fixed) return {status:'invalid'};
+    const {mines,safe}=fixed;
     if(mines.size || safe.size) context=constraints({},visible,mines,ns,safe);
     const {status,values}=transferCounts(visible,context,budget,'totals');
     return status==='complete' ? {status,values:values.map(count=>count+mines.size)} : {status};
@@ -306,10 +390,34 @@ function makeMinesConstraints(board) {
 
   function classifyRows(visible,context,nodeBudget,grouped=false,witnessOnly=false) {
     if(!grouped || nodeBudget<=0) return searchRows(visible,context,nodeBudget,grouped,witnessOnly);
+    if(context.frontier?.size>128 && !context.invalid) {
+      const fixed=propagateRows(context.rows);
+      if(!fixed) return {status:'invalid',state:visible.map(v=>v>=0?'open':'unknown'),nodes:0,depth:0,maxDepth:0};
+      const {mines,safe}=fixed;
+      if(mines.size || safe.size) {
+        const result=classifyReduced(visible,reduceContext(context,fixed),nodeBudget,witnessOnly);
+        if(result.status==='complete') {
+          for(const v of mines) result.state[v]='mine';
+          for(const v of safe) result.state[v]='safe';
+          if(result.bombs) for(const v of mines) result.bombs[v]=true;
+        }
+        return result;
+      }
+    }
+    return classifyReduced(visible,context,nodeBudget,witnessOnly);
+  }
+
+  function classifyReduced(visible,context,nodeBudget,witnessOnly) {
     const result=transferRows(visible,context,Math.min(nodeBudget,120000),witnessOnly);
     if(result.status!=='budget') return result;
-    const fallback=searchRows(visible,context,nodeBudget-result.nodes,grouped,witnessOnly);
-    return {...fallback,nodes:fallback.nodes+result.nodes};
+    let spent=result.nodes;
+    if(context.frontier?.size>128 && spent<nodeBudget) {
+      const sweep=transferCounts(visible,context,Math.min(nodeBudget-spent,120000),witnessOnly?'witness':'cells',{sweep:true});
+      spent+=sweep.nodes;
+      if(sweep.status!=='budget') return {...sweep,nodes:spent};
+    }
+    const fallback=searchRows(visible,context,nodeBudget-spent,true,witnessOnly);
+    return {...fallback,nodes:fallback.nodes+spent};
   }
 
   function searchRows(visible,{rows,local,unknown,frontier,invalid},nodeBudget,grouped,witnessOnly) {

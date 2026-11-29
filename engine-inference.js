@@ -347,8 +347,10 @@ function makeMinesInference(board,model) {
     const result=(status,move=null)=>({status,move,frontier:frontier.size});
     const step=(vs,value,level,proof)=>vs.some(v=>!options.skip?.has(v)) ? result('move',{vs,value,level,...proof}) : null;
     if(invalid) return result('invalid');
-    const move=elementary(rows,step) || overlapProof(local,step) || weightedProof(local,step) ||
-      overlapProof(local,step,true) || resolution(local,step,{budget:9000}) || (options.useTotal && totalProof(rows,step));
+    const compact=options.compactOnly && isWideFrontier(frontier.size);
+    const move=elementary(rows,step) || overlapProof(local,step) || (!compact && (
+      weightedProof(local,step) || overlapProof(local,step,true) || resolution(local,step,{budget:9000}) ||
+      (options.useTotal && totalProof(rows,step))));
     return move || result('stuck');
   }
 
@@ -686,18 +688,19 @@ function makeMinesInference(board,model) {
 
   // The caller has proved all targets safe, either by techniques or by gate().
   function advance(board,p,visible,cells,marks,{allowUnsolved=false,exact=false,flags=marks}={}) {
+    const {unknown,frontier}=constraints(p,visible,new Set(),board.ns);
+    const wideFrontier=isWideFrontier(frontier.size);
     const show=witness=>{
       const next=visible.slice();
       let opened=0;
       for(const v of cells) opened+=reveal(witness,next,v,flags);
       const openedCells=next.flatMap((value,index)=>visible[index]<0&&value>=0?[index]:[]);
-      return {board:witness,visible:next,opened:openedCells.length,cells:openedCells};
+      return {board:witness,visible:next,opened:openedCells.length,cells:openedCells,wideFrontier};
     };
     const fallback=show(board);
     const base=verify(board,p,{visible:fallback.visible,marks,flags,certify:true});
     const unchanged=base.status==='passed' || (allowUnsolved && base.status!=='invalid') ? fallback : null;
     // Swap cells outside the frontier to preserve every public equation.
-    const {unknown,frontier}=constraints(p,visible,new Set(),board.ns);
     const targets=new Set(cells), near=new Set(cells.flatMap(v=>board.ns[v]));
     const pool=unknown.filter(v=>!frontier.has(v) && !targets.has(v) && !marks?.has(v));
     const mined=pool.filter(v=>board.bombs[v]), empty=pool.filter(v=>!board.bombs[v]);
@@ -745,7 +748,7 @@ function makeMinesInference(board,model) {
       })};
   }
 
-  function verify(board,p,options={}) {
+  function verify(board,p,options={},compactForRound) {
     p={...p,mines:board.mines};
     const visible=options.visible?.slice()??opening(board), marks=new Set(options.marks), {ns}=board;
     const flags=new Set(options.flags??marks);
@@ -775,18 +778,21 @@ function makeMinesInference(board,model) {
     };
     while(opened<visible.length-p.mines) {
       if(options.certify && !round) {
-        const publicState=classifyRows(visible,constraints(p,visible,new Set(),ns),120000,true);
+        const context=constraints(p,visible,new Set(),ns);
+        const compactOnly=compactForRound?.(context);
+        const publicState=classifyRows(visible,context,120000,true);
         if(publicState.status!=='complete') return {...report,status:publicState.status,opened};
         options.observeRound?.(visible,flags,publicState.state);
         const targets=confirmationTargets(publicState.state,flags);
         const confirmed=new Map([...initialConfirmed].filter(([v,kind])=>targets.get(v)===kind));
         initialConfirmed.clear();
-        round={targets,confirmed};
+        round={targets,confirmed,compactOnly};
         if(confirmed.size && confirmed.size===targets.size) {commitRound();continue;}
       }
       const a=options.certify ? hint(p,visible,[...marks].filter(v=>flags.has(v)),flags,{
         opening:(options.opening??!options.visible) && opened===firstOpened,
         useTotal:options.useTotal,
+        compactOnly:round.compactOnly,
         confirmed:round.confirmed}) : analyze(p,visible,marks,{ns,useTotal:options.useTotal});
       if(!a.move) {
         const {frontier,unknown}=constraints(p,visible,marks,ns);
@@ -842,7 +848,7 @@ function makeMinesInference(board,model) {
     return {...report,status:'passed',opened,...(point?{point}:{}),...(openingPoint?{openingPoint}:{})};
   }
 
-  function hint(p,visible,proven,flags,{opening=false,minimumBudget=120000,useTotal=true,confirmed,excluded,target}={}) {
+  function hint(p,visible,proven,flags,{opening=false,minimumBudget=120000,useTotal=true,confirmed,excluded,target,compactOnly=false}={}) {
     flags=flags instanceof Set?flags:new Set(flags);
     const ns=adj(p.w,p.h), used=new Set(proven), prior=[];
     const skip=new Set(excluded);
@@ -894,9 +900,9 @@ function makeMinesInference(board,model) {
       return result(batch?'move':'batch-unavailable',batch,best.sources.length);
     }
     while(true) {
-      const a=analyze(p,visible,used,{ns,useTotal,knownSafe});
+      const a=analyze(p,visible,used,{ns,useTotal,knownSafe,compactOnly});
       let judgment;
-      if(!a.move && a.status!=='invalid' && (confirmed?.size || confirmed?.length)) {
+      if(!a.move && !(compactOnly && isWideFrontier(a.frontier)) && a.status!=='invalid' && (confirmed?.size || confirmed?.length)) {
         const context=constraints(p,visible,used,ns,knownSafe);
         judgment=classifyRows(visible,context,minimumBudget,true);
         const fixed=context.unknown.filter(v=>['safe','mine'].includes(judgment.state[v]));
@@ -921,6 +927,74 @@ function makeMinesInference(board,model) {
     }
   }
 
+  const isWideFrontier=size=>size>128;
+
+  function exactDeductions(visible,context) {
+    const judgment=classifyRows(visible,context,180000,true);
+    if(judgment.status!=='complete') return {status:judgment.status};
+    const safe=[], mines=[];
+    for(const v of context.unknown) {
+      if(judgment.state[v]==='safe') safe.push(v);
+      if(judgment.state[v]==='mine') mines.push(v);
+    }
+    return {status:'complete',safe,mines};
+  }
+
+  function playableHint(p,visible,proven,flags,options={}) {
+    const ns=adj(p.w,p.h), context=constraints(p,visible,new Set(),ns);
+    const {exactRound,initialVisible}=options;
+    const compactOnly=isWideFrontier(context.frontier.size);
+    const findProof=()=>hint(p,visible,proven,flags,{...options,compactOnly});
+    if(!exactRound) {
+      const proof=findProof();
+      if(proof.move || proof.status==='invalid') return proof;
+      // A wide opening can still need exact deductions after its frontier shrinks.
+      if(!compactOnly && (!initialVisible || !isWideFrontier(constraints(p,initialVisible,new Set(),ns).frontier.size))) return proof;
+    }
+    const exact=exactDeductions(visible,context);
+    if(exact.status==='budget' && exactRound) {
+      const proof=findProof();
+      if(proof.move || proof.status==='invalid') return proof;
+    }
+    if(exact.status!=='complete') return {status:exact.status};
+    const confirmed=new Map(options.confirmed), flagged=new Set(flags);
+    const safe=exact.safe.filter(v=>confirmed.get(v)!=='safe');
+    const mines=exact.mines.filter(v=>!flagged.has(v) && confirmed.get(v)!=='mine');
+    if(!safe.length && !mines.length) {
+      const pending=exact.safe.length || exact.mines.some(v=>!flagged.has(v));
+      return {status:pending?'confirmed':'stuck'};
+    }
+    return {status:'move',move:{safe,mines,exact:true,sources:context.rows.map(row=>row.source)},prior:[]};
+  }
+
+  function verifyPlayable(board,p,options={}) {
+    const visible=options.visible??opening(board), {ns,mines}=board;
+    p={...p,mines};
+    let usedCompact=false;
+    const proof=verify(board,p,{...options,visible,certify:true},context=>{
+      const compact=isWideFrontier(context.frontier.size);
+      if(compact) usedCompact=true;
+      return compact;
+    });
+    if(!usedCompact || proof.status==='passed' || proof.status==='invalid') return proof;
+
+    const view=visible.slice(), marks=new Set();
+    let context=constraints(p,view,marks,ns);
+    let opened=view.filter(v=>v>=0).length;
+    const report=status=>({status,opened});
+    if(context.invalid) return report('invalid');
+    while(opened<view.length-mines) {
+      const {status,safe,mines:fixedMines}=exactDeductions(view,context);
+      if(status!=='complete') return report(status);
+      if(fixedMines.some(v=>!board.bombs[v]) || safe.some(v=>board.bombs[v])) return report('invalid');
+      if(!safe.length) return report('stuck');
+      for(const v of fixedMines) marks.add(v);
+      for(const v of safe) opened+=reveal(board,view,v,marks);
+      context=constraints(p,view,marks,ns);
+    }
+    return report('passed');
+  }
+
   function publicBoard(p,visible,nodeBudget=150000) {
     const ns=adj(p.w,p.h);
     const result=classifyRows(visible,constraints(p,visible,new Set(),ns),nodeBudget,true,true);
@@ -934,7 +1008,7 @@ function makeMinesInference(board,model) {
     const result=publicBoard(p,visible);
     if(!result.board) return result;
     const {board}=result;
-    const certify=model=>verify(model,p,{visible,opening:true,certify:true,allowEmpty:true});
+    const certify=model=>verifyPlayable(model,p,{visible,opening:true,allowEmpty:true});
     const report=certify(board);
     // 没开出新数字就已卡住时，任何兼容雷图都会遇到相同的公开约束。
     if(report.status!=='stuck' || report.opened===board.opening.length) return {...result,report};
@@ -968,7 +1042,7 @@ function makeMinesInference(board,model) {
     if(!fixed.length) return judged.status==='complete'?
       {status:targets.size?'confirmed':'blocked',safe:0,mines:0}:{status:'budget'};
     const marks=[...proven].filter(v=>flags.has(v));
-    const a=hint(p,visible,marks,flags,{opening,confirmed:known});
+    const a=hint(p,visible,marks,flags,{opening,confirmed:known,compactOnly:isWideFrontier(context.frontier.size)});
     return {status:'deducible',safe:fixed.filter(v=>judged.state[v]==='safe').length, mines:fixed.filter(v=>judged.state[v]==='mine').length,
       clues:a.move?.sources.length,depth:a.move?proofDepth(a.move):undefined,proofStatus:a.status,partial:judged.status!=='complete'};
   }
@@ -1061,7 +1135,7 @@ function makeMinesInference(board,model) {
     }
   }
 
-  return {analyze,minimumProof,enumerateNoGuess,confirmationTargets,advance,verify,hint,inspect,expand,publicBoard,materialize,
+  return {analyze,minimumProof,enumerateNoGuess,confirmationTargets,advance,verify,verifyPlayable,hint,playableHint,inspect,expand,publicBoard,materialize,
     elementary,overlapProof,minimizeMove,openingProof,batchMove,summarizeSupports,compareDifficulty};
 }
 

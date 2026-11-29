@@ -3,12 +3,12 @@ function makeGameRequests({openWorker,onBusyChange}) {
   let worker, pending;
   const code=`
 const engine = makeMinesEngine();
-onmessage = ({data:{kind,board,p,visible,proven,flags,cells,opening,allowUnsolved,exact,confirmed}}) => {
+onmessage = ({data:{kind,board,p,visible,proven,flags,cells,opening,allowUnsolved,exact,confirmed,exactRound,initialVisible}}) => {
   try { postMessage(kind==='classify' ? engine.classify(p,visible,{nodeBudget:Infinity})
     : kind==='advance' ? engine.advance(board,p,visible,cells,proven,{allowUnsolved,exact,flags})
     : kind==='expand' ? engine.expand(board,visible,flags)
     : kind==='materialize' ? engine.materialize(p,visible)
-    : engine.hint(p,visible,proven,flags,{opening,confirmed})); }
+    : engine.playableHint(p,visible,proven,flags,{opening,confirmed,exactRound,initialVisible})); }
   catch { postMessage({status:'error'}); }
 };
 `;

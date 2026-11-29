@@ -2254,6 +2254,102 @@ test('数字种子优先采用通过整局无猜验证的兼容雷图', () => {
   assert.equal(engine.verify(board,config,{certify:true}).status,'passed');
 });
 
+function wideFixture(w,h,seed,mineRate,clueRate) {
+  const {adj,random}=require('./engine-board')();
+  const ns=adj(w,h), next=random(seed);
+  const bombs=ns.map(()=>next(100)<mineRate);
+  const clues=ns.map(row=>row.filter(v=>bombs[v]).length);
+  const visible=clues.map((n,i)=>!bombs[i] && next(100)<clueRate?n:-1);
+  const opening=visible.flatMap((n,i)=>n>=0?[i]:[]);
+  const board={w,h,ns,bombs,clues,opening,mines:bombs.filter(Boolean).length,seed};
+  return {board,visible};
+}
+
+test('宽边界的另一种排序能在原预算内完成公开条件分类', () => {
+  const {board,visible}=wideFixture(25,25,19,20,40);
+  assert.equal(board.mines,125);
+  for(const nodeBudget of [120000,150000]) {
+    const report=engine.classify(board,visible,{nodeBudget});
+    assert.equal(report.status,'complete');
+    assert.ok(report.nodes<=nodeBudget);
+    assert.equal(report.state.filter(state=>state==='safe').length,181);
+    assert.equal(report.state.filter(state=>state==='mine').length,45);
+  }
+});
+
+test('整轮分类超出预算时仍可使用技巧推导推进自动求解', () => {
+  const board=require('./engine-board')();
+  const model=require('./engine-constraints')(board);
+  let firstClassification=true;
+  const {playableHint}=require('./engine-inference')(board,{
+    ...model,
+    classifyRows(...args) {
+      if(firstClassification) {
+        firstClassification=false;
+        return {status:'budget'};
+      }
+      return model.classifyRows(...args);
+    },
+  });
+  const result=playableHint({w:3,h:1,mines:1},[0,-1,-1],[],[],{exactRound:true});
+  assert.equal(result.status,'move');
+  assert.deepEqual(result.move.safe,[1]);
+  assert.deepEqual(result.move.sources,[0]);
+});
+
+test('宽边界回合缩窄后恢复完整证明及整局难度统计', () => {
+  const {board,visible}=wideFixture(20,20,5,18,48);
+  const report=engine.verifyPlayable(board,board,{visible});
+  assert.equal(report.status,'passed');
+  assert.equal(report.opened,331);
+  assert.equal(report.clues,6);
+  assert.equal(report.averageClues,165/147);
+  assert.equal(report.advancedDensity,2/147);
+});
+
+test('宽边界可用单线索时保留局面和通关难度统计', () => {
+  const w=20,h=20,ns=engine.adj(w,h),bombs=ns.map((_,i)=>i===0);
+  const clues=ns.map(row=>row.filter(v=>bombs[v]).length);
+  const visible=clues.map((n,i)=>(i%w+Math.floor(i/w))%2?n:-1);
+  const opening=visible.flatMap((n,i)=>n>=0?[i]:[]);
+  const board={w,h,ns,bombs,clues,opening,mines:1};
+  assert.equal(engine.inspect(board,visible).clues,1);
+  const report=engine.verifyPlayable(board,board,{visible});
+  assert.equal(report.status,'passed');
+  assert.equal(report.opened,399);
+  assert.equal(report.clues,1);
+  assert.equal(report.averageClues,1);
+  assert.equal(report.advancedDensity,0);
+});
+
+test('大幅数字草稿区分整局无猜、局面卡住与计算超限', () => {
+  const {board,visible}=positionSeeds.decode('n&>U-!%}*J+.+@,!,w-?.O.s/@/f0-0A0S0f0v1=1a242Y3j405!5b5t6V;+?V@:@LA.B&BKC[D!DLDrE9EME`ErF%FIFmG@GfHvI<J.JnK#KcP7TcUFUXV:W2WWXhY.YXY~~ZEZYZlZ~~[1[U[y]L]r_%_H`:`za/aofDkZ');
+  const totals=engine.possibleMineTotals(board,visible);
+  assert.deepEqual(totals,{status:'complete',values:Array.from({length:364},(_,i)=>148+i)});
+  const initial=engine.inspect(board,visible);
+  assert.equal(initial.status,'deducible');
+  assert.equal(initial.safe,23);
+  assert.equal(initial.mines,427);
+  const original=engine.publicBoard(board,visible);
+  const blocked=engine.verifyPlayable(original.board,board,{visible});
+  assert.equal(blocked.status,'stuck');
+  assert.ok(blocked.opened>80);
+  for(const mines of [148,169]) {
+    const p={...board,mines};
+    const draft=engine.materialize(p,visible);
+    assert.equal(draft.report?.status,'passed');
+    assert.equal(draft.report.opened,visible.length-mines);
+    assert.equal(draft.board.bombs.filter(Boolean).length,mines);
+    const first=engine.playableHint(p,visible,[],[],{opening:true});
+    assert.equal(first.status,'move');
+    assert.equal(first.move.exact,true);
+    const fixed=engine.classify(p,visible,{nodeBudget:150000}).state;
+    assert.deepEqual(first.move.safe,fixed.flatMap((kind,i)=>kind==='safe'?[i]:[]));
+    assert.deepEqual(first.move.mines,fixed.flatMap((kind,i)=>kind==='mine'?[i]:[]));
+    assert.ok(visible.every((n,i)=>n<0 || !draft.board.bombs[i] && draft.board.clues[i]===n));
+  }
+});
+
 test('有可行雷图但没有确定开局时仍可载入数字草稿', () => {
   const {board:config,visible}=positionSeeds.numbers(3,1,1,'.1.');
   const {status,board,report}=engine.materialize(config,visible);

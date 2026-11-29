@@ -614,6 +614,78 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       await until(()=>page("q('draftMines').value==='2' && q('totalMines').textContent==='2 雷'"),'唯一总雷数未自动选中');
     });
 
+    await t.test('大幅数字草稿在可无猜的总雷数下通过验证并可载入游戏',async()=>{
+      const seed='n&>U-!%}*J+.+@,!,w-?.O.s/@/f0-0A0S0f0v1=1a242Y3j405!5b5t6V;+?V@:@LA.B&BKC[D!DLDrE9EME`ErF%FIFmG@GfHvI<J.JnK#KcP7TcUFUXV:W2WWXhY.YXY~~ZEZYZlZ~~[1[U[y]L]r_%_H`:`za/aofDkZ';
+      await loadGame();
+      await click('editMode');
+      await page(`q('importPosition').click();q('positionSeedText').value=${JSON.stringify(seed)};q('confirmImport').click()`);
+      await until(()=>page("q('draftMines').value==='511' && q('currentStatus').textContent.includes('有确定结论')"),
+        '未能分析原设总雷数下的开局');
+      await page(`q('draftMines').value='148';q('draftMines').dispatchEvent(new Event('change'))`);
+      await until(()=>page("q('verificationStatus').textContent==='可行雷图的无猜验证通过' && !q('playPosition').disabled"),
+        '148 雷的数字草稿未通过验证');
+      await page("q('playPosition').click()");
+      await until(()=>page("q('gameMode').getAttribute('aria-pressed')==='true' && q('verificationStatus').textContent==='无猜验证通过'"),
+        '148 雷的游戏局面未通过验证');
+      await page("q('hint').click()");
+      await until(()=>page("q('proof').textContent.includes('由当前全部公开条件确定') && !q('apply').disabled"),
+        '推导没有显示公开约束给出的结论');
+      assert.equal(await page("q('currentClues').textContent"),'—');
+      await page("q('apply').click()");
+      await until(()=>page(`q('board').querySelector('[data-cell="0"]').ariaLabel.includes('已确认安全')`),
+        '求解一步没有确认公开线索确定的安全格');
+      await page("q('apply').click()");
+      await until(()=>page("q('operationText').textContent.includes('本轮已打开') && !q('solve').disabled"),
+        '求解一步没有提交首轮');
+      await page("q('solve').click()");
+      await until(()=>page("q('operationText').textContent.includes('所有安全格已打开')"),
+        '自动求解接手已有进度后没有按整轮确认并通关');
+
+      await page("q('restart').click()");
+      await until(()=>page("q('operationText').textContent.includes('已恢复原始开局') && !q('solve').disabled"),
+        '没有恢复原局面');
+      await page(`(() => {
+        const progress=q('roundProgress');
+        const pause=new MutationObserver(()=>{
+          if(!progress.hasAttribute('data-complete') || q('solve').textContent!=='停止求解') return;
+          pause.disconnect();
+          q('solve').click();
+        });
+        pause.observe(progress,{attributes:true,attributeFilter:['data-complete']});
+        q('solve').click();
+      })()`);
+      await until(()=>page("q('operationText').textContent==='已停止自动求解。' && q('roundProgress').hasAttribute('data-complete')"),
+        '自动求解没有在首轮已确认时暂停');
+      await page("q('solve').click()");
+      await until(()=>page("q('operationText').textContent.includes('所有安全格已打开')"),
+        '恢复自动求解后没有按整轮确认并通关');
+
+      await page("q('restart').click()");
+      await until(()=>page("q('operationText').textContent.includes('已恢复原始开局') && !q('answers').disabled"),
+        '没有恢复原局面供手动确认');
+      await page("q('answers').click()");
+      await until(()=>page("q('board').querySelectorAll('.target-safe,.target-mine').length===505"),
+        '未显示首轮全部确定格');
+      await page(`(async()=>{
+        const targets=[...q('board').querySelectorAll('.target-safe,.target-mine')]
+          .map(cell=>({cell,mine:cell.classList.contains('target-mine')}));
+        q('answers').click();
+        for(const {cell,mine} of targets) {
+          if(mine) cell.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2}));
+          else cell.click();
+          await Promise.resolve();
+        }
+      })()`,true);
+      await until(()=>page("q('roundProgress').hasAttribute('data-complete') && !q('commitMarks').disabled"),
+        '直接标记棋盘未完成首轮确认');
+      await page("q('commitMarks').click()");
+      await until(()=>page("q('operationText').textContent.includes('本轮已打开') && !q('solve').disabled"),
+        '手动提交首轮未开格');
+      await page("q('solve').click()");
+      await until(()=>page("q('operationText').textContent.includes('所有安全格已打开')"),
+        '直接标记并提交首轮后，自动求解没有按整轮确认并通关');
+    });
+
     await t.test('总雷数计算超出预算仍可原样导出数字草稿',async()=>{
       await loadGame();
       await click('editMode');
