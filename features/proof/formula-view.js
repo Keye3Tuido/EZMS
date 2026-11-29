@@ -120,6 +120,16 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
       let number, exact=false;
       if(fact.kind==='assumption') {
         number=line([area,` ${relation(fact)} ${fact.value}`],'检验相反的整数界。',proofPreview([[],[],[],fact.cells]));
+      } else if(fact.kind==='settled') {
+        const bounds=[fact.lower,fact.upper];
+        const refs=bounds.map(bound=>writeFact(bound).number).filter(Boolean);
+        const natural=bounds.find(bound=>bound.kind==='capacity');
+        const basis=natural?['由 ',...references(refs),` 与格数给出的${natural.side==='high'?'上界':'下界'} ${natural.value}，`]
+          : ['由 ',...references(refs),'，'];
+        number=line([area,` = ${fact.value}`],
+          [...basis,'共享区的上下界相同，可以沿相邻线索回代。'],proofPreview([[],[],[],fact.cells]));
+        list.children[number-1].classList.add('proof-transfer');
+        exact=true;
       } else {
         const terms=fact.terms.slice().sort((a,b)=>b.sign-a.sign);
         const inputs=terms.map(({from})=>writeFact(from));
@@ -128,22 +138,99 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
         const expression=terms.flatMap(({sign,from},i)=>[sign<0?' − ':i?' + ':'',chip(game,from.cells)]);
         const values=terms.map(({sign,from},i)=>`${i?(sign<0?' − ':' + '):sign<0?'−':''}${from.value}`).join('');
         const from=refs.length?['由 ',...references(refs),'，']:['取格数给出的自然界，'];
-        const note=[...from,`${exact?'代入等式':'按各项的符号取界'}得 ${values} = ${fact.value}。`];
-        // 差集公式的减项是正项的子区，用黄色标出被减部分，保留传递依据。
-        const subtracted=new Set(terms.filter(term=>term.sign<0).flatMap(({from})=>from.cells));
-        const remaining=terms.filter(term=>term.sign>0).flatMap(({from})=>from.cells)
-          .filter(cell=>!subtracted.has(cell));
-        const preview=proofPreview([[],remaining,[...subtracted]]);
-        number=line([chainRow('',area),chainRow('=',...expression),chainRow(exact?'=':relation(fact),String(fact.value))],note,preview);
+        const note=[...from,exact?'代入等式中的已知雷数。':'按各项的符号取界。'];
+        const receivingClue=terms.find(({from})=>from.kind==='clue')?.from.row;
+        for(const [i,{from}] of terms.entries()) {
+          if(receivingClue===undefined || !from.shared?.includes(receivingClue) || from.shared.length<2) continue;
+          const bound=inputs[i].exact?'已定雷数':from.side==='high'?'上界':'下界';
+          note.push(' 将共享区 ',chip(game,from.cells),` 的${bound} ${from.value} 代入 `,equationNumber(receivingClue+1),'。');
+        }
+        if(fact.shared?.length>1) note.push(' 该区域由 ',...references(fact.shared.map(index=>index+1)),' 共享。');
+        // 差集公式保留两项的完整范围，由覆盖层绘制重叠的共享区。
+        const positive=terms.filter(term=>term.sign>0).flatMap(({from})=>from.cells);
+        const negative=terms.filter(term=>term.sign<0).flatMap(({from})=>from.cells);
+        const preview=proofPreview([[],positive,negative]);
+        const formula=[chainRow('',area),chainRow('=',...expression),
+          chainRow(exact?'=':relation(fact),values),chainRow('=',String(fact.value))];
+        number=line(formula,note,preview);
         list.children[number-1].classList.add('proof-transfer');
       }
       const result={number,exact};
       writtenFacts.set(fact,result);
       return result;
     }
+    function writeSharedRelation(item,render) {
+      if(!writtenFacts.has(item)) {
+        const number=render();
+        list.children[number-1].classList.add('proof-transfer');
+        writtenFacts.set(item,{number,exact:true});
+      }
+      return writtenFacts.get(item).number;
+    }
+    function regionDifference(positive,negative) {
+      const parts=[];
+      if(positive.length) parts.push(chip(game,positive));
+      if(negative.length) parts.push(' − ',chip(game,negative));
+      return {parts:parts.length?parts:['0'],preview:proofPreview([[],positive,negative])};
+    }
+    const signedNumber=value=>String(value).replace(/^-/,'−');
+    function differenceFormula(parts,left,right,result) {
+      const subtrahend=right<0?`(${signedNumber(right)})`:signedNumber(right);
+      return [chainRow('',...parts),chainRow('=',`${signedNumber(left)} − ${subtrahend}`),chainRow('=',signedNumber(result))];
+    }
+    function writeDifference(equation) {
+      return writeSharedRelation(equation,()=>{
+        const {parts,preview}=regionDifference(equation.positive,equation.negative);
+        const [left,right]=equation.rows;
+        return line(differenceFormula(parts,rows[left].rhs,rows[right].rhs,equation.rhs),
+          ['式 ',equationNumber(left+1),' 减去 ',equationNumber(right+1),'，消去两条线索的公共区。'],preview);
+      });
+    }
+    function equalRegions(left,right,delta,note) {
+      const {parts,preview}=regionDifference(left,right);
+      return delta===0
+        ? line([chip(game,left),' = ',chip(game,right)],note,preview)
+        : line([...parts,` = ${signedNumber(delta)}`],note,preview);
+    }
+    function writeComparison(edge) {
+      return writeSharedRelation(edge,()=>{
+        const {left,right,minimum,positiveRestMax,equation}=edge;
+        const difference=writeDifference(equation);
+        const hasNegativeRest=equation.negative.length>right.length;
+        if(!positiveRestMax && !hasNegativeRest) return difference;
+        const values=[signedNumber(equation.rhs)];
+        if(positiveRestMax) values.push(`− ${positiveRestMax}`);
+        if(hasNegativeRest) values.push('+ 0');
+        const {parts,preview}=regionDifference(left,right);
+        return line([chainRow('',...parts),chainRow('≥',values.join(' ')),chainRow('=',signedNumber(minimum))],
+          ['由 ',equationNumber(difference),'，移项并对剩余格取界。'],preview);
+      });
+    }
+    function writeRemainder({remainder,equality}) {
+      const relation=writeSharedRelation(equality,()=>{
+        const refs=[writeComparison(equality.lower),writeComparison(equality.upper)];
+        return equalRegions(equality.lower.left,equality.lower.right,equality.delta,
+          ['由 ',...references(refs),'，两个方向的约束闭合，得到共享区的雷数关系。']);
+      });
+      return writeSharedRelation(remainder,()=>{
+        const original=writeDifference(remainder.equation);
+        let source=relation;
+        if(remainder.sharedDifference!==equality.delta) {
+          source=equalRegions(equality.upper.left,equality.upper.right,remainder.sharedDifference,
+            ['由 ',equationNumber(relation),'，交换两个共享区的相减顺序，雷数差取相反数。']);
+          list.children[source-1].classList.add('proof-transfer');
+        }
+        const {parts,preview}=regionDifference(remainder.positive,remainder.negative);
+        return line(differenceFormula(parts,remainder.equation.rhs,remainder.sharedDifference,remainder.rhs),
+          ['将共享区关系 ',equationNumber(source),' 回代到 ',equationNumber(original),'。'],preview);
+      });
+    }
     function renderTransfer({cells,value},trace) {
       let note;
-      if(trace.kind==='refuted') {
+      if(trace.kind==='related') {
+        const remainder=writeRemainder(trace);
+        note=['由 ',equationNumber(remainder),' 达到区域雷数的取值边界，',`其中每格${value?'都有雷':'都安全'}。`];
+      } else if(trace.kind==='refuted') {
         const {number:assumed}=writeFact(trace.assumption);
         const {low,high}=trace.contradiction;
         const refs=[writeFact(low).number,writeFact(high).number].filter(Boolean);

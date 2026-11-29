@@ -508,6 +508,50 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       assert.equal(await page("q('proofStyles').hidden"),true);
     });
 
+    await t.test('推导链重叠的黄色区域显示在完整的紫色轮廓内',async()=>{
+      await loadGame('Bjjh`=e');
+      await page("q('reasonMenu').click();q('hint').click();q('proofChain').click()");
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短')"),'最短推导未就绪');
+      const preview=await page(`(() => {
+        const row=[...q('proof').querySelectorAll('.proof-transfer .formula-chain')]
+          .find(formula=>formula.children[1]?.textContent==='=A1:C2 − A1:B2');
+        row.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
+        const board=q('board'), overlay=board.querySelector('.board-proof');
+        const purplePath=overlay.querySelector('.positive.boundary');
+        const purple=purplePath.getBBox();
+        const yellow=overlay.querySelector('.negative.boundary').getBBox();
+        const fills=['positive','negative'].map(kind=>getComputedStyle(overlay.querySelector('.'+kind+':not(.boundary)')).fill);
+        return {
+          nested:yellow.x>purple.x && yellow.y>purple.y &&
+            yellow.x+yellow.width<purple.x+purple.width && yellow.y+yellow.height<purple.y+purple.height,
+          purpleContours:purplePath.getAttribute('d').split('M').length-1,
+          fills,formula:[...row.children].map(line=>line.textContent),
+          cells:[...board.querySelectorAll('.cell.proof-preview')].map(cell=>Number(cell.dataset.cell))
+        };
+      })()`);
+      assert.deepEqual(preview,{
+        nested:true,purpleContours:1,fills:['rgb(169, 117, 233)','rgb(241, 206, 70)'],
+        formula:['C1:C2','=A1:C2 − A1:B2','=1 − 1','=0'],cells:[0,2,6,7]
+      });
+    });
+
+    await t.test('共享区差分和回代在实盘中显示数值代入',async()=>{
+      await loadGame('G%)&7c0[T@4r&');
+      await page("q('reasonMenu').click();q('hint').click();q('proofChain').click()");
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短')"),'最短推导未就绪');
+      const arithmetic=await page(`(() => {
+        const rows=[...q('proof').querySelectorAll('.proof-transfer')];
+        const substitutions=note=>rows.filter(row=>row.querySelector('.proof-note')?.textContent.includes(note))
+          .map(row=>[...row.querySelector('.formula').children].slice(1).map(line=>line.textContent));
+        return {difference:substitutions('消去两条线索的公共区'),comparison:substitutions('对剩余格取界'),
+          remainder:substitutions('回代到'),reversals:rows.filter(row=>row.textContent.includes('雷数差取相反数')).length};
+      })()`);
+      assert.deepEqual(arithmetic,{
+        difference:[['=4 − 1','=3'],['=2 − 1','=1']],comparison:[['≥3 − 3 + 0','=0'],['≥1 − 1','=0']],
+        remainder:[['=3 − 0','=3'],['=1 − 0','=1']],reversals:0,
+      });
+    });
+
     await t.test('刷新推理状态时保留提示按钮的命中节点',async()=>{
       await loadGame(':%6Y%');
       await page(`window.reasonIconBefore=q('reasonMenu').querySelector('svg');

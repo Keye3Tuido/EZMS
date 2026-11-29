@@ -161,41 +161,85 @@ test('推导链展示区域式、相依步骤及结论，区域标签可联动�
   assert.equal(rendered.at(-1).classes.has('conclusion-mine'),true);
 });
 
-test('推导链整行显示被减区域，公式项仍可单独高亮',()=>{
+test('推导链整行保留完整正项与重叠的减项，公式项仍可单独高亮',()=>{
   const game=seeds.decode('Bjjh`=e');
   const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
   const targets=new WeakMap(), previews=new WeakMap();
   const rendered=renderSteps(game,move,targets,previews,[],'chain').children;
-  const row=rendered.find(row=>row.children[1].textContent==='C1:C2=A1:C2 − A1:B2≤0');
+  const row=rendered.find(row=>row.children[1].children[1]?.textContent==='=A1:C2 − A1:B2');
   assert.ok(row);
   const preview=previews.get(row);
   const [,positive,negative]=preview.areas;
-  assert.deepEqual([...positive],[2,7]);
+  assert.deepEqual([...positive],[0,2,6,7]);
   assert.deepEqual([...negative],[0,6]);
   assert.deepEqual([...preview.cells].sort((a,b)=>a-b),[0,2,6,7]);
   const expression=row.children[1].children[1].children[1];
   assert.deepEqual(expression.children.map(chip=>[...targets.get(chip).cells]),[[0,2,6,7],[0,6]]);
 });
 
-test('推导链精确相减使用等号，减去下界仍得到上界',()=>{
+test('推导链逐行代入数值，精确代入用等号，按界代入用不等号',()=>{
   const game={board:{w:4,h:2},visible:[-1,-1,-1,-1,1,1,2,2]};
   function transfers(rows) {
     const move={shortest:{rows,conclusions:[{cell:0,value:0,cells:[0]}]}};
     return renderSteps(game,move,new WeakMap(),new WeakMap(),[],'chain').children
       .filter(row=>row.classes.has('proof-transfer'));
   }
-  function operators(row) {
-    return row.children[1].children.map(part=>part.children[0].textContent);
+  function formula(row) {
+    return row.children[1].children.map(part=>part.children.map(cell=>cell.textContent));
   }
   const [exact]=transfers([{vs:[0,1],rhs:1,source:4},{vs:[1],rhs:1,source:5}]);
-  assert.deepEqual(operators(exact),['','=','=']);
-  assert.match(exact.children[1].textContent,/A1:B1 − B1=0$/);
+  assert.deepEqual(formula(exact),[['','A1'],['=','A1:B1 − B1'],['=','1 − 1'],['=','0']]);
   assert.match(exact.children[2].textContent,/代入等式/);
   assert.deepEqual(exact.querySelectorAll('.proof-note [data-equation]').map(ref=>Number(ref.textContent)),[1,2]);
 
   const bounded=transfers([{vs:[0,1,2],rhs:1,source:4},{vs:[1,2,3],rhs:2,source:6}]);
-  assert.deepEqual(bounded.map(operators),[['','=','≥'],['','=','≤']]);
-  assert.match(bounded.at(-1).children[2].textContent,/按各项的符号取界/);
+  assert.deepEqual(bounded.filter(row=>row.children[1].classes.has('formula-chain')).map(row=>formula(row).slice(2)),[
+    [['≥','2 − 1'],['=','1']],
+    [['≤','1 − 0'],['=','1']],
+    [['=','1 − 1'],['=','0']],
+  ]);
+  assert.match(bounded[2].children[2].textContent,/上下界相同/);
+  assert.match(bounded.at(-1).children[2].textContent,/共享区 B1:C1 的已定雷数 1 代入/);
+});
+
+test('推导链展示两条相反的共享区比较、闭合关系及回代',()=>{
+  const rows=[{vs:[2,3,4,7,8],rhs:1,source:11},{vs:[0,1,7,8],rhs:1,source:12},
+    {vs:[2,3,5,9,10],rhs:3,source:13},{vs:[0,1,6,9,10],rhs:2,source:14}];
+  const game={board:{w:5,h:3},visible:[...Array(11).fill(-1),1,1,3,2]};
+  const move={shortest:{rows,conclusions:[{cell:4,cells:[4],value:0}]}};
+  const previews=new WeakMap();
+  const rendered=renderSteps(game,move,new WeakMap(),previews,[],'chain').children;
+  const relation=rendered.find(row=>row.children[2]?.textContent.includes('约束闭合'));
+  assert.ok(relation);
+  const refs=relation.querySelectorAll('.proof-note [data-equation]').map(ref=>Number(ref.textContent)-1);
+  assert.equal(refs.length,2);
+  for(const i of refs) assert.match(rendered[i].children[1].textContent,/≥/);
+  const [,positive,negative]=previews.get(relation).areas;
+  assert.deepEqual([...positive,...negative].sort((a,b)=>a-b),[0,1,2,3]);
+  const back=rendered.find(row=>row.children[2]?.textContent.includes('回代到'));
+  assert.ok(back);
+  assert.ok(back.querySelectorAll('.proof-note [data-equation]').some(ref=>Number(ref.textContent)-1===rendered.indexOf(relation)));
+  assert.equal(rendered.at(-1).children[1].textContent,'E1 = 0');
+});
+
+test('共享区回代把两个方向的雷数差分别代入原方程',()=>{
+  const rows=[{vs:[2,3,4,7,8],rhs:3,source:11},{vs:[0,1,7,8],rhs:2,source:12},
+    {vs:[2,3,5,9,10],rhs:3,source:13},{vs:[0,1,6,9,10],rhs:1,source:14}];
+  const game={board:{w:5,h:3},visible:[...Array(11).fill(-1),3,2,3,1]};
+  const move={shortest:{rows,conclusions:[{cell:4,cells:[4],value:0},{cell:6,cells:[6],value:0}]}};
+  const previews=new WeakMap();
+  const rendered=renderSteps(game,move,new WeakMap(),previews,[],'chain').children;
+  const arithmetic=(note)=>rendered.filter(row=>row.children[2]?.textContent.includes(note))
+    .map(row=>row.children[1].children.slice(1).map(line=>line.textContent));
+  assert.deepEqual(arithmetic('消去两条线索的公共区'),[['=3 − 3','=0'],['=2 − 1','=1']]);
+  assert.deepEqual(arithmetic('回代到'),[['=0 − (−1)','=1'],['=1 − 1','=0']]);
+  assert.deepEqual(arithmetic('对剩余格取界'),[['≥0 − 1 + 0','=−1'],['≥1 + 0','=1']]);
+  const reversed=rendered.find(row=>row.children[2]?.textContent.includes('雷数差取相反数'));
+  assert.equal(reversed?.children[1].textContent,'C2:D2 − E2A3 = 1');
+  assert.deepEqual(previews.get(reversed).areas.slice(1,3).map(cells=>[...cells]),[[7,8],[9,10]]);
+  const back=rendered.find(row=>row.children[1].textContent.endsWith('=1 − 1=0'));
+  const [reverseRef]=back.querySelectorAll('.proof-note [data-equation]');
+  assert.equal(rendered[Number(reverseRef.textContent)-1],reversed);
 });
 
 test('核心模式对线索等式相减后剩下的纯常数沿用等号',()=>{

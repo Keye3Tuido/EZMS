@@ -3,7 +3,7 @@ purpose: 推导面板与推理指标
 contents_summary: 协调提示和证书核验，按核心或推导链呈现公式与棋盘区域。
 files:
 - name: chain.js
-  purpose: 根据公开约束构建可回溯的区域上下界
+  purpose: 传递共享区上下界并记录收紧和回代所用的依据
 - name: controller.js
   purpose: 管理面板、提示请求、进行中的核验与模式切换
 - name: formula-view.js
@@ -18,6 +18,8 @@ files:
   purpose: 刷新推导面板和推理指标
 - name: proof.css
   purpose: 推导面板及公式样式
+- name: region-relations.js
+  purpose: 从线索差分得出共享区之间的雷数关系并回代
 - name: verification.js
   purpose: 调度当前布局和开局的验证
 - name: window-layout.js

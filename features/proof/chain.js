@@ -1,3 +1,5 @@
+const compareSharedRegions=typeof module==='undefined'?sharedRegionConclusions:require('./region-relations').sharedRegionConclusions;
+
 // 区域界传递只读取证明中的公开等式。每个端点记录推导所实际引用的端点。
 function buildProofChain(rows,conclusions) {
   const regions=[], byCells=new Map(), equations=[];
@@ -30,7 +32,13 @@ function buildProofChain(rows,conclusions) {
     for(const cell of cells) atoms.set(cell,atom);
   }
 
-  const partitions=new Set();
+  function sharedClues(area) {
+    return area.shared??=(members.get(area.cells[0])??[]).filter(i=>
+      rows[i].source!==-1 && area.cells.every(cell=>clues[i].set.has(cell)));
+  }
+  for(const area of new Set(atoms.values())) sharedClues(area);
+
+  const partitions=new Set(), overlapping=[];
   function partition(whole,parts) {
     const pieces=parts.filter(part=>part.cells.length);
     if(pieces.length<2 || equations.length>=maxEquations) return;
@@ -49,6 +57,7 @@ function buildProofChain(rows,conclusions) {
     for(const j of neighbours) {
       if(equations.length>=maxEquations) break;
       const right=clues[j];
+      if(rows[i].source!==-1 && rows[j].source!==-1) overlapping.push([i,j]);
       const shared=region(left.cells.filter(cell=>right.set.has(cell)));
       for(const [clue,index] of [[left,i],[right,j]]) if(clue!==shared) {
         partition(clue,[shared,region(clue.cells.filter(cell=>!shared.set.has(cell)))]);
@@ -103,14 +112,25 @@ function buildProofChain(rows,conclusions) {
           const value=endpoints[i][extreme].value-sign*sum;
           if(side==='low'?value<=bound.low.value:value>=bound.high.value) continue;
           const terms=equation.flatMap((term,j)=>j===i?[]:[{sign:-term.sign*sign,from:endpoints[j][extreme]}]);
-          bound[side]={kind:'bound',cells:area.cells,side,value,terms};
+          const shared=sharedClues(area);
+          bound[side]={kind:'bound',cells:area.cells,side,value,terms,shared};
           if(bound.low.value>bound.high.value) return {low:bound.low,high:bound.high};
+          if(bound.low.value===bound.high.value && shared.length>1) {
+            const settled={kind:'settled',cells:area.cells,value,shared,lower:bound.low,upper:bound.high};
+            bound.low=bound.high=settled;
+          }
           for(const next of area.links) queued.add(next);
         }
       }
     }
   }
   if(propagate(limits)) return conclusions.map(()=>null);
+  const needsComparison=new Map();
+  for(const {cell,value} of conclusions) {
+    const area=atoms.get(cell);
+    if(area && limits[area.id][value?'low':'high'].value!==(value?area.cells.length:0)) needsComparison.set(cell,value);
+  }
+  const related=needsComparison.size?compareSharedRegions(rows,overlapping,atoms,needsComparison):new Map();
   return conclusions.map(({cell,value})=>{
     const area=atoms.get(cell);
     if(!area) return null;
@@ -118,6 +138,7 @@ function buildProofChain(rows,conclusions) {
     const goal=value?area.cells.length:0;
     const fact=value?low:high;
     if(fact.value===goal) return {kind:'propagated',fact};
+    if(related.has(cell)) return related.get(cell);
     if(remaining<=0) return null;
     // 仍有空档时测试相反的整数界。若传播让上下界交叉，可沿依赖回溯排除该界。
     const side=value?'high':'low';

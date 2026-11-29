@@ -89,6 +89,12 @@ function makeBoardOverlays({$,contour,inkTrails,inkPath}) {
     const grid={x:left-dx/2,y:top-dy/2,dx,dy,radius:Math.min(6,step*.16),inset:Math.min(1.75,step*.1)};
     const paths=document.createDocumentFragment();
     const {areas,weights}=activeAreaPreview;
+    const [,positive,negative]=areas;
+    const overlaps=positive?.size && negative?.size && [...negative].some(cell=>positive.has(cell));
+    // 内收黄色轮廓，在共边处也留出完整的紫色描边和底色。
+    const innerGrid=overlaps?{...grid,inset:grid.inset+Math.max(2,step*.1)}:grid;
+    // 紫色斜接只应被它外面的黄色格阻断。
+    const outerOpposing=overlaps?new Set([...negative].filter(cell=>!positive.has(cell))):negative;
     const append=(kind,d,parent=paths)=>{
       const path=document.createElementNS(proofDrawing.namespaceURI,'path');
       path.setAttribute('class',kind);
@@ -101,7 +107,8 @@ function makeBoardOverlays({$,contour,inkTrails,inkPath}) {
       const cells=areas[i];
       if(!cells?.size) continue;
       const opposite={positive:2,negative:1,'selection-positive':5,'selection-negative':4}[kind];
-      const d=contour(cells,w,h,grid,areas[opposite]);
+      const opposing=kind==='positive'?outerOpposing:areas[opposite];
+      const d=contour(cells,w,h,kind==='negative'?innerGrid:grid,opposing);
       append(kind,d);
       if(weights?.size && kind!=='cancelled') {
         const shades=new Map();
