@@ -129,7 +129,11 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
         const values=terms.map(({sign,from},i)=>`${i?(sign<0?' − ':' + '):sign<0?'−':''}${from.value}`).join('');
         const from=refs.length?['由 ',...references(refs),'，']:['取格数给出的自然界，'];
         const note=[...from,`${exact?'代入等式':'按各项的符号取界'}得 ${values} = ${fact.value}。`];
-        const preview=signedProofPreview(terms.map(({sign,from})=>({coefficient:sign,cells:from.cells})));
+        // 差集公式的减项是正项的子区，用黄色标出被减部分，保留传递依据。
+        const subtracted=new Set(terms.filter(term=>term.sign<0).flatMap(({from})=>from.cells));
+        const remaining=terms.filter(term=>term.sign>0).flatMap(({from})=>from.cells)
+          .filter(cell=>!subtracted.has(cell));
+        const preview=proofPreview([[],remaining,[...subtracted]]);
         number=line([chainRow('',area),chainRow('=',...expression),chainRow(exact?'=':relation(fact),String(fact.value))],note,preview);
         list.children[number-1].classList.add('proof-transfer');
       }
@@ -291,8 +295,10 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
             let inference='雷数是整数，因此';
             if(isolated.exact) inference='化简可得';
             if(isolated.roundedResult!==undefined) inference=`雷数是整数，按${rejectsLower?'下界向上':'上界向下'}取整得`;
+            const comparison=style==='chain' && !isolated.preview.cells.size
+              ? proofPreview([[],[],[],node.cells]) : isolated.preview;
             line(isolated.formula,[`若 ${describe(conditions)}，由 `,...cert.refs,' 得等式。',...basis,
-              `${inference} ${region} ${relation(kept)} ${isolated.roundedResult??kept.value}，与待排除的 ${region} ${relation(rejected)} ${rejected.value} 矛盾。`],isolated.preview);
+              `${inference} ${region} ${relation(kept)} ${isolated.roundedResult??kept.value}，与待排除的 ${region} ${relation(rejected)} ${rejected.value} 矛盾。`],comparison);
           } else {
             const branch=[...conditions,rejected];
             const basis=expandBounds(boundInputs(cert.terms,witness.relation==='≥'?'low':'high',branch),branch);

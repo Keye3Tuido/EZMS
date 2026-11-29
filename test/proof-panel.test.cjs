@@ -161,6 +161,22 @@ test('推导链展示区域式、相依步骤及结论，区域标签可联动�
   assert.equal(rendered.at(-1).classes.has('conclusion-mine'),true);
 });
 
+test('推导链整行显示被减区域，公式项仍可单独高亮',()=>{
+  const game=seeds.decode('Bjjh`=e');
+  const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
+  const targets=new WeakMap(), previews=new WeakMap();
+  const rendered=renderSteps(game,move,targets,previews,[],'chain').children;
+  const row=rendered.find(row=>row.children[1].textContent==='C1:C2=A1:C2 − A1:B2≤0');
+  assert.ok(row);
+  const preview=previews.get(row);
+  const [,positive,negative]=preview.areas;
+  assert.deepEqual([...positive],[2,7]);
+  assert.deepEqual([...negative],[0,6]);
+  assert.deepEqual([...preview.cells].sort((a,b)=>a-b),[0,2,6,7]);
+  const expression=row.children[1].children[1].children[1];
+  assert.deepEqual(expression.children.map(chip=>[...targets.get(chip).cells]),[[0,2,6,7],[0,6]]);
+});
+
 test('推导链精确相减使用等号，减去下界仍得到上界',()=>{
   const game={board:{w:4,h:2},visible:[-1,-1,-1,-1,1,1,2,2]};
   function transfers(rows) {
@@ -226,9 +242,11 @@ test('无法直接传递的推导链逐项展示分支放缩所用的界',()=>{
 test('真实种子的纯分数等式通过整数取整排除假设，公式本身保留等号',()=>{
   const game=seeds.decode(':*X2Y');
   const {move}=engine.shortestHint(game.board,game.visible,[],game.flags,{confirmed:[[10,'safe']]});
-  const rendered=renderSteps(game,move,new WeakMap(),new WeakMap(),[],'chain').children;
+  const previews=new WeakMap();
+  const rendered=renderSteps(game,move,new WeakMap(),previews,[],'chain').children;
   const isolated=rendered.find(row=>row.children[1].textContent.startsWith('A1:B3=1/2 × (7)'));
   assert.ok(isolated);
+  assert.deepEqual([...previews.get(isolated).areas[3]].sort((a,b)=>a-b),[0,1,4,8,9]);
   assert.deepEqual(isolated.children[1].children.map(row=>row.children.map(part=>part.textContent)),
     [['','A1:B3'],['=','1/2 × (7)']]);
   assert.match(isolated.children[2].textContent,/向上取整.*A1:B3 ≥ 4.*A1:B3 ≤ 3.*矛盾/);
