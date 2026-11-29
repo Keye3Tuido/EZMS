@@ -11,11 +11,20 @@ function makeMinesBoard() {
 
   function random(seed) {
     let s=seed>>>0;
-    return n => {
+    const space=2**32;
+    function next() {
       s=(s+0x9e3779b9)>>>0;
       let x=Math.imul(s^(s>>>16),0x21f0aaad);
       x=Math.imul(x^(x>>>15),0x735a2d97);
-      return Math.floor(((x^(x>>>15))>>>0)/4294967296*n);
+      return (x^(x>>>15))>>>0;
+    }
+    return n => {
+      if(!Number.isInteger(n) || n<1 || n>space) return Math.floor(next()/space*n);
+      // 丢弃无法均分的尾部，让每个选项占用相同数量的随机值。
+      const span=Math.floor(space/n), limit=span*n;
+      let value;
+      do value=next(); while(value>=limit);
+      return Math.floor(value/span);
     };
   }
 

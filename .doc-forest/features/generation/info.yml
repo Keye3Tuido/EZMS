@@ -12,3 +12,4 @@ files:
   purpose: 刷新搜索操作和搜索卡状态
 - name: worker-pool.js
   purpose: 调度原目标和候选搜索线程
+  details: 启动或补位时，独立抽取该线程的随机种子。

@@ -21,7 +21,6 @@ function makeGenerationController({rank,scheduleFor,logicalCores,randomSeed,open
   function start(p) {
     const {target,compareClosest}=rank(p);
     const schedule=scheduleFor(p,logicalCores());
-    const usedSeeds=new Set();
     closestCandidate=undefined;
     let canStartMore=true, originalLane, replacedOriginal=false, originalFallback;
     const task=activeSearch={lanes:new Map(),active:new Set()};
@@ -49,9 +48,7 @@ function makeGenerationController({rank,scheduleFor,logicalCores,randomSeed,open
       onFailure(kind,detail,closestCandidate);
     }
     function startLane(originalTarget) {
-      let seed=randomSeed();
-      while(usedSeeds.has(seed)) seed=(seed+1)>>>0;
-      usedSeeds.add(seed);
+      const seed=randomSeed();
       const lane=openWorker(workerCode);
       lane.onmessage=({data})=>{
         if(activeSearch!==task || !task.active.has(lane)) return;

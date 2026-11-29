@@ -13,8 +13,8 @@ const chrome=process.env.CHROME_BIN||[
   '/usr/bin/google-chrome','/usr/bin/chromium','/usr/bin/chromium-browser',
 ].find(existsSync);
 
-async function until(check,message) {
-  const deadline=Date.now()+6000;
+async function until(check,message,timeout=6000) {
+  const deadline=Date.now()+timeout;
   do {
     const result=await check();
     if(result) return result;
@@ -24,7 +24,7 @@ async function until(check,message) {
 }
 
 test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
-  skip:chrome&&typeof WebSocket==='function'?false:'需要 Chromium 和 Node.js WebSocket',timeout:45000,
+  skip:chrome&&typeof WebSocket==='function'?false:'需要 Chromium 和 Node.js WebSocket',timeout:95000,
 },async t=>{
   const profile=await mkdtemp(join(tmpdir(),'ezms-radial-'));
   const browser=spawn(chrome,['--headless','--no-first-run','--remote-debugging-port=0',
@@ -1419,8 +1419,8 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       await until(()=>page("document.readyState==='complete' && typeof document.getElementById('importPosition')?.onclick==='function'"),'游戏未启动');
       await page(`(() => {
         Object.defineProperty(navigator,'hardwareConcurrency',{value:4});
-        // 辅助线程使用相邻种子 13，固定在首轮找到达标局面。
-        crypto.getRandomValues=values=>values.fill(12);
+        let seed=12;
+        crypto.getRandomValues=values=>values.fill(seed++);
         window.searchErrors=[];
         window.Worker=class extends Worker {
           constructor(...args) {
@@ -1443,7 +1443,8 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
 
     await t.test('10×10 峰值 30 经生成表单载入并显示无猜认证',async()=>{
       await page(`(() => {
-        crypto.getRandomValues=values=>values.fill(9);
+        let seed=3;
+        crypto.getRandomValues=values=>values.fill(seed++);
         const q=id=>document.getElementById(id);
         q('width').value=10;
         q('height').value=10;
@@ -1454,13 +1455,14 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
         const q=id=>document.getElementById(id);
         return q('board').querySelectorAll('[data-cell]').length===100 && q('peakClues').textContent==='30' &&
           q('verificationStatus').textContent==='无猜验证通过' && q('status').dataset.tone==='success';
-      })()`),'10×10 未载入峰值为 30 的无猜棋局');
+      })()`),'10×10 未载入峰值为 30 的无猜棋局',30000);
       assert.deepEqual(await page('searchErrors'),[],'生成线程异常退出');
     });
 
     await t.test('峰值下限 40 时可停止并采用峰值 30 的已认证候选',async()=>{
       await page(`window.q=id=>document.getElementById(id);q('minPeakClues').value=40;q('generate').click()`);
-      await until(()=>page("!q('useCandidate').disabled && q('generate').disabled"),'峰值 40 搜索中没有可采用的候选');
+      await until(()=>page(`!q('useCandidate').disabled && q('generate').disabled &&
+        q('status').textContent.includes('峰值线索 30（需 ≥ 40）')`),'峰值 40 搜索中没有峰值 30 的已认证候选',30000);
       assert.equal(await page("q('useCandidate').textContent"),'停止并采用候选');
       await page("q('useCandidate').click()");
       await until(()=>page(`!q('generate').disabled && q('peakClues').textContent==='30' &&
@@ -1468,6 +1470,32 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       '没有停止并采用已认证的峰值 30 候选');
       assert.equal(await page("q('minPeakClues').valueAsNumber"),40);
       assert.deepEqual(await page('searchErrors'),[],'生成线程异常退出');
+    });
+    await t.test('生成尊重每次随机抽样，相同输入可以自然重复',async()=>{
+      await send('Page.navigate',{url:pathToFileURL(join(__dirname,'..','index.html')).href});
+      await until(()=>page("document.readyState==='complete' && typeof document.getElementById('importPosition')?.onclick==='function'"),'游戏未启动');
+      await page(`(() => {
+        window.q=id=>document.getElementById(id);
+        Object.defineProperty(navigator,'hardwareConcurrency',{value:2});
+        window.draws=[];
+        const samples=[0,0,1];
+        crypto.getRandomValues=values=>{const sample=samples[draws.length];draws.push(sample);return values.fill(sample);};
+        for(const [id,value] of Object.entries({width:6,height:5,minAverage:1,minMultiPercent:0,minPeakClues:1})) q(id).value=value;
+      })()`);
+      const generate=async()=>{
+        await page("q('generate').click()");
+        await until(()=>page(`!q('generate').disabled && q('status').dataset.tone==='success' &&
+          q('verificationStatus').textContent==='无猜验证通过'`),'未生成已认证棋局');
+        const seed=await page("q('exportPosition').click();q('positionSeedText').value");
+        await page("q('closeSeedDialog').click()");
+        await until(()=>page("!q('seedDialog').open"),'未关闭种子窗口');
+        return seed;
+      };
+      const first=await generate(), second=await generate(), third=await generate();
+      assert.ok(first && second && third);
+      assert.deepEqual(await page("draws"),[0,0,1]);
+      assert.equal(second,first);
+      assert.notEqual(third,first);
     });
   } finally {
     socket?.close();

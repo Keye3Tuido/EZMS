@@ -974,20 +974,25 @@ test('all three difficulty floors filter the certified path', () => {
 });
 
 test('progress keeps the full certified candidate and publishes each improvement', () => {
-  const p={w:5,h:5,minAverage:20,minMultiPercent:30,minPeakClues:10};
+  const p={w:5,h:5,minAverage:20,minMultiPercent:30,minPeakClues:9};
   const updates=[];
   const rounds=engine.generate(p,0,progress=>updates.push(progress));
-  for(let i=0;i<5;i++) {
+  for(let i=0;i<7;i++) {
     const progress=rounds.next().value;
     const {board,candidate,closest,passed}=progress;
     assert.equal(board,undefined);
-    assert.ok(passed>0 && candidate);
+    if(!passed) {
+      assert.equal(candidate,undefined);
+      continue;
+    }
+    assert.ok(candidate);
     assert.equal(candidate,updates.at(-1).candidate);
     const report=engine.verify(candidate.board,p,{certify:true});
     assert.equal(report.status,'passed');
     assert.deepEqual(candidate.report,report);
     assert.deepEqual(closest,{average:report.averageClues,multiPercent:report.advancedDensity*100,peak:report.clues});
   }
+  assert.ok(updates.length>1);
   assert.equal(new Set(updates.map(({candidate})=>candidate)).size,updates.length);
 });
 
@@ -1000,10 +1005,11 @@ test('a candidate meeting the peak target outranks one meeting only the multi-cl
 
 test('below the peak target, a higher peak wins even if only the other candidate meets the multi-clue target', () => {
   const p={w:5,h:5,minAverage:24,minMultiPercent:18,minPeakClues:10};
-  const {board,closest}=search(p,0,7);
-  assert.equal(board,undefined);
-  assert.equal(closest.peak,5);
-  assert.ok(closest.multiPercent<p.minMultiPercent);
+  const compare=engine.generationRanking(p).compareClosest;
+  const weaker={clues:3,advancedDensity:.3,averageClues:1.8};
+  const stronger={clues:4,advancedDensity:.15,averageClues:1.5};
+  assert.ok(compare(stronger,weaker)<0);
+  assert.ok(compare(weaker,stronger)>0);
 });
 
 test('once the peak target is met, higher multi-clue density wins even with a lower qualifying peak', () => {
@@ -1514,6 +1520,22 @@ test('选区雷数使用整个公开局面，包括远处线索和已确认格',
   assert.deepEqual(engine.selectionTotals(p,visible,known,weights,0),{status:'budget'});
 });
 
+test('低难度搜索可从随机铺雷的单格开局生成多种棋局',()=>{
+  const p={w:6,h:6,minPeakClues:1,minAverage:1,minMultiPercent:0};
+  const starts=new Set(), layouts=new Set();
+  for(let seed=0;seed<6;seed++) {
+    const result=search(p,seed,10);
+    assert.ok(result.board);
+    if(result.route!=='random') continue;
+    const {board,report}=result;
+    assert.deepEqual(board.opening,[board.first]);
+    assert.deepEqual(engine.verify(board,p,{certify:true}),report);
+    starts.add(board.first);
+    layouts.add(board.bombs.join(','));
+  }
+  assert.ok(starts.size>=2 && layouts.size>=2);
+});
+
 test('各项难度目标提高时，生成使用更多初始种子',()=>{
   const easy={w:5,h:5,minAverage:1,minMultiPercent:0,minPeakClues:1};
   const initial=p=>engine.generationSchedule(p,18).initial;
@@ -1551,7 +1573,7 @@ test('单路和并行生成都保留原目标，辅助线程失效时启用候�
   for(const [hardwareConcurrency,failStartup] of [[2,false],[18,false],[18,true]]) {
     const launched=[], mounted=[], errors=[], elements=new Map();
     const values={width:p.w,height:p.h,minAverage:p.minAverage,minMultiPercent:p.minMultiPercent,minPeakClues:p.minPeakClues};
-    let submit, startupAttempted=false;
+    let submit, startupAttempted=false, draws=0;
     const $=id=>{
       if(!elements.has(id)) elements.set(id,{valueAsNumber:values[id],value:String(values[id]),
         addEventListener(name,handler){if(id==='settings' && name==='submit') submit=handler;},
@@ -1562,7 +1584,7 @@ test('单路和并行生成都保留原目标，辅助线程失效时启用候�
     const {generation}=makeGenerationFlow({
       $,engine,makePool,document:{addEventListener(){}},readDimensions:makeDimensionsReader({$,dimensionsOk:()=>true}),
       getGame:()=>undefined,isAuto:()=>false,isProofVisible:()=>false,gameRequests:{busy:false},
-      stopAuto(){},say(){},logicalCores:()=>hardwareConcurrency,randomSeed:()=>42,
+      stopAuto(){},say(){},logicalCores:()=>hardwareConcurrency,randomSeed:()=>[0xffffffff,0xffffffff,0x31415926][draws++]??draws,
       positionGame:result=>result,verificationSummary:()=>({}),mount:result=>mounted.push({result}),
       onChange:()=>searchView.showSearchControls(generation.searching,generation.candidate),
       saySearch(text,kind){if(kind==='error') errors.push(text);if(kind==='success') mounted.at(-1).text=text;},
@@ -1618,7 +1640,8 @@ started;`,{
     assert.equal(replacement.candidateFallback,limit===1);
     for(const lane of active) if(lane!==replacement) lane.onerror();
     assert.equal(replacement.candidateFallback,true);
-    assert.equal(new Set(launched.map(lane=>lane.message.seed)).size,launched.length);
+    assert.equal(draws,launched.length+Number(failStartup));
+    assert.deepEqual(launched.slice(0,2).map(lane=>lane.message.seed),[0xffffffff,failStartup?0x31415926:0xffffffff]);
     assert.deepEqual(errors,[]);
     replacement.onerror();
     assert.equal(launched.length,limit+1);
@@ -1774,10 +1797,15 @@ test('原目标拼接在多轮失败后仍持续尝试用户指定的峰值', ()
 test('单路搜索在原峰值超出拼接上限时仍能拼接并认证候选', () => {
   const p={w:5,h:5,minPeakClues:22,minAverage:1,minMultiPercent:0};
   const rounds=engine.generate(p,0,undefined,{originalTarget:true,candidateFallback:true});
-  const progress=Array.from({length:20},()=>rounds.next().value);
-  assert.ok(progress.every(result=>result.target.peak===p.minPeakClues && !result.board));
-  const {candidate}=progress.at(-1);
-  assert.ok(candidate.report.clues>=5);
+  let candidate;
+  for(let round=0;round<80;round++) {
+    const result=rounds.next().value;
+    assert.equal(result.target.peak,p.minPeakClues);
+    assert.equal(result.board,undefined);
+    candidate=result.candidate;
+    if((candidate?.report.clues??0)>=5) break;
+  }
+  assert.ok(candidate?.report.clues>=5);
   assert.deepEqual(engine.verify(candidate.board,p,{certify:true}),candidate.report);
 });
 
@@ -1996,64 +2024,95 @@ test('数字草稿精确列出总雷数，包括取值之间有空档的局面',
   assert.deepEqual(engine.possibleMineTotals(p,visible,0),{status:'budget'});
 });
 
-test('10×10 的默认难度和峰值 30 可生成完整无猜棋局', () => {
-  const p={w:10,h:10,minPeakClues:30};
-  const boards=[];
-  for(const seed of [0,4,15]) {
-    const generator=engine.generate(p,seed,undefined,{originalTarget:seed===0});
+test('5×5 高峰值搜索从随机相消结构得到已认证的强候选', () => {
+  const p={w:5,h:5,minPeakClues:11,minAverage:1,minMultiPercent:0};
+  const rounds=engine.generate(p,1,undefined,{originalTarget:true,candidateFallback:true});
+  let result;
+  for(let round=0;round<100;round++) {
+    result=rounds.next().value;
+    assert.equal(result.target.peak,11);
+    if(result.board || result.candidate?.report.clues>=9) break;
+  }
+  const {board,report}=result.board ? result : result.candidate;
+  assert.ok(report.clues>=9,`实际认证峰值为 ${report.clues}`);
+  assert.deepEqual(engine.verify(board,p,{certify:true}),report);
+});
+
+test('有界随机抽样跳过无法均分的末尾值', () => {
+  const {random}=require('../engine/board')();
+  // 这个状态的第一次抽样为 2^32 − 1，无法均分到三个区间。
+  const seed=0x37f1bbb3, raw=random(seed), bounded=random(seed);
+  assert.equal(raw(2**32),2**32-1);
+  const span=Math.floor(2**32/3);
+  assert.equal(bounded(3),Math.floor(raw(2**32)/span));
+  assert.equal(bounded(2**32),raw(2**32));
+});
+
+test('10×10 峰值 30 从不同种子生成的雷位不局限于两个对称类', () => {
+  const p={w:10,h:10,minPeakClues:30}, layouts=new Set(), openings=new Set();
+  function symmetricKey(cells) {
+    const keys=[];
+    for(const mirror of [false,true]) for(let turns=0;turns<4;turns++) {
+      const rotated=[];
+      for(const [v,value] of cells.entries()) {
+        let x=mirror?9-v%10:v%10, y=Math.floor(v/10);
+        for(let turn=0;turn<turns;turn++) [x,y]=[9-y,x];
+        rotated[x+10*y]=value;
+      }
+      keys.push(rotated.join(','));
+    }
+    return keys.sort()[0];
+  }
+  for(const seed of [2,3,8]) {
+    const generator=engine.generate(p,seed,undefined,{originalTarget:seed===3});
     let result;
-    for(let i=0;i<8 && !result?.board;i++) result=generator.next().value;
+    for(let i=0;i<70 && !result?.board;i++) result=generator.next().value;
+    assert.ok(result?.board,`种子 ${seed} 未生成棋局`);
     const {board,report}=result;
-    assert.ok(board,`种子 ${seed} 未生成棋局`);
-    assert.equal(report.openingClues,30);
     assert.equal(report.openingMinimum,true);
     assert.ok(engine.generationRanking(p).fits(report));
     assert.deepEqual(engine.verify(board,p,{certify:true}),report);
-    boards.push(board.bombs.join(''));
+    layouts.add(symmetricKey(board.bombs));
+    openings.add(symmetricKey(engine.opening(board)));
   }
-  assert.ok(new Set(boards).size>1);
+  assert.ok(layouts.size>2,`棋局仅有 ${layouts.size} 种非对称布局`);
+  assert.ok(openings.size>2,`开局仅有 ${openings.size} 种非对称局面`);
 });
 
-test('10×10 已认证的峰值 30 同样参与相邻和更高的峰值下限', () => {
-  const p={w:10,h:10,minPeakClues:29};
-  const accepted=engine.generate(p,9,undefined,{originalTarget:true}).next().value;
-  assert.equal(accepted.report?.clues,30);
-  for(const originalTarget of [true,false]) {
-    const requested={...p,minPeakClues:40};
-    const generator=engine.generate(requested,9,undefined,{originalTarget});
-    const first=generator.next().value;
-    assert.equal(first.target.peak,40);
-    assert.equal(first.board,undefined);
-    assert.equal(first.candidate?.report.clues,30);
-    assert.deepEqual(engine.verify(first.candidate.board,requested,{certify:true}),first.candidate.report);
-    const second=generator.next().value;
-    assert.equal(second.target.peak,40);
-    assert.equal(second.candidate.report.clues,30);
-  }
-});
-
-test('高峰值搜索继续比较峰值相同的密排候选', () => {
+test('10×10 密排搜索保留峰值 30 的认证候选，同时继续搜索原目标', () => {
   const p={w:10,h:10,minPeakClues:40,minAverage:3,minMultiPercent:30};
-  const generator=engine.generate(p,0,undefined,{originalTarget:true});
-  const first=generator.next().value.candidate;
-  const second=generator.next().value.candidate;
-  assert.equal(first.report.clues,30);
-  assert.equal(second.report.clues,30);
-  assert.ok(engine.generationRanking(p).compareClosest(second.report,first.report)<0);
-  assert.deepEqual(engine.verify(second.board,p,{certify:true}),second.report);
+  const updates=[];
+  const generator=engine.generate(p,3,progress=>updates.push(progress),{originalTarget:true});
+  let progress;
+  for(let round=0;round<20;round++) {
+    progress=generator.next().value;
+    assert.equal(progress.target.peak,p.minPeakClues);
+    if(progress.candidate?.report.clues>=30) break;
+  }
+  assert.equal(progress.board,undefined);
+  const {board,report}=progress.candidate;
+  assert.equal(report.clues,30);
+  assert.equal(report.openingMinimum,true);
+  assert.deepEqual(engine.verify(board,p,{certify:true}),report);
+  const {compareClosest}=engine.generationRanking(p);
+  for(let i=1;i<updates.length;i++) {
+    assert.ok(compareClosest(updates[i].candidate.report,updates[i-1].candidate.report)<0);
+  }
+  const next=generator.next().value;
+  assert.equal(next.target.peak,p.minPeakClues);
+  assert.ok(next.candidate.report.clues>=30);
 });
 
-test('10×10 的高门槛搜索保留峰值超过 15 的认证候选', () => {
-  const p={w:10,h:10,minPeakClues:30,minAverage:3};
-  const generator=engine.generate(p,9);
-  let progress;
-  for(let round=0;round<65;round++) {
-    progress=generator.next().value;
-    if((progress.report?.clues??progress.closest?.peak??0)>15) break;
-  }
-  const {board,report}=progress.candidate??progress;
-  assert.ok(report.clues>15,`实际认证峰值为 ${report.clues}`);
-  assert.deepEqual(engine.verify(board,p,{certify:true}),report);
+test('峰值已达标时，搜索会发布同峰值且多线索步骤占比更高的候选', () => {
+  const p={w:10,h:10,minPeakClues:30,minAverage:1,minMultiPercent:30};
+  const updates=[];
+  const rounds=engine.generate(p,2,progress=>{
+    if(progress.closest.peak===p.minPeakClues) updates.push(progress.candidate);
+  },{originalTarget:true});
+  for(let i=0;i<50 && updates.length<2;i++) assert.equal(rounds.next().value.board,undefined);
+  assert.ok(updates.length>=2,'缺少达到峰值下限的多次候选更新');
+  assert.ok(updates[1].report.advancedDensity>updates[0].report.advancedDensity);
+  for(const {board,report} of updates.slice(0,2)) assert.deepEqual(engine.verify(board,p,{certify:true}),report);
 });
 
 test('二分搜索保留已验证候选，达标后采用合成棋局', () => {

@@ -1,6 +1,6 @@
 'use strict';
 
-function makeMinesGeneration(board,model,inference,makeComposition=makeClueComposition) {
+function makeMinesGeneration(board,model,inference,makeComposition=makeClueComposition,makeCompact=makeCompactCancellation) {
   const {range,adj,random,candidate,reveal,opening}=board;
   const {equivalentGroups,constraints,transferRows,classifyRows}=model;
   const {elementary,overlapProof,analyze,minimizeMove,openingProof,batchMove,
@@ -23,6 +23,7 @@ function makeMinesGeneration(board,model,inference,makeComposition=makeClueCompo
   }
 
   const {composeClues,growClues}=makeComposition({random});
+  const compactCancellation=makeCompact(board,model,inference);
 
   function usesAllClues(sources,givens) {
     return sources?.length===givens.length && givens.every(v=>sources.includes(v));
@@ -664,13 +665,6 @@ function makeMinesGeneration(board,model,inference,makeComposition=makeClueCompo
     return {minAverage:1.2,minMultiPercent,minPeakClues:2};
   }
 
-  // A signed stencil fixes only the cells that survive cancellation.
-  // The second shape leaves one extra clue open to constrain later marks.
-  const compactStencils=[
-    {total:1, weights:[[3,-1],[4,1],[5,-1],[10,1],[14,-1],[16,-1],[20,-1],[22,1],[23,-1]], anchors:[[12,1],[13,0],[18,0]]},
-    {total:2, weights:[[1,0],[3,-2],[5,-2],[10,2],[14,-1],[16,-2],[19,-1],[20,-2],[22,2],[23,-2]], anchors:[[12,1],[18,0]]},
-  ];
-
   function squareTransform(size,rotation,mirror) {
     return v=>{
       let x=v%size,y=Math.floor(v/size);
@@ -680,88 +674,111 @@ function makeMinesGeneration(board,model,inference,makeComposition=makeClueCompo
     };
   }
 
-  function* compactCancellation(ns,seed,mines,round,shape) {
-    const r=random(seed);
-    const transform=squareTransform(5,r(4),r(2));
-    // On a 5x5 board the total can cancel overlapping clues that do not
-    // fit the disjoint two-cell joints of the even-ring construction.
-    const pattern=compactStencils[shape], stencil=pattern.weights.slice();
-    if(round%3===0) {
-      const i=r(stencil.length), [v,k]=stencil[i];
-      const neighbors=ns[v].filter(u=>!stencil.some(([s])=>s===u));
-      if(neighbors.length) stencil[i]=[neighbors[r(neighbors.length)],k];
-    }
-    const givens=stencil.map(([v])=>transform(v)), revealed=new Set(givens);
-    const unknown=range(ns.length).filter(v=>!revealed.has(v));
-    const coefficients=new Int8Array(ns.length).fill(pattern.total);
-    for(const [i,v] of givens.entries()) for(const u of ns[v]) coefficients[u]+=stencil[i][1];
-    const cancelled=unknown.filter(v=>!coefficients[v]);
-    const forced=unknown.filter(v=>coefficients[v]);
-    if(!forced.length || cancelled.length<5) return;
-    const anchors=new Map(pattern.anchors.map(([v,value])=>[transform(v),value])), seen=new Set();
-    for(let trial=0;trial<96;trial++) {
-      const bombs=Array(ns.length).fill(false), flip=r(2);
-      for(const v of forced) bombs[v]=Boolean(Number(coefficients[v]<0)^flip);
-      // The overlapping three-clue region gives the batch a first move;
-      // the total and surrounding clues are needed for other cells.
-      for(const v of cancelled) {
-        bombs[v]=Boolean((round%3===0 ? r(2) : anchors.get(v)??r(2))^flip);
+  // 交替加减密排数字，让四方交叠尽量相消。系数不为零的格由极值决定，
+  // 相消格按本轮随机密度铺雷。首步和后续全部由独立的技巧回放认证。
+  function denseOpeningSearch(p,ns,seed,peak) {
+    const r=random(seed), cells=range(ns.length), marks=new Set();
+    function geometry() {
+      const transform=squareTransform(p.w,r(4),r(2));
+      const columns=Math.floor(p.w/2)+1, rows=Math.floor(p.h/2);
+      const middle=Math.floor((columns-2)/2);
+      const shortGap=r(8) ? middle : r(columns-1);
+      const offset=r(2), givens=[], signs=[];
+      let x=0;
+      for(let column=0;column<columns;column++) {
+        for(let row=0;row<rows;row++) {
+          givens.push(transform(x+p.w*(2*row+offset)));
+          signs.push((row+column)%2?1:-1);
+        }
+        x+=column===shortGap?1:2;
       }
-      const count=bombs.filter(Boolean).length;
-      if(mines!=null && count!==mines || count<2 || count>=unknown.length-1) continue;
-      const key=bombs.map(Number).join('');
-      if(seen.has(key)) continue;
-      seen.add(key);
-      const clues=ns.map(row=>row.reduce((sum,v)=>sum+Number(bombs[v]),0));
-      const visible=clues.map((clue,v)=>revealed.has(v)?clue:-1);
-      const {rows}=constraints({mines:count},visible,new Set(),ns);
-      if(rows.length<10 || elementary(rows,()=>true)) continue;
-      yield {w:5,h:5,ns,mines:count,seed,first:givens[0],opening:givens,bombs,clues};
-    }
-  }
-
-  // 两种密排开局通过同一个带多方共享格的相消结构，把首步推理接到不同的续局。
-  // o 是已开的数字，* 是雷，. 是未开的安全格。最后仍由公开推理逐步认证。
-  const denseTransferPeak=30;
-  const denseTransferStencils=[[
-    'o.o*oo.o.o',
-    '*.*..*.***',
-    'o*o.oo.o*o',
-    '*.*.*..*.*',
-    'o.o.oo*o*o',
-    '**..*..*.*',
-    'o*o.oo.o.o',
-    '...**.**.*',
-    'o.o.oo*o*o',
-    '.***.*...*',
-  ],[
-    'o.o*oo*o.o',
-    '***.**.**.',
-    'o.o*oo.o.o',
-    '..*.*.**..',
-    'o*o*oo*o.o',
-    '**..*....*',
-    'o*o.oo.o.o',
-    '*..*..****',
-    'o.o.oo*o.o',
-    '.**..*...*',
-  ]];
-
-  function* denseTransferOpenings(p,ns,seed,round) {
-    const r=random(seed), first=r(denseTransferStencils.length), orientation=(r(8)+round-1)%8;
-    const transform=squareTransform(p.w,orientation%4,orientation>=4);
-    for(let i=0;i<denseTransferStencils.length;i++) {
-      const cells=denseTransferStencils[(i+first)%denseTransferStencils.length].join('');
-      const bombs=Array(ns.length).fill(false), opening=[];
-      let mines=0;
-      for(let v=0;v<cells.length;v++) {
-        if(cells[v]==='o') opening.push(transform(v));
-        if(cells[v]==='*') {bombs[transform(v)]=true;mines++;}
+      if(r(8)===0) {
+        const i=r(givens.length), neighbors=ns[givens[i]].filter(v=>!givens.includes(v));
+        if(neighbors.length) givens[i]=neighbors[r(neighbors.length)];
       }
-      if(p.mines!=null && p.mines!==mines) continue;
-      const clues=ns.map(row=>row.reduce((sum,v)=>sum+Number(bombs[v]),0));
-      yield {w:p.w,h:p.h,ns,mines,seed,first:opening[0],opening,bombs,clues};
+      const open=new Set(givens), coefficients=new Int8Array(ns.length);
+      const memberships=cells.map(()=>[]);
+      for(const [i,v] of givens.entries()) for(const u of ns[v]) {
+        coefficients[u]+=signs[i];
+        memberships[u].push(i);
+      }
+      const joints=new Map();
+      for(const v of cells) if(!open.has(v) && coefficients[v]===0) {
+        const key=memberships[v].join(',');
+        if(!joints.has(key)) joints.set(key,[]);
+        joints.get(key).push(v);
+      }
+      const groups=[...joints.values()];
+      return {givens,open,coefficients,joints:groups,free:groups.flat()};
     }
+    function sample(shape) {
+      const {open,coefficients,joints,free}=shape, sign=r(2)?1:-1;
+      const bombs=cells.map(v=>!open.has(v) && coefficients[v]*sign<0);
+      const fixed=bombs.filter(Boolean).length;
+      const density=36+r(19);
+      for(const group of joints) {
+        if(group.length===2 && r(4)) bombs[group[r(2)]]=true;
+        else for(const v of group) bombs[v]=r(100)<density;
+      }
+      if(p.mines!=null) {
+        if(p.mines<fixed || p.mines>fixed+free.length) return;
+        let count=bombs.filter(Boolean).length;
+        while(count!==p.mines) {
+          const add=count<p.mines, available=free.filter(v=>bombs[v]!==add);
+          bombs[available[r(available.length)]]=add;
+          count+=add?1:-1;
+        }
+      }
+      return bombs;
+    }
+    function makeCandidate(shape,bombs) {
+      const {givens,open,coefficients}=shape;
+      const mines=bombs.filter(Boolean).length;
+      if(!mines || mines>=ns.length-givens.length) return;
+      const clues=ns.map(row=>row.filter(v=>bombs[v]).length);
+      if(givens.some(v=>!clues[v])) return;
+      const board={w:p.w,h:p.h,ns,mines,seed,first:givens[0],opening:givens,bombs,clues};
+      const visible=clues.map((clue,v)=>open.has(v)?clue:-1);
+      const rows=constraints({mines},visible,marks,ns);
+      if(rows.invalid || elementary(rows.rows,()=>true)) return;
+      const move=analyze({...p,mines},visible,marks,{ns}).move;
+      if(!move || move.sources.length<peak-1) return;
+      // 先跳过造局时已知的极值步骤，廉价检查后继能否继续。
+      // 即使筛选通过，发放前也必须从实际开局重新验证。
+      const proven=new Set();
+      for(const v of cells) if(!open.has(v) && coefficients[v] && bombs[v]) proven.add(v);
+      for(const v of cells) if(!open.has(v) && coefficients[v] && !bombs[v]) reveal(board,visible,v,proven);
+      const replay=verify(board,p,{visible,marks:proven,measureDifficulty:false,useTotal:true});
+      return {board,replay};
+    }
+    let shape, best, round=0;
+    function* candidates() {
+      if(round++%4===0) {shape=geometry();best=undefined;}
+      for(let i=0;i<10;i++) {
+        let bombs;
+        if(best && i%3!==0) {
+          bombs=best.board.bombs.slice();
+          const pool=shape.free;
+          if(!pool.length) continue;
+          const first=pool[r(pool.length)];
+          if(p.mines!=null) {
+            const other=pool.filter(v=>bombs[v]!==bombs[first]);
+            if(!other.length) continue;
+            const second=other[r(other.length)];
+            [bombs[first],bombs[second]]=[bombs[second],bombs[first]];
+          } else {
+            bombs[first]=!bombs[first];
+            if(r(3)===0) {const second=pool[r(pool.length)];bombs[second]=!bombs[second];}
+          }
+        } else bombs=sample(shape);
+        const trial=bombs && makeCandidate(shape,bombs);
+        if(!trial) continue;
+        const fraction=({board,replay})=>replay.opened/(ns.length-board.mines);
+        if(!best || fraction(trial)>fraction(best) || fraction(trial)===fraction(best) && r(2)===0) best=trial;
+        if(trial.replay.status==='passed') yield trial;
+      }
+    }
+    return candidates;
   }
 
   function difficultyDefaults() {
@@ -1076,6 +1093,11 @@ function makeMinesGeneration(board,model,inference,makeComposition=makeClueCompo
     const composeSeed=seed^0x2795;
     const composeNext=composeClueSearch(p,composeSeed,composeClues,{originalTarget});
     const composeFallback=originalTarget ? composeClueSearch(p,composeSeed) : undefined;
+    const densePeak=(Math.floor(p.w/2)+1)*Math.floor(p.h/2);
+    const denseSearch=p.w===10 && p.h===10 && target.peak>=densePeak-1
+      ? denseOpeningSearch(p,ns,seed^0x53ce,densePeak) : null;
+    const compactSearch=p.w===5 && p.h===5 && target.peak>=10 ? compactCancellation(p,ns,seed) : null;
+    const randomTrials=Math.max(0,4-Math.max(target.peak,Math.ceil(target.average*2),2+Math.ceil(target.multiPercent/4)));
     const linkRounds=target.peak>=10 && (target.multiPercent>=20 || target.average>=1.8);
     let passed=0, constructed=0, closest, closestMetrics;
     let continuation, continuationAnchor;
@@ -1124,17 +1146,42 @@ function makeMinesGeneration(board,model,inference,makeComposition=makeClueCompo
     }
     for(let k=1;;k++) {
       const id=r(4294967296), natural=min+r(max-min+1);
-      // 同峰值的密排布局可能有不同的后续难度，仍需比较已认证候选。
-      const denseCanImprove=target.peak<=denseTransferPeak || (closest?.report.clues??0)<=denseTransferPeak;
-      if(k<=8 && p.w===10 && p.h===10 && target.peak>=denseTransferPeak-1 && denseCanImprove) {
-        for(const board of denseTransferOpenings(p,ns,seed,k)) {
-          constructed++;
+      const freeSeed=randomTrials ? random(id^0x4c15) : null;
+      for(let i=0;i<randomTrials;i++) {
+        const board=candidate({...p,mines:p.mines??natural,start:'random',safe:'zero'},freeSeed(4294967296),ns);
+        if(!board) continue;
+        board.opening=[board.first];
+        if(duplicate(board)) continue;
+        constructed++;
+        const report=certify(board,k);
+        if(report.status==='passed' && report.steps && fits(report)) {
+          yield {board,report,target,tried:k,passed,constructed,route:'random'};
+          return;
+        }
+      }
+      if(compactSearch) for(let i=0;i<512;i++) for(const board of compactSearch()) {
+        if(duplicate(board)) continue;
+        constructed++;
+        const report=certify(board,k);
+        if(report.status==='passed' && report.steps && fits(report)) {
+          yield {board,report,target,tried:k,passed,constructed,route:'compact-cancellation'};
+          return;
+        }
+      }
+      if(denseSearch && (closest?.report.clues??0)<=densePeak) {
+        for(const {board} of denseSearch()) {
           if(duplicate(board)) continue;
+          constructed++;
           const report=certify(board,k);
           if(report.status==='passed' && report.steps && fits(report)) {
             yield {board,report,target,tried:k,passed,constructed,route:'dense-transfer'};
             return;
           }
+        }
+        // 密排直接搜索目标档时，每四轮交替一次通用构造。
+        if(target.peak<=densePeak && k%4!==0 && (closest?.report.clues??0)<target.peak) {
+          yield progress(k);
+          continue;
         }
       }
       // 单路定期补做候选拼接，并继续尝试原峰值。原峰值超出容量时可每轮拼接候选。
@@ -1143,19 +1190,6 @@ function makeMinesGeneration(board,model,inference,makeComposition=makeClueCompo
       const primaryComposition=composeNext?.(certifiedPeak);
       const composition=(fallbackRound && composeFallback(certifiedPeak)) || primaryComposition;
       const clueSize=composition?.shape?.givens.length??0;
-      const useStencil=target.peak<=11 || clueSize>=10 && k%4===1;
-      if(p.w===5 && p.h===5 && target.peak>=10 && useStencil && k%4!==0) {
-        const shape=((seed>>>0)+k-1)%compactStencils.length;
-        for(const board of compactCancellation(ns,id,p.mines,k,shape)) {
-          constructed++;
-          if(duplicate(board)) continue;
-          const report=certify(board,k);
-          if(report.status==='passed' && report.steps && fits(report)) {
-            yield {board,report,target,tried:k,passed,constructed,route:'compact-cancellation'};
-            return;
-          }
-        }
-      }
       const dense=random(id^0xd3ab);
       const denseRound=hard && k%4!==0 && k%3!==0;
       const cycleRound=denseRound && !!composition;
@@ -1265,8 +1299,7 @@ function makeMinesGeneration(board,model,inference,makeComposition=makeClueCompo
     }
   }
 
-  // 从全开状态逆向构造。只撤回一个能用余下线索重新证明安全的格。
   return {composeClues,growClues,difficultyDefaults,generationRanking,generationSchedule,composeClueSearch,generate};
 }
 
-if(typeof module!=='undefined') module.exports=(board,model,inference)=>makeMinesGeneration(board,model,inference,require('./clue-composition'));
+if(typeof module!=='undefined') module.exports=(board,model,inference)=>makeMinesGeneration(board,model,inference,require('./clue-composition'),require('./compact-generation'));
