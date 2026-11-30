@@ -84,7 +84,7 @@ function makeGameFeedback(toggle) {
   };
   const Audio=window.AudioContext || window.webkitAudioContext;
   const preference='ms-sound-mode';
-  const masterVolume=2;
+  const masterVolume=4;
   let context, output, resuming, nextMark=0, enabled=!!Audio;
   const pendingSounds=[], activeTones=new Set();
   try { if(localStorage.getItem(preference)==='muted') enabled=false; }

@@ -69,15 +69,15 @@ test('sound starts enabled but the page is silent until interaction; the first c
   assert.deepEqual(ui.starts,[[3,700]]);
 });
 
-test('all cues share double output gain, including after a mute round trip', async () => {
+test('all cues share the configured output gain, including after a mute round trip', async () => {
   const ui=setup();
   ui.click(); await tick();
   const [audio]=ui.contexts;
-  assert.equal(audio.outputGain.value,2);
+  assert.equal(audio.outputGain.value,4);
   ui.switchSound();
   assert.equal(audio.outputGain.value,0);
   ui.switchSound();
-  assert.equal(audio.outputGain.value,2);
+  assert.equal(audio.outputGain.value,4);
   assert.deepEqual(ui.contexts,[audio]);
 });
 
