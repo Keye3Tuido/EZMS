@@ -8,9 +8,9 @@
 
 ## 发布
 
-推送到 `main` 后，GitHub Actions 自动构建签名 APK，组装站点并部署到 GitHub Pages。站点同时发布按版本命名的 APK 和固定下载地址 `ezms.apk`。每次发布沿用同一签名密钥，已安装的用户可以直接覆盖更新。
+推送到 `main` 后，GitHub Actions 会部署网页。工作流将当前 `android/` 与线上 APK 对应的目录内容比较。有变更时构建并发布新的签名 APK。仅更新网页时，工作流沿用线上 APK 文件和版本号。站点同时保留按版本命名的 APK 和固定下载地址 `ezms.apk`。新 APK 沿用同一签名密钥，已安装的用户可以直接覆盖更新。
 
-在 `AndroidManifest.xml` 的 `android:versionName` 中填写新的前两位，第三位保留 `0`。GitHub Actions 会为每个系列创建一个 `apk-version-base/<主版本>.<次版本>` 标签，记录该系列的首个构建编号。首个构建显示 `.0`，后续第三位随工作流运行编号递增，同一次运行重试仍使用原版本。标签用于保留计数起点。应用检查更新所用的内部版本号始终是完整的工作流运行编号。
+在 `AndroidManifest.xml` 的 `android:versionName` 中填写新的前两位，第三位保留 `0`。GitHub Actions 会为每个系列创建一个 `apk-version-base/<主版本>.<次版本>` 标签，记录该系列的首个构建编号。首个构建显示 `.0`，后续有 Android 改动时，第三位按工作流运行编号递增，期间如果只部署过网页，下一次 APK 版本可能跳号。同一次运行重试仍使用原版本。标签用于保留计数起点。应用检查更新所用的内部版本号始终是完整的工作流运行编号。
 
 首次启用时，在仓库的 Settings → Pages 将发布源设为 GitHub Actions，保留域名 `ezms.keye3tuido.site`。在 Settings → Environments 的 `android-signing` 环境配置 `EZMS_ANDROID_RELEASE_KEY_BASE64` 和 `EZMS_ANDROID_RELEASE_CERT_BASE64`，值分别为 `key.pk8` 和 `cert.pem` 的 Base64 内容。此环境只允许 `main` 分支使用。构建将签名文件写入 GitHub 运行器的临时目录，任务步骤结束时清理。
 

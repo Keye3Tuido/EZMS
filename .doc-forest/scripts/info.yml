@@ -1,10 +1,12 @@
 schema_version: '1.0'
 purpose: 组装可分发的静态站点
-contents_summary: 复制网页源码和资源，使用 Android 构建脚本生成页脚指向的安装包。
+contents_summary: 复制网页源码和资源，将构建或沿用的 APK 一并组装进发布目录。
 files:
 - name: android-version-name.sh
   purpose: 使用 Git 标签记录各 APK 版本系列的构建起点，并计算显示版本的第三位
 - name: build-site.sh
   purpose: 生成 GitHub Pages 发布目录，发布按版本命名的签名 APK 和兼容下载入口
+- name: plan-apk-release.py
+  purpose: 对比已发布 APK 的 Android 来源，验证复用文件，并在部署前核对 GitHub 上的 main 最新提交与线上 APK 版本
 - name: stamp-site-release.py
   purpose: 为生成的页面写入发布标识，并生成安卓离线缓存使用的网页版本文件和资源校验清单

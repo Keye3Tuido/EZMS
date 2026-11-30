@@ -7,11 +7,36 @@ on:
 
 concurrency:
   group: ezms-pages
+  queue: max
   cancel-in-progress: false
 
 jobs:
-  version:
+  plan:
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      rebuild: ${{ steps.apk.outputs.rebuild }}
+      version: ${{ steps.apk.outputs.version }}
+      previous: ${{ steps.apk.outputs.previous }}
+      tree: ${{ steps.apk.outputs.tree }}
+      checksum: ${{ steps.apk.outputs.checksum }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare Android source with the published APK
+        id: apk
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/plan-apk-release.py plan >> "$GITHUB_OUTPUT"
+
+  version:
+    needs: plan
+    if: needs.plan.outputs.rebuild == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -25,9 +50,8 @@ jobs:
           name=$(bash scripts/android-version-name.sh)
           printf 'name=%s\n' "$name" >> "$GITHUB_OUTPUT"
 
-  build:
-    needs: version
-    if: github.ref == 'refs/heads/main'
+  apk:
+    needs: [plan, version]
     runs-on: ubuntu-24.04
     environment: android-signing
     permissions:
@@ -41,11 +65,11 @@ jobs:
           distribution: temurin
           java-version: '17'
       # The Ubuntu runner already includes Android Platform 35 and Build Tools 35.0.0.
-      - name: Build signed APK and stage website
+      - name: Build signed APK
         env:
           APK_KEY_BASE64: ${{ secrets.EZMS_ANDROID_RELEASE_KEY_BASE64 }}
           APK_CERT_BASE64: ${{ secrets.EZMS_ANDROID_RELEASE_CERT_BASE64 }}
-          EZMS_VERSION_CODE: ${{ github.run_number }}
+          EZMS_VERSION_CODE: ${{ needs.plan.outputs.version }}
           EZMS_VERSION_NAME: ${{ needs.version.outputs.name }}
         run: |
           : "${APK_KEY_BASE64:?Set EZMS_ANDROID_RELEASE_KEY_BASE64 in the android-signing environment}"
@@ -64,21 +88,77 @@ jobs:
           printf '%s' "$APK_CERT_BASE64" | base64 --decode > "$EZMS_SIGNING_DIR/cert.pem"
           unset APK_KEY_BASE64 APK_CERT_BASE64
           umask 022
-          ./scripts/build-site.sh
+          ./android/build.sh "$RUNNER_TEMP/ezms.apk"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: signed-apk
+          path: ${{ runner.temp }}/ezms.apk
+          if-no-files-found: error
+          overwrite: true
+
+  build:
+    needs: [plan, apk]
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success' &&
+          (needs.apk.result == 'success' ||
+           (needs.plan.outputs.rebuild == 'false' && needs.apk.result == 'skipped')) }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      artifact: ${{ steps.pages.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        if: needs.plan.outputs.rebuild == 'true'
+        with:
+          name: signed-apk
+          path: ${{ runner.temp }}
+      - name: Retrieve the published APK
+        if: needs.plan.outputs.rebuild == 'false'
+        env:
+          PUBLISHED_VERSION: ${{ needs.plan.outputs.version }}
+          PUBLISHED_CHECKSUM: ${{ needs.plan.outputs.checksum }}
+        run: python3 scripts/plan-apk-release.py reuse "$PUBLISHED_VERSION" "$PUBLISHED_CHECKSUM" "$RUNNER_TEMP/ezms.apk"
+      - name: Stage website and APK
+        env:
+          EZMS_PREBUILT_APK: ${{ runner.temp }}/ezms.apk
+          EZMS_VERSION_CODE: ${{ needs.plan.outputs.version }}
+          EZMS_ANDROID_TREE: ${{ needs.plan.outputs.tree }}
+        run: ./scripts/build-site.sh
+      - name: Name the artifact for this build attempt
+        id: pages
+        run: printf 'artifact=github-pages-%s\n' "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@v5
         with:
+          name: ${{ steps.pages.outputs.artifact }}
           path: _site
 
   deploy:
-    needs: build
+    needs: [plan, build]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.build.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify the current main commit and published APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS_VERSION: ${{ needs.plan.outputs.previous }}
+          STAGED_VERSION: ${{ needs.plan.outputs.version }}
+        run: python3 scripts/plan-apk-release.py check "$PREVIOUS_VERSION" "$STAGED_VERSION"
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
+        with:
+          artifact_name: ${{ needs.build.outputs.artifact }}

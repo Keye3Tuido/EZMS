@@ -2,6 +2,8 @@ schema_version: '1.0'
 purpose: 核验领域规则、控制器及真实浏览器交互
 contents_summary: 根目录执行 node --test。控制器测试直接装配公开接口，Chromium 加载本地游戏入口并验证语言、操作与布局场景。
 files:
+- name: apk-release.test.py
+  purpose: 模拟线上 APK 与发布记录，核验网页独立部署、APK 复用以及旧任务重跑保护
 - name: engine.test.cjs
   purpose: 检验区域传递、小盘穷举、线索图拼接、开格、最少线索证明、手动批次、红蓝标记历史与笔迹路径
   depends_on:

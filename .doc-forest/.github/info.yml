@@ -1,3 +1,3 @@
 schema_version: '1.0'
 purpose: 自动构建并发布 EZMS 到 GitHub Pages
-contents_summary: main 分支更新时计算 APK 显示版本，构建签名安装包并与网页一起部署。
+contents_summary: main 分支更新时部署网页。Android 来源有变化时构建签名 APK，否则沿用当前 APK 和版本。发布排队串行执行，重跑不会替换已排队的任务。部署前通过 GitHub 核对待发布提交仍是 main 最新提交。网页发布包按打包尝试命名，部署重试沿用所需的发布包。
