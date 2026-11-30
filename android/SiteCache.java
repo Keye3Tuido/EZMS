@@ -33,6 +33,7 @@ final class SiteCache {
     private static final String GUIDE = "/guide.html";
     private static final Pattern RELEASE_ID = Pattern.compile("[0-9a-f]{64}");
     private static final Pattern ASSET_PATH = Pattern.compile("(?:/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)+");
+    private static final int MAX_VERSION_BYTES = 66;
     private static final int MAX_FILES = 256;
     private static final int MAX_FILE_BYTES = 8 * 1024 * 1024;
     private static final int MAX_SITE_BYTES = 24 * 1024 * 1024;
@@ -66,9 +67,8 @@ final class SiteCache {
         }
 
         Asset get(String key) {
-            // A managed snapshot lists static paths. Keep exact query keys for older archives.
             int query = key.indexOf('?');
-            return assets.get(releaseId != null && query != -1 ? key.substring(0, query) : key);
+            return assets.get(query != -1 ? key.substring(0, query) : key);
         }
     }
 
@@ -105,6 +105,29 @@ final class SiteCache {
         return primed;
     }
 
+    private static boolean isCompleteRelease(String releaseId, Map<String, Asset> entries) {
+        if (!isReleaseId(releaseId) || !entries.containsKey(HOME) || !entries.containsKey(GUIDE)) return false;
+        // The release ID hashes the ordered inventory before the generator stamps the two HTML files.
+        String stamp = "\n    <meta name=\"ezms-release\" content=\"" + releaseId + "\">";
+        StringBuilder inventory = new StringBuilder();
+        for (Map.Entry<String, Asset> entry : entries.entrySet()) {
+            String path = entry.getKey();
+            Asset asset = entry.getValue();
+            String digest = asset.digest;
+            if (path.equals(HOME) || path.equals(GUIDE)) {
+                // Preserve the original bytes when removing the ASCII stamp, regardless of text encoding.
+                String html = new String(asset.bytes, StandardCharsets.ISO_8859_1);
+                int head = html.indexOf("<head>");
+                if (head < 0 || !html.startsWith(stamp, head + "<head>".length())) return false;
+                int start = head + "<head>".length();
+                String unstamped = html.substring(0, start) + html.substring(start + stamp.length());
+                digest = sha256(unstamped.getBytes(StandardCharsets.ISO_8859_1));
+            }
+            inventory.append(digest).append(' ').append(path).append('\n');
+        }
+        return releaseId.equals(sha256(inventory.toString().getBytes(StandardCharsets.US_ASCII)));
+    }
+
     synchronized void read() throws IOException {
         if (primed) return;
         Map<String, Asset> entries = new LinkedHashMap<>();
@@ -112,17 +135,17 @@ final class SiteCache {
             if (zip.size() > MAX_FILES) return;
             int bytes = 0;
             for (ZipEntry entry : Collections.list(zip.entries())) {
+                String path = "/" + entry.getName();
+                if (!ASSET_PATH.matcher(path).matches() || type(path) == null || entries.containsKey(path)) return;
                 try (InputStream in = zip.getInputStream(entry)) {
-                    byte[] data = readAsset(in);
+                    byte[] data = readBytes(in, MAX_FILE_BYTES);
                     bytes += data.length;
                     if (bytes > MAX_SITE_BYTES) return;
-                    entries.put("/" + entry.getName(), new Asset(data));
+                    entries.put(path, new Asset(data));
                 }
             }
-            if (entries.containsKey(HOME) && entries.containsKey(GUIDE)) {
-                String releaseId = zip.getComment();
-                latest = new Snapshot(isReleaseId(releaseId) ? releaseId : null, entries);
-            }
+            String releaseId = zip.getComment();
+            if (isCompleteRelease(releaseId, entries)) latest = new Snapshot(releaseId, entries);
         } catch (IOException e) {
             if (Files.exists(file)) throw e;
         } finally {
@@ -133,10 +156,16 @@ final class SiteCache {
     synchronized void refresh() throws IOException, InterruptedException {
         read();
         Snapshot old = latest;
-        String manifest = new String(download(home.resolve("/ezms-release.txt")), StandardCharsets.UTF_8);
+        String releaseId = new String(download(home.resolve("/ezms-site-version.txt"), MAX_VERSION_BYTES),
+            StandardCharsets.US_ASCII).trim();
+        if (!isReleaseId(releaseId)) throw new IOException("Invalid site version");
+        if (old != null && releaseId.equals(old.releaseId)) return;
+
+        String manifest = new String(download(home.resolve("/ezms-release.txt"), MAX_FILE_BYTES), StandardCharsets.UTF_8);
         String[] lines = manifest.split("\\R");
-        if (lines.length < 3 || lines.length > MAX_FILES + 1 || !isReleaseId(lines[0])) throw new IOException("Invalid site release");
-        String releaseId = lines[0];
+        if (lines.length < 3 || lines.length > MAX_FILES + 1 || !releaseId.equals(lines[0])) {
+            throw new IOException("Site release does not match advertised version");
+        }
         Map<String, String> inventory = new LinkedHashMap<>();
         for (int i = 1; i < lines.length; i++) {
             String[] fields = lines[i].split(" ", 2);
@@ -147,12 +176,6 @@ final class SiteCache {
         }
         if (!inventory.containsKey(HOME) || !inventory.containsKey(GUIDE)) throw new IOException("Incomplete site release");
 
-        if (old != null && releaseId.equals(old.releaseId) && inventory.size() == old.assets.size()
-            && inventory.entrySet().stream().allMatch(entry -> {
-                Asset asset = old.get(entry.getKey());
-                return asset != null && asset.digest.equals(entry.getValue());
-            })) return;
-
         Map<String, Asset> updated = new LinkedHashMap<>();
         List<Callable<Asset>> tasks = new ArrayList<>();
         AtomicInteger bytes = new AtomicInteger();
@@ -161,7 +184,7 @@ final class SiteCache {
             if (asset == null || !asset.digest.equals(digest)) {
                 // The checksum ties every response to the release even when CDN caches disagree.
                 URI url = path.equals(HOME) ? home : home.resolve(path);
-                asset = new Asset(download(url));
+                asset = new Asset(download(url, MAX_FILE_BYTES));
                 if (!asset.digest.equals(digest)) throw new IOException("Release checksum mismatch for " + path);
             }
             if (bytes.addAndGet(asset.bytes.length) > MAX_SITE_BYTES) throw new IOException("Site cache is too large");
@@ -182,11 +205,12 @@ final class SiteCache {
         } finally {
             workers.shutdownNow();
         }
+        if (!isCompleteRelease(releaseId, updated)) throw new IOException("Incomplete site release");
         save(releaseId, updated);
         latest = new Snapshot(releaseId, updated);
     }
 
-    private static byte[] download(URI url) throws IOException {
+    private static byte[] download(URI url, int maxBytes) throws IOException {
         HttpURLConnection connection = (HttpURLConnection) url.toURL().openConnection();
         connection.setConnectTimeout(4000);
         connection.setReadTimeout(5000);
@@ -197,7 +221,7 @@ final class SiteCache {
             int status = connection.getResponseCode();
             if (status != 200) throw new IOException("HTTP " + status + " for " + url.getPath());
             try (InputStream in = connection.getInputStream()) {
-                return readAsset(in);
+                return readBytes(in, maxBytes);
             }
         } finally {
             connection.disconnect();
@@ -219,11 +243,11 @@ final class SiteCache {
         }
     }
 
-    private static byte[] readAsset(InputStream in) throws IOException {
+    private static byte[] readBytes(InputStream in, int maxBytes) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buffer = new byte[8192];
+        byte[] buffer = new byte[Math.min(8192, maxBytes + 1)];
         for (int n; (n = in.read(buffer)) != -1;) {
-            if (out.size() + n > MAX_FILE_BYTES) throw new IOException("Site resource is too large");
+            if (out.size() + n > maxBytes) throw new IOException("Site resource is too large");
             out.write(buffer, 0, n);
         }
         return out.toByteArray();

@@ -1,4 +1,4 @@
-"""Stamp the staged website with a release ID and write its offline resource inventory."""
+"""Stamp the staged website with a release ID and write the version file and offline inventory."""
 
 from hashlib import sha256
 from pathlib import Path
@@ -9,7 +9,7 @@ import sys
 root = Path(sys.argv[1])
 paths = sorted(
     path for path in root.rglob('*')
-    if path.is_file() and path.relative_to(root).as_posix() not in {'CNAME', 'ezms.apk'}
+    if path.is_file() and path.suffix != '.apk' and path.relative_to(root).as_posix() != 'CNAME'
 )
 suffixes = {'.html', '.js', '.mjs', '.css', '.gif', '.svg', '.png', '.webp', '.jpg', '.jpeg'}
 entries = {}
@@ -35,3 +35,4 @@ if sum(map(len, entries.values())) > 24 * 1024**2:
     raise ValueError('Offline cache size limit exceeded')
 manifest = release + '\n' + ''.join(f'{sha256(data).hexdigest()} {name}\n' for name, data in entries.items())
 (root / 'ezms-release.txt').write_text(manifest, encoding='ascii')
+(root / 'ezms-site-version.txt').write_text(release + '\n', encoding='ascii')

@@ -10,7 +10,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  version:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      name: ${{ steps.apk.outputs.name }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Resolve APK display version
+        id: apk
+        run: |
+          name=$(bash scripts/android-version-name.sh)
+          printf 'name=%s\n' "$name" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: version
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     environment: android-signing
@@ -30,7 +46,7 @@ jobs:
           APK_KEY_BASE64: ${{ secrets.EZMS_ANDROID_RELEASE_KEY_BASE64 }}
           APK_CERT_BASE64: ${{ secrets.EZMS_ANDROID_RELEASE_CERT_BASE64 }}
           EZMS_VERSION_CODE: ${{ github.run_number }}
-          EZMS_VERSION_NAME: 1.0.${{ github.run_number }}
+          EZMS_VERSION_NAME: ${{ needs.version.outputs.name }}
         run: |
           : "${APK_KEY_BASE64:?Set EZMS_ANDROID_RELEASE_KEY_BASE64 in the android-signing environment}"
           : "${APK_CERT_BASE64:?Set EZMS_ANDROID_RELEASE_CERT_BASE64 in the android-signing environment}"

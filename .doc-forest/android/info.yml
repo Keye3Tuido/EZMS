@@ -3,14 +3,18 @@ purpose: 供 Android 手机和平板安装的 EZMS 在线网页外壳
 contents_summary: 使用系统 WebView 加载在线站点，保留最近一次完整的网页缓存，并生成供站点分发的签名 APK。
 files:
 - name: AndroidManifest.xml
-  purpose: 声明启动入口、联网权限和支持的 Android 版本
+  purpose: 声明启动入口、联网和通知权限及支持的 Android 版本
+- name: ApkUpdate.java
+  purpose: 读取发布站点的 APK 版本，解析按版本下载和发布切换时的重试地址
+- name: ApkUpdateTest.java
+  purpose: 验证 APK 更新检查只请求版本文件，点击下载可在发布切换时重试
 - name: MainActivity.java
-  purpose: 加载在线入口或已缓存版本，处理站内导航、加载错误和下载完成后的更新提示
+  purpose: 加载在线入口或已缓存版本，处理站内导航、加载错误、更新提示、APK 重试校验及下载完成通知
 - name: README.md
   purpose: 说明发布网页、分发 APK 和保留签名密钥的方式
 - name: SiteCache.java
-  purpose: 依据发布清单校验网页和资源，并原子替换最近一次完整网页缓存
+  purpose: 验证本地缓存完整性，检查网页版本，下载变动资源并完整替换缓存
 - name: SiteCacheTest.java
-  purpose: 验证新旧资源混杂时保留旧缓存及完整发布后的离线重开
+  purpose: 验证版本未变时只检查版本，资源混杂时保留旧缓存，并能离线重开完整新版
 - name: build.sh
   purpose: 从源码生成并核验站点提供的签名 APK

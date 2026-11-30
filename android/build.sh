@@ -26,10 +26,14 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/classes" "$work/dex"
 "$tools/aapt2" compile --dir "$source_dir/res" -o "$work/res.zip"
+version_args=(--replace-version --version-code "${EZMS_VERSION_CODE:-1}")
+if [[ -n ${EZMS_VERSION_NAME:-} ]]; then
+  version_args+=(--version-name "$EZMS_VERSION_NAME")
+fi
 "$tools/aapt2" link -I "$platform" --manifest "$source_dir/AndroidManifest.xml" \
-  --replace-version --version-code "${EZMS_VERSION_CODE:-1}" --version-name "${EZMS_VERSION_NAME:-1.0}" \
-  -o "$work/unsigned.apk" "$work/res.zip"
-"$javac" --release 8 -Xlint:-options -classpath "$platform" -d "$work/classes" "$source_dir/MainActivity.java" "$source_dir/SiteCache.java"
+  "${version_args[@]}" -o "$work/unsigned.apk" "$work/res.zip"
+"$javac" --release 8 -Xlint:-options -classpath "$platform" -d "$work/classes" \
+  "$source_dir/ApkUpdate.java" "$source_dir/MainActivity.java" "$source_dir/SiteCache.java"
 "$tools/d8" --min-api 29 --lib "$platform" --output "$work/dex" "$work"/classes/site/keye3tuido/ezms/*.class
 zip -q -j "$work/unsigned.apk" "$work/dex/classes.dex"
 "$tools/zipalign" -f 4 "$work/unsigned.apk" "$work/aligned.apk"
