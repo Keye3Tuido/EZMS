@@ -35,7 +35,10 @@ test('相同目标的不同最少线索组合仍会比较推导步数',()=>{
   const model=require('../engine/constraints')(require('../engine/board')());
   const {optimize,shortestTree}=makeShortest(model);
   assert.equal(shortestTree(rows.slice(0,3),0,0).steps,2);
-  const result=optimize(rows,[{cell:0,value:0}],Array(7).fill(-1)).proof;
+  const progress=[];
+  const result=optimize(rows,[{cell:0,value:0}],Array(7).fill(-1),proof=>progress.push(proof)).proof;
+  assert.deepEqual(progress.map(proof=>[proof.rows.length,proof.steps]),[[3,2],[3,1]]);
+  assert.equal(progress.at(-1),result);
   assert.deepEqual(result.rows.map(row=>row.source),[3,4,5]);
   assert.equal(result.tree.steps,1);
   assert.equal(result.tree.factors.length,3);
@@ -48,6 +51,31 @@ test('同一组最少线索列出全部新增结论，且每个结论有证书',
   assert.deepEqual(move.safe,[5]);
   assert.deepEqual(move.mines,[7,15]);
   assert.deepEqual(move.shortest.conclusions.map(({cells,value})=>[cells,value]),[[[5],0],[[7,15],1]]);
+});
+
+test('先发布主结论，最终结果补齐同组线索的其他结论',()=>{
+  const {board,visible}=require('../features/seed/codec')(engine.adj).decode(':%6Y%');
+  const progress=[];
+  const result=engine.shortestHint(board,visible,[],[],{
+    onCandidate:value=>progress.push(value),onVerified:value=>progress.push(value),
+  });
+  assert.deepEqual(progress.map(({move,batchPending})=>[move.safe,move.mines,move.provisional,batchPending]),[
+    [[5],[],true,undefined],[[5],[],false,true],
+  ]);
+  assert.deepEqual(result.move.safe,[5]);
+  assert.deepEqual(result.move.mines,[7,15]);
+  assert.equal(result.move.provisional,false);
+});
+
+test('盘面摘要不把临时证实旗子后的 1 条线索当成全局最少',()=>{
+  const p={w:5,h:4,mines:7}, flags=[5,14,0,10,4,6];
+  const visible=[-1,3,-1,1,-1,-1,-1,-1,2,-1,-1,-1,2,1,-1,-1,-1,-1,-1,-1];
+  const quick=engine.playableHint(p,visible,[],flags,{opening:true,preview:true});
+  assert.deepEqual(quick.prior.map(move=>move.sources),[[3,8]]);
+  assert.deepEqual(quick.move.sources,[13]);
+  assert.equal(engine.inspect(p,visible,[],flags).status,'deducible');
+  assert.equal(engine.inspect(p,visible,[],flags).clues,undefined);
+  assert.deepEqual(engine.shortestHint(p,visible,[],flags).move.sources,[3,8,13]);
 });
 
 test('总雷数补齐必选线索后，仍核验恰好用满名额的组合',()=>{

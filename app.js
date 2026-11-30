@@ -14,12 +14,12 @@
   let game;
   let editing=false;
   const proofTargets=new WeakMap(), proofRows=new WeakMap();
-  const {chip,steps,regionChips,proofPreview}=makeProofRenderer({
-    element,format,buildChain:buildProofChain,equivalentGroups:engine.equivalentGroups,proofTargets,proofRows,
+  const {chip,steps,prepareShortestSteps,regionChips,proofPreview}=makeProofRenderer({
+    element,format,equivalentGroups:engine.equivalentGroups,proofTargets,proofRows,
     scrollToTotal:()=>$('totalMines')?.scrollIntoView({block:'nearest'}),
     focusBoardCell:target=>focusBoardCell(game,boardView.buttons,target)
   });
-  const reasonView=makeReasonView({$,element,format,chip,steps,regionChips});
+  const reasonView=makeReasonView({$,element,format,chip,steps,prepareShortestSteps,regionChips});
   const icon = id => `<svg class="icon" aria-hidden="true"><use href="#${id}"/></svg>`;
   const gameView=makeGameControls({$});
   const generationView=makeGenerationView({$,fields});
@@ -54,6 +54,8 @@
   const gameRequests=makeGameRequests({openWorker:openGameWorker,onBusyChange:controls});
   const {ask,cancel:cancelPlayRequest}=gameRequests;
   const shortestRequests=makeGameRequests({openWorker:openGameWorker,onBusyChange:()=>{}});
+  const minimumRequests=makeGameRequests({openWorker:openGameWorker,onBusyChange:()=>{}});
+  const chainRequests=makeGameRequests({openWorker:openWorkerSource,onBusyChange:()=>{},code:proofChainWorkerCode});
 
   function mount(position) {
     stopAuto();
@@ -63,7 +65,7 @@
     selection.reset(game?.selection);
     input.reset(editing); showReason(false);
     clearHint();
-    scheduleVerification();
+    scheduleVerification({keepMinimum:true});
     boardView.mount(game);
     if(!game) {controls();return;}
     render(); controls();
@@ -85,6 +87,11 @@
       updateSelectionReadout();
       updateProofPreview();
     }
+  }
+
+  function renderProof() {
+    batchControls();
+    boardView.renderProof(game,proof.highlight,proof.selectionClues);
   }
 
   function ready() { return !editing && game?.state === 'playing' && !generation.searching; }
@@ -149,9 +156,10 @@
   });
 
   const getGame=()=>game, isEditing=()=>editing, isAuto=()=>round.auto, isProofVisible=()=>proof.visible;
-  const {scheduleVerification,verificationSummary}=makeVerificationController({getGame,isEditing,
+  const verification=makeVerificationController({getGame,isEditing,minimumRequests,
     canUseDraftTotal:()=>editor.canUseDraftTotal(),getDraftTotals:()=>editor.totals,
     calculateDraftTotals:g=>editor.calculateDraftTotals(g),showVerification:()=>proof.showVerification(),controls,openWorker:openGameWorker,makeWorkerCode:makeVerificationWorkerCode});
+  const {scheduleVerification,verificationSummary}=verification;
   const {generation,showDifficultyDefaults,dismissSearchResult,setDifficultyOpen}=makeGenerationFlow({
     $,engine,readDimensions,getGame,isAuto,isProofVisible,openWorker:openGameWorker,onChange:controls,gameRequests,say,saySearch,
     document,makePool:makeGenerationController,logicalCores:()=>navigator.hardwareConcurrency,
@@ -177,10 +185,11 @@
     activateCell:(...args)=>editing ? editor.activateCell(...args) : round.play(...args),play:(...args)=>round.play(...args),
     clearHint:()=>proof.clearHint(),recordManual:(...args)=>round.recordManual(...args),boardView});
   const proof=makeProofController({$,element,viewport,reasonView,proofTargets,proofRows,boardView,boardOverlays,feedback,
-    getGame,isEditing,isAuto,getRun:()=>round.run,getSelectionPreview:()=>selection.preview,
+    getGame,isEditing,canUseDraftTotal,isAuto,getRun:()=>round.run,getSelectionPreview:()=>selection.preview,
     getDefaultSelection:()=>selection.hasWeights?selection.selectionPreview():null,
-    ready,gameRequests,shortestRequests,cancelPlayRequest,next:(...args)=>round.next(...args),stageStep:a=>round.stageStep(a),
-    controls,render,dismissSearchResult,clearSelection,closeReason:()=>showReason(false),closeInk:()=>input.close(),
+    ready,gameRequests,shortestRequests,chainRequests,verification,next:()=>round.next(),
+    previewNext:()=>round.next(false,shortestRequests.ask,true),stageStep:a=>round.stageStep(a),
+    controls,render,renderProof,dismissSearchResult,clearSelection,closeReason:()=>showReason(false),closeInk:()=>input.close(),
     document,makeHoverView:makeProofHoverView,
     compactReason:matchMedia('(max-width: 760px), (pointer: coarse) and (max-width: 1000px)'),
     makeLayout:options=>makeGameToolLayout({...options,radialLayout:makeRadialLayout(),proofLayout:proofWindowLayout})});

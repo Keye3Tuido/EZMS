@@ -330,6 +330,18 @@ test('a known red cross subtracts a mine, but a flag or unchecked marking is not
   assert.deepEqual(engine.inspect(board,visible,[],[],{confirmed:known}),baseline);
 });
 
+test('inspection uses a confirmed mine even when the square is flagged', () => {
+  const p={w:4,h:2,mines:2}, visible=[-1,2,-1,1,-1,-1,2,-1], flags=[2,4,5];
+  for(const opening of [true,false]) {
+    const options={opening,confirmed:[[2,'mine']]};
+    assert.deepEqual(engine.shortestHint(p,visible,[],flags,options).move.sources,[3]);
+    const current=engine.inspect(p,visible,[],flags,options);
+    assert.deepEqual([current.status,current.clues,current.safe,current.mines],['deducible',1,3,0]);
+    assert.equal(engine.inspect(p,visible,[],flags,{opening}).clues,2);
+    assert.equal(engine.inspect(p,visible,[],flags,{opening,confirmed:[[4,'mine']]}).clues,2);
+  }
+});
+
 test('certification does not open a partial round or count it as a solved board', () => {
   const {board,visible}=reviewPosition(6,5,'220122021201112012010010022001');
   const report=engine.verify(board,board,{certify:true,trace:true});
@@ -661,6 +673,10 @@ test('minimum proof replaces an overlong opening certificate and reports exhaust
   const limited=engine.hint(p,visible,marks,new Set(),{opening:true,minimumBudget:0});
   assert.equal(limited.status,'minimum-unavailable');
   assert.equal(limited.move,null);
+  const provisional=engine.hint(p,visible,marks,new Set(),{opening:true,minimumBudget:0,preview:true}).move;
+  assert.equal(provisional.provisional,true);
+  assert.deepEqual([...provisional.safe,...provisional.mines],provisional.vs);
+  assert.equal(provisional.proofs[0].kind,'resolution');
   const shorter=engine.hint(p,visible,marks,new Set(),{opening:true}).move;
   assert.equal(shorter.minimum,true);
   assert.equal(shorter.openingMinimum,true);
@@ -1206,6 +1222,16 @@ test('tall rectangle searches skip empty starting rows and stop when all targets
     assert.deepEqual(format.regions(cells,w,h,visible),groups);
     assert.ok(reads<=maxReads,`expected at most ${maxReads} reads, got ${reads}`);
   }
+});
+
+test('large irregular proof regions cap rectangle work and still cover exactly the selected cells', () => {
+  const w=100,h=100;
+  const cells=Array.from({length:w*h},(_,cell)=>cell).filter(cell=>(cell+Math.floor(cell/w))%3!==0);
+  let reads=0;
+  const visible=new Proxy({}, {get() {reads++;return -1;}});
+  const regions=format.regions(cells,w,h,visible);
+  assert.deepEqual(regions.flat().sort((a,b)=>a-b),cells);
+  assert.ok(reads<=12000,`rectangle search made ${reads} reads`);
 });
 
 test('opening conclusions cover two safe rectangles and one mine rectangle without overlap', () => {

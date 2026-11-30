@@ -7,8 +7,8 @@
   <title>无猜扫雷EZMS</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=12">
   <link rel="stylesheet" href="styles/base.css?v=20261130-1">
-  <link rel="stylesheet" href="features/proof/proof.css?v=20261129-6">
-  <link rel="stylesheet" href="styles/game.css?v=20261201-seed-1">
+  <link rel="stylesheet" href="features/proof/proof.css?v=20261130-1">
+  <link rel="stylesheet" href="styles/game.css?v=20261201-1">
   <link rel="stylesheet" href="styles/fullscreen.css?v=20261130-1">
   <link rel="stylesheet" href="styles/split-screen.css?v=20261129-6">
   <link rel="stylesheet" href="styles/motion.css?v=20261130-1">
@@ -18,27 +18,27 @@
   <script defer src="engine/board.js?v=20261130-1"></script>
   <script defer src="engine/selection-totals.js?v=20261129-1"></script>
   <script defer src="engine/constraints.js?v=20261129-3"></script>
-  <script defer src="engine/shortest-proof.js?v=20261129-1"></script>
+  <script defer src="engine/shortest-proof.js?v=20261130-2"></script>
   <script defer src="engine/proof-techniques.js?v=20261129-1"></script>
-  <script defer src="engine/inference.js?v=20261129-6"></script>
+  <script defer src="engine/inference.js?v=20261201-1"></script>
   <script defer src="engine/clue-composition.js?v=20261129-1"></script>
   <script defer src="engine/compact-generation.js?v=20261130-1"></script>
   <script defer src="engine/generation.js?v=20261130-4"></script>
   <script defer src="engine/index.js?v=20261130-2"></script>
-  <script defer src="board/region-format.js?v=20261130-2"></script>
+  <script defer src="board/region-format.js?v=20261130-3"></script>
   <script defer src="features/proof/region-relations.js?v=20261129-4"></script>
-  <script defer src="features/proof/chain.js?v=20261130-2"></script>
-  <script defer src="features/proof/formula-view.js?v=20261130-8"></script>
+  <script defer src="features/proof/chain.js?v=20261130-3"></script>
+  <script defer src="features/proof/formula-view.js?v=20261130-11"></script>
   <script defer src="features/marking/model.js?v=20261130-5"></script>
   <script defer src="features/marking/view.js?v=20261128-1"></script>
   <script defer src="features/marking/controller.js?v=20261130-5"></script>
   <script defer src="features/seed/codec.js?v=20261126-3"></script>
   <script defer src="shell/feedback.js?v=20261130-5"></script>
   <script defer src="shell/fullscreen.js?v=20261126-10"></script>
-  <script defer src="worker/open-worker.js?v=20261129-1"></script>
-  <script defer src="worker/game-handler.js?v=20261129-1"></script>
+  <script defer src="worker/open-worker.js?v=20261130-1"></script>
+  <script defer src="worker/game-handler.js?v=20261130-3"></script>
   <script defer src="features/generation/search-worker.js?v=20261130-2"></script>
-  <script defer src="features/proof/verification-worker.js?v=20261129-1"></script>
+  <script defer src="features/proof/verification-worker.js?v=20261130-1"></script>
   <script defer src="features/editor/totals-worker.js?v=20261129-1"></script>
   <script defer src="features/selection/totals-worker.js?v=20261129-1"></script>
   <script defer src="features/selection/expression-worker.js?v=20261130-1"></script>
@@ -49,29 +49,29 @@
   <script defer src="board/position-model.js?v=20261129-2"></script>
   <script defer src="features/editor/model.js?v=20261128-1"></script>
   <script defer src="board/region-contour.js?v=20261129-1"></script>
-  <script defer src="board/overlays.js?v=20261129-2"></script>
-  <script defer src="board/view.js?v=20261130-3"></script>
-  <script defer src="features/proof/hover-view.js?v=20261129-1"></script>
-  <script defer src="features/proof/panel-view.js?v=20261129-3"></script>
+  <script defer src="board/overlays.js?v=20261130-1"></script>
+  <script defer src="board/view.js?v=20261130-4"></script>
+  <script defer src="features/proof/hover-view.js?v=20261130-1"></script>
+  <script defer src="features/proof/panel-view.js?v=20261130-6"></script>
   <script defer src="features/game/view.js?v=20261201-1"></script>
   <script defer src="features/generation/view.js?v=20261129-1"></script>
-  <script defer src="features/editor/view.js?v=20261129-1"></script>
+  <script defer src="features/editor/view.js?v=20261130-2"></script>
   <script defer src="features/seed/view.js?v=20261129-1"></script>
   <script defer src="features/selection/view.js?v=20261128-1"></script>
   <script defer src="features/generation/controller.js?v=20261130-2"></script>
-  <script defer src="features/proof/verification.js?v=20261129-1"></script>
-  <script defer src="features/editor/controller.js?v=20261201-2"></script>
+  <script defer src="features/proof/verification.js?v=20261201-5"></script>
+  <script defer src="features/editor/controller.js?v=20261201-3"></script>
   <script defer src="features/seed/dialog.js?v=20261201-8"></script>
   <script defer src="features/selection/controller.js?v=20261130-4"></script>
   <script defer src="board/interaction.js?v=20261130-3"></script>
   <script defer src="features/seed/position-loader.js?v=20261201-3"></script>
-  <script defer src="features/game/controller.js?v=20261130-3"></script>
-  <script defer src="features/proof/controller.js?v=20261129-1"></script>
+  <script defer src="features/game/controller.js?v=20261201-2"></script>
+  <script defer src="features/proof/controller.js?v=20261201-5"></script>
   <script defer src="features/generation/markup.js?v=20261129-1"></script>
   <script defer src="features/editor/markup.js?v=20261129-1"></script>
   <script defer src="features/game/markup.js?v=20261129-1"></script>
   <script defer src="features/selection/markup.js?v=20261129-1"></script>
-  <script defer src="features/proof/markup.js?v=20261129-1"></script>
+  <script defer src="features/proof/markup.js?v=20261130-2"></script>
   <script defer src="features/marking/markup.js?v=20261129-1"></script>
   <script defer src="features/seed/markup.js?v=20261201-3"></script>
   <script defer src="features/proof/launcher.js?v=20261129-1"></script>
@@ -79,7 +79,7 @@
   <script defer src="features/editor/shortcuts.js?v=20261129-1"></script>
   <script defer src="board/dimensions-input.js?v=20261129-1"></script>
   <script defer src="shell/page.js?v=20261129-1"></script>
-  <script defer src="app.js?v=20261201-seed-1"></script>
+  <script defer src="app.js?v=20261201-3"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">

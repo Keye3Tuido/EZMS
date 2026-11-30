@@ -16,16 +16,23 @@ function makeBoardOverlays({$,contour,inkTrails,inkPath}) {
   const proofKinds=['cancelled','positive','negative','element','selection-positive','selection-negative'];
   function paintInk(game,editing) {
     if(!game) return;
+    const red=editing?game.notes.layers.red:game.manual?.marked;
+    const blue=game.notes.layers.blue;
+    if(!red?.size && !blue.size) {
+      if(paintedInk) inkDrawing.replaceChildren();
+      paintedInk='';
+      return;
+    }
     const {w}=game.board, root=$('board'), style=getComputedStyle(root);
     const [axis,tile]=style.gridTemplateColumns.split(' ',2).map(parseFloat);
     const [axisY,height]=style.gridTemplateRows.split(' ',2).map(parseFloat);
     const dx=tile+parseFloat(style.columnGap),dy=height+parseFloat(style.rowGap);
     const left=axis+dx-tile/2, top=axisY+dy-height/2;
     if(!Number.isFinite(left+top)) return;
-    const redCells=editing?game.notes.layers.red.keys():game.manual?.marked.keys()??[];
+    const redCells=red?.keys()??[];
     const covered=([i])=>game.visible[i]<0;
     const visibleRed=new Map([...redCells].map(i=>[i,confirmedInk(game,i,editing)]).filter(covered));
-    const layers=[['red',visibleRed],['blue',[...game.notes.layers.blue].filter(covered)]];
+    const layers=[['red',visibleRed],['blue',[...blue].filter(covered)]];
     const width=parseFloat(style.width), boardHeight=parseFloat(style.height);
     const key=JSON.stringify([w,width,boardHeight,tile,height,dx,dy,left,top,...layers.map(([,ink])=>[...ink])]);
     if(key===paintedInk) return;

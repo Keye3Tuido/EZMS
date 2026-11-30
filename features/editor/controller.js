@@ -73,8 +73,9 @@ function makeEditorController({$,element,icon,editorModel,gameModel,view,seeds,g
       job.worker?.terminate();
       draftTotalsJob=null;
       draftTotals=result;
-      if(result.values?.length===1 && !canUseDraftTotal()) editorModel.setMineCount(g,result.values[0]);
-      scheduleVerification();
+      const changedTotal=result.values?.length===1 && !canUseDraftTotal();
+      if(changedTotal) editorModel.setMineCount(g,result.values[0]);
+      scheduleVerification({keepMinimum:!changedTotal});
       render();
     }
     job.timer=setTimeout(()=>{

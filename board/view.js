@@ -1,10 +1,12 @@
 // 棋盘节点、坐标轴、计时和格子渲染。
 function makeBoardView({$,format,icon,element,feedback,overlays,inkGlyph,selectBoardRectangle}) {
-  let buttons=[], selectionAxes=[];
+  let buttons=[], selectionAxes=[], highlightedCells=new Set(), proofPaint=0;
   const {proofDrawing,inkDrawing,confirmedInk,coefficientDepth}=overlays;
 
   function mount(game) {
     selectionAxes=[];
+    proofPaint++;
+    highlightedCells.clear();
     const root = $('board');
     root.parentElement.hidden = !game;
     root.hidden = !game;
@@ -71,10 +73,54 @@ function makeBoardView({$,format,icon,element,feedback,overlays,inkGlyph,selectB
     $('time').textContent = game?.started == null ? '0' : String(Math.floor(((game.ended ?? Date.now()) - game.started)/1000));
   }
 
+  function proofClasses(highlight,activeSelectionClues) {
+    const clues=new Set(highlight?.sources);
+    for(const cell of activeSelectionClues) clues.add(cell);
+    const safe=new Set(highlight?.safe), mines=new Set(highlight?.mines);
+    const cells=new Set([...clues,...safe,...mines,...(highlight?.weights?.keys()??[])]);
+    cells.delete(-1);
+    return {clues,safe,mines,cells};
+  }
+
+  function paintWeight(button,weight) {
+    const depth=coefficientDepth(weight);
+    const next=depth?`${depth*100}%`:'';
+    if(button.style.getPropertyValue('--hint-depth')!==next) button.style.setProperty('--hint-depth',next);
+  }
+
+  function renderProof(game,highlight,activeSelectionClues) {
+    const paint=++proofPaint;
+    const {clues,safe,mines,cells}=proofClasses(highlight,activeSelectionClues);
+    const changes=[...new Set([...highlightedCells,...cells])];
+    const batchSize=buttons.length>=512 && changes.length>48 ? 32 : changes.length;
+    let index=0;
+    function draw() {
+      if(paint!==proofPaint) return;
+      for(const end=Math.min(index+batchSize,changes.length);index<end;index++) {
+        const cell=changes[index];
+        const button=buttons[cell];
+        if(!button) continue;
+        const answer=game.answers && game.judgment?.state[cell];
+        button.classList.toggle('clue',clues.has(cell));
+        button.classList.toggle('target-safe',safe.has(cell) || answer==='safe');
+        button.classList.toggle('target-mine',mines.has(cell) || answer==='mine');
+        paintWeight(button,highlight?.weights?.get(cell));
+        if(cells.has(cell)) highlightedCells.add(cell);
+        else highlightedCells.delete(cell);
+      }
+      if(index<changes.length) requestAnimationFrame(draw);
+    }
+    $('totalMines').classList.toggle('clue-total',clues.has(-1));
+    if(batchSize<changes.length) requestAnimationFrame(draw);
+    else draw();
+  }
+
   function render(game,editing,highlight,activeSelectionClues,hasTotal=true) {
+    proofPaint++;
     const {board,visible,flags,state,focus} = game;
-    const first=new Set(board.opening), proofClues=new Set(highlight?.sources);
-    const proofSafe=new Set(highlight?.safe), proofMines=new Set(highlight?.mines);
+    const first=new Set(board.opening);
+    const {clues,safe,mines,cells}=proofClasses(highlight,activeSelectionClues);
+    highlightedCells=cells;
     let revealed=0;
     for (const [i,b] of buttons.entries()) {
       const n = visible[i], mine=editing && !game.numbers && board.bombs[i];
@@ -85,15 +131,13 @@ function makeBoardView({$,format,icon,element,feedback,overlays,inkGlyph,selectB
       if (n > 0) marks.push(`n${n}`);
       if (marked) marks.push('flagged');
       if (mine) marks.push('edit-mine');
-      if (proofClues.has(i) || activeSelectionClues.includes(i)) marks.push('clue');
+      if (clues.has(i)) marks.push('clue');
       const answer=game.answers && game.judgment?.state[i];
-      if (proofSafe.has(i) || answer==='safe') marks.push('target-safe');
-      if (proofMines.has(i) || answer==='mine') marks.push('target-mine');
+      if (safe.has(i) || answer==='safe') marks.push('target-safe');
+      if (mines.has(i) || answer==='mine') marks.push('target-mine');
       let body = mine ? icon('mine')+(marked?`<span class="edit-flag">${icon('flag')}</span>`:'') : marked ? icon('flag') : n > 0 || n===0 && editing && game.numbers ? `<span class="cell-number">${n}</span>` : '';
       const confirmed=game.manual?.marked.get(i);
-      const depth=coefficientDepth(highlight?.weights?.get(i));
-      if(depth) b.style.setProperty('--hint-depth',`${depth*100}%`);
-      else if(b.style.getPropertyValue('--hint-depth')) b.style.removeProperty('--hint-depth');
+      paintWeight(b,highlight?.weights?.get(i));
       const red=n<0?confirmedInk(game,i,editing):undefined;
       const blue=n<0?game.notes.layers.blue.get(i):undefined;
       const archived=n<0?game.notes.layers.archivedBlue.get(i):undefined;
@@ -118,7 +162,7 @@ function makeBoardView({$,format,icon,element,feedback,overlays,inkGlyph,selectB
     const total=$('totalMines'), totalText=hasTotal?`${board.mines} 雷`:'— 雷';
     if(total.textContent!==totalText) total.textContent=totalText;
     $('remaining').textContent = !hasTotal?'—':!editing && state === 'won' ? '0' : board.mines-flags.size;
-    $('totalMines').classList.toggle('clue-total', !!highlight?.sources.includes(-1));
+    $('totalMines').classList.toggle('clue-total', clues.has(-1));
     overlays.paintInk(game,editing);
     time(game);
   }
@@ -131,5 +175,5 @@ function makeBoardView({$,format,icon,element,feedback,overlays,inkGlyph,selectB
     }
   }
 
-  return {mount,render,scrollToFocus,showSize,time,updateAxes,get buttons() {return buttons;}};
+  return {mount,render,renderProof,scrollToFocus,showSize,time,updateAxes,get buttons() {return buttons;}};
 }

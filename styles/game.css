@@ -56,8 +56,13 @@ aside .proof-pane {
 .proof-pane .proof-styles { padding: 2px; }
 .proof-pane .proof-styles button { min-height: 26px; padding: 1px 6px; font-size: 12px; }
 .proof-chain-status { margin: 0 0 8px; color: var(--muted); font-size: 12px; }
-.proof { margin: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.proof { margin: 0; min-height: 0; overflow: auto; overflow-anchor: none; overscroll-behavior: contain; }
 .proof-pending { margin: 12px; color: var(--muted); }
+.proof-verification-status { position: sticky; top: 0; z-index: 1; margin: 0; padding: 4px 12px; background: var(--paper); color: var(--muted); font-size: 12px; }
+.proof-verification-status:empty { padding-block: 0; }
+@media (max-height: 180px) {
+  #gameViewport > .proof-pane .proof-verification-status { position: static; }
+}
 .proof-card { border: 0; border-radius: 0; }
 .proof-top { padding: 8px 12px; }
 .proof-top h3 { font-size: 15px; }

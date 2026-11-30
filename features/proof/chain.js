@@ -293,4 +293,12 @@ function buildProofChain(rows,conclusions) {
   });
 }
 
+const proofChainWorkerCode=`
+const compareSharedRegions=${compareSharedRegions.toString()};
+${buildProofChain.toString()}
+onmessage=({data:{rows,conclusions}})=>{
+  try { postMessage({traces:buildProofChain(rows,conclusions)}); }
+  catch { postMessage({status:'error'}); }
+};`;
+
 if(typeof module!=='undefined') module.exports={buildProofChain};

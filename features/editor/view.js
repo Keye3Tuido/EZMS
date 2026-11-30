@@ -29,11 +29,12 @@ function makeEditorView({$}) {
 
   function controls({game,editing,locked,hasParkedGame,draftMinesValid,draftTotals}) {
     $('playPosition').disabled=locked || !game || game.board.mines===game.visible.length || !!(game.numbers && !game.witness);
-    $('draftProof').disabled=locked || game?.current?.status!=='deducible';
     if(editing && game?.numbers) showDraftMineTotals(draftTotals,draftMinesValid ? game.board.mines : undefined,locked);
     for(const control of $('editorSettings').elements) control.disabled=locked;
     $('copyGamePosition').disabled=locked || !hasParkedGame;
-    const checkingDraft=editing && game?.numbers && (!game.current || !draftMinesValid && game.witness!==null);
+    const checkingDraft=editing && game?.numbers && (
+      game.witness===undefined && !game.verification || !draftMinesValid && game.witness!==null
+    );
     for(const button of $('editTools').querySelectorAll('button')) {
       const waitsForDraft=checkingDraft && button.dataset.draft==='mine';
       button.disabled=waitsForDraft || locked && !(editing && button.matches('[data-draft], [data-edit]'));

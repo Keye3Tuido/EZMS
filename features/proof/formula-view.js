@@ -2,8 +2,7 @@
 
 const makeProofSelectionExpression=typeof module==='undefined'?makeSelectionExpression:require('../selection/expression');
 
-function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTargets,proofRows,focusBoardCell,scrollToTotal}) {
-  const proofChains=new WeakMap();
+function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRows,focusBoardCell,scrollToTotal}) {
   const {makeCompactor}=makeProofSelectionExpression();
   function proofPreview(areas,total=false,weights) {
     return {areas:areas.map(vs=>new Set(vs)),cells:new Set(areas.flat()),total,weights};
@@ -61,13 +60,29 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
     const regionVisible=visible.map((value,cell)=>known.has(cell)?0:value);
     const compact=makeCompactor(visible,ns,known,w,format);
     const compactOpened=totalCells?makeCompactor(visible,ns,opened,w,format):compact;
+    const wide=visible.length>=512 && rows.length>16;
+    let regionNumber=0;
+    const descriptions=new Map();
     function describe(cells) {
       if(cells.length<=1) return {label:format.label(cells,w,h,visible)};
       const id=key(cells);
+      if(!descriptions.has(id)) descriptions.set(id,describeRegion(cells,id));
+      return descriptions.get(id);
+    }
+    function describeRegion(cells,id) {
       if(id===totalKey && !format.rectangleBounds(cells,w,visible)) return {label:'全盘',total:true};
       const inTotal=!totalCells || cells.every(cell=>totalCells.has(cell));
       const fit=inTotal?compact:compactOpened;
       const geometry=inTotal?regionVisible:visible;
+      if(wide) {
+        // Keep exact hover targets while avoiding repeated signed-region searches for wide certificates.
+        const source=clues.get(id);
+        if(source!==undefined) return {label:format.coordinate(source,w),clueRegion:true,focusCell:source};
+        const rectangle=format.rectangleBounds(cells,w,geometry);
+        if(rectangle) return {label:format.rectangleLabel(rectangle,w)};
+        const first=Number(id.split(',',1)[0]);
+        return {label:`区域 ${++regionNumber}（${format.coordinate(first,w)} 等 ${cells.length} 格）`};
+      }
       const {terms}=fit(new Map(cells.map(cell=>[cell,1])));
       if(terms.length===1) {
         const {clue,rectangle}=terms[0];
@@ -112,7 +127,12 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
 
   function regionChips(game,vs,kind,weights) {
     const {w,h}=game.board;
-    return format.regions(vs,w,h,game.visible).map(group=>{
+    const groups=format.regions(vs,w,h,game.visible);
+    if(game.visible.length>=512 && groups.length>24) {
+      const text=`${format.coordinate(groups[0][0],w)} 等 ${vs.length} 格`;
+      return [chip(game,vs,text,{description:`${text}${kind}`,weights})];
+    }
+    return groups.map(group=>{
       const text=format.label(group,w,h,game.visible);
       return chip(game,group,text,{description:`${text}：${group.length} 格${kind}`,weights});
     });
@@ -153,10 +173,11 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
     return term;
   }
 
-  function shortestSteps(game,proof,style) {
+  function* prepareShortestSteps(game,proof,traces) {
     const list=element('ol','proof-steps');
     list.setAttribute('role','list');
     const {rows}=proof;
+    if(rows.length+proof.steps>24) list.classList.add('proof-many-lines');
     const {areaChip,describe,matchesTerms,label}=formulaRegions(game,rows);
     const groups=equivalentGroups(rows);
     function line(parts,note,preview,kind) {
@@ -176,13 +197,14 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
       list.append(item);
       return id;
     }
-    rows.forEach(({vs,rhs,source})=>{
+    for(const {vs,rhs,source} of rows) {
       const name=source<0?'全盘':format.coordinate(source,game.board.w);
       const displayed=source<0?game.p?.mines??game.board.mines:game.visible[source];
       const note=displayed>rhs?`已扣除 ${displayed-rhs} 个确认雷格` : null;
       line([chip(game,vs,name,{clueRegion:source>=0,total:source<0,focusCell:source}),` = ${rhs}`],note,
         proofPreview([[],vs],source<0));
-    });
+      yield;
+    }
     const references=ids=>ids.flatMap((id,i)=>[i?'、':'',equationNumber(id)]);
     function weightedReferences(factors) {
       return factors.slice().sort(([,a],[,b])=>Number(b>0n)-Number(a>0n)).flatMap(([i,k],index)=>{
@@ -383,7 +405,7 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
       }
       line([areaChip(cells,undefined,{standalone:true}),` = ${value*cells.length}`],note,preview,kind);
     }
-    function renderConclusion({cell,cells,value,tree}) {
+    function* renderConclusion({cell,cells,value,tree}) {
       const conclusion=()=>[areaChip([cell]),` = ${value}`];
       const preview=proofPreview([[],value?[]:cells,value?cells:[]]);
       const kind=value?'mine':'safe';
@@ -463,7 +485,8 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
         formula.push(chainRow('=',String(result)));
         return {formula,preview};
       }
-      function emit(node,conditions,root=false) {
+      function* emit(node,conditions,root=false) {
+        yield;
         if(!node.cells) {
           const cert=certificate(node);
           const context=describe(conditions);
@@ -507,32 +530,36 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
             const branch=[...conditions,rejected];
             line(cert.formula,[`若 ${describe(branch)}，`,...cert.refs,` 要求等于 ${witness.rhs}，与上式矛盾。雷数是整数，因此 ${region} ${relation(kept)} ${kept.value}。`],cert.preview);
           }
-          return emit(rest,[...conditions,kept],root);
+          return yield* emit(rest,[...conditions,kept],root);
         }
-        const left=emit(node.lower,[...conditions,leftCondition]);
-        const right=emit(node.upper,[...conditions,rightCondition]);
+        const left=yield* emit(node.lower,[...conditions,leftCondition]);
+        const right=yield* emit(node.upper,[...conditions,rightCondition]);
         const parts=root?conclusion():[areaChip(node.cells),' 的两种取值范围均矛盾'];
         return line(parts,[equationNumber(left),' 和 ',equationNumber(right),` 覆盖 ${region} ${lower} 和 ${upper}。`],
           root?preview:proofPreview([[],[],[],node.cells]),root?kind:undefined);
       }
-      emit(tree,[],true);
+      yield* emit(tree,[],true);
     }
-    if(style==='chain' && !proofChains.has(proof)) proofChains.set(proof,buildChain(rows,proof.conclusions));
-    const traces=style==='chain'?proofChains.get(proof):[];
     for(const [i,conclusion] of proof.conclusions.entries()) {
-      if(traces[i]) renderTransfer(conclusion,traces[i]);
-      else if(style==='chain') {
+      yield;
+      if(traces?.[i]) renderTransfer(conclusion,traces[i]);
+      else if(traces) {
         const {cells,value}=conclusion;
         line([areaChip(cells,undefined,{standalone:true}),` = ${value*cells.length}`],
           '未找到正向推导链。可切换到「核心」查看证明。',
           proofPreview([[],value?[]:cells,value?cells:[]]),value?'mine':'safe');
-      } else renderConclusion(conclusion);
+      } else yield* renderConclusion(conclusion);
     }
     return list;
   }
 
-  function steps(game,batch,conclusionWeights=new Map(),style) {
-    if(batch.shortest) return shortestSteps(game,batch.shortest,style);
+  function steps(game,batch,conclusionWeights=new Map(),traces) {
+    if(batch.shortest) {
+      const work=prepareShortestSteps(game,batch.shortest,traces);
+      let step;
+      do { step=work.next(); } while(!step.done);
+      return step.value;
+    }
     const list = element('ol','proof-steps'), rows = new Map(), emitted = new Map(), lines = [];
     list.setAttribute('role','list');
     const targets=new Map([...batch.safe.map(v=>[v,0]),...batch.mines.map(v=>[v,1])]);
@@ -776,7 +803,7 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
     return list;
   }
 
-  return {steps,chip,regionChips,proofPreview};
+  return {steps,prepareShortestSteps,chip,regionChips,proofPreview};
 }
 
 if(typeof module!=='undefined') module.exports=makeProofRenderer;

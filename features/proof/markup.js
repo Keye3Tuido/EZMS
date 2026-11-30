@@ -26,7 +26,10 @@ const proofMarkup = {
             </div>
             <div class="reason-panel-tools"><button type="button" class="icon-button" data-collapse-reason title="折叠推导与推理指标" aria-label="折叠推导与推理指标" aria-controls="reasonStatus proofPane" aria-expanded="true"><svg class="icon" aria-hidden="true"><use href="#panelChevron"/></svg></button><button type="button" id="closeProof" class="icon-button" title="关闭推导" aria-label="关闭推导"><svg class="icon" aria-hidden="true"><use href="#closeIcon"/></svg></button></div>
           </div>
-          <div id="proof" class="proof" aria-live="polite"></div>
+          <div id="proof" class="proof">
+            <p id="proofProgress" class="proof-verification-status" role="status"></p>
+            <div id="proofContent" aria-live="polite"></div>
+          </div>
         </section>
         </div></div>
       </aside>

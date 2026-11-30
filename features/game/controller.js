@@ -174,17 +174,17 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
     render();
   }
 
-  function next(exactRound=false) {
+  function next(exactRound=false,request=ask,preview=false) {
     const {p,visible,proven,flags} = getGame();
-    if(isEditing()) return ask('hint',{p,visible,proven:[],flags:[],opening:true});
-    return ask('hint',{p,visible,proven:[...proven].filter(v=>flags.has(v)),flags,opening:getGame().opened===getGame().original.opening.length,
-      confirmed:getGame().manual ? [...getGame().manual.marked] : undefined,exactRound,
+    if(isEditing()) return request('hint',{p,visible,proven:[],flags:[],opening:true,preview});
+    return request('hint',{p,visible,proven:[...proven].filter(v=>flags.has(v)),flags,opening:getGame().opened===getGame().original.opening.length,
+      confirmed:getGame().manual ? [...getGame().manual.marked] : undefined,exactRound,preview,
       initialVisible:visible.length>128 && visible!==getGame().originalVisible?getGame().originalVisible:undefined});
   }
 
   async function stageStep(a) {
     const g=getGame(), task=run;
-    if(auto && proof.visible) proof.display(a,proof.mode==='focus');
+    if(auto && proof.visible) proof.displayAutoStep(a);
     if(!a.move) return false;
     const judgment=await judge(g);
     if(task!==run || g!==getGame() || !ready()) return false;
@@ -217,7 +217,7 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
     proof.cancelProofRequest();
     auto = true;
     const task=++run, g=getGame();
-    if(proof.visible) proof.showPendingProof();
+    if(proof.visible && !first) proof.showPendingProof();
     controls();
     try {
       while (task === run && ready()) {
@@ -247,12 +247,12 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
     gameModel.resetConfirmation(g);
     g.visible=result.visible; g.opened+=result.cells.length;
     discardOpenedMarks(g,result.cells);
+    proof.clearHint();
     if(isEditing()) {
       if(g.numbers) resetDraftTotals();
       g.board.opening=g.visible.flatMap((n,i)=>n>=0?[i]:[]);
       g.board.first=g.board.opening[0]??0;
     } else {
-      proof.clearHint();
       g.started??=Date.now();
       if(g.opened===g.visible.length-g.board.mines) finish();
     }

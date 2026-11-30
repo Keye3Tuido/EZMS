@@ -51,6 +51,7 @@ function makeProofFormat() {
     const remaining=new Set(cells);
     const targets=new Set(remaining);
     const result=[];
+    let checks=12000;
     while (remaining.size>1) {
       let best;
       const [firstCol,,lastCol,lastRow]=cellBounds(remaining,w);
@@ -63,6 +64,7 @@ function makeProofFormat() {
         for (let bottom=top; bottom<rowEnd && availableColumns; bottom++) {
           let left=-1, right=-1, count=0;
           for (let c=0; c<=width; c++) {
+            if (checks--===0) break search;
             if (c<width && counts[c]>=0) {
               const v=bottom*w+firstCol+c;
               if (remaining.has(v)) counts[c]++;
@@ -89,6 +91,7 @@ function makeProofFormat() {
           }
         }
       }
+      if(checks<0) break;
       if (!best) break;
       const group=[];
       for (let r=best.top; r<=best.bottom; r++) for (let c=best.left; c<=best.right; c++) {
@@ -97,7 +100,17 @@ function makeProofFormat() {
       }
       result.push(group);
     }
-    for (const v of remaining) result.push([v]);
+    if(checks<0) {
+      // Bound the search for compact labels. Consecutive cells in a row still describe the exact remaining region.
+      let run=[];
+      for(const cell of [...remaining].sort((a,b)=>a-b)) {
+        if(run.at(-1)+1!==cell || cell%w===0) {
+          run=[];
+          result.push(run);
+        }
+        run.push(cell);
+      }
+    } else for (const v of remaining) result.push([v]);
     return result.sort((a,b)=>a[0]-b[0]);
   }
 

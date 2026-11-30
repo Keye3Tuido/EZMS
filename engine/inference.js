@@ -513,7 +513,7 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
     return {...report,status:'passed',opened,...(point?{point}:{}),...(openingPoint?{openingPoint}:{})};
   }
 
-  function hint(p,visible,proven,flags,{opening=false,minimumBudget=120000,useTotal=true,confirmed,excluded,target,compactOnly=false}={}) {
+  function hint(p,visible,proven,flags,{opening=false,minimumBudget=120000,useTotal=true,confirmed,excluded,target,compactOnly=false,preview=false}={}) {
     flags=flags instanceof Set?flags:new Set(flags);
     const ns=adj(p.w,p.h), used=new Set(proven), prior=[];
     const skip=new Set(excluded);
@@ -581,9 +581,15 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
       const options={minimumBudget,knownSafe};
       const m=opening && !used.size && !knownSafe.size ? openingProof(p,visible,a.move,ns,undefined,options) :
         minimizeMove(p,visible,used,a.move,ns,judgment,options);
-      if(!m.positionMinimum) return {...a,move:null,status:'minimum-unavailable'};
-      const batch=batchMove(p,visible,used,m,ns,minimumBudget,knownSafe);
-      if(!batch) return {...a,move:null,status:'batch-unavailable'};
+      const batch=m.positionMinimum ? batchMove(p,visible,used,m,ns,minimumBudget,knownSafe) : null;
+      if(!batch) {
+        const vs=m.value ? m.vs.filter(v=>!flags.has(v)) : m.vs;
+        if(preview && vs.length) {
+          const move={...m,safe:m.value?[]:vs,mines:m.value?vs:[],proofs:[{...m,symmetric:m.vs}],provisional:true};
+          return {...a,move,marks:[...used],prior};
+        }
+        return {...a,move:null,status:m.positionMinimum?'batch-unavailable':'minimum-unavailable'};
+      }
       a.move=batch;
       if(batch.safe.length || batch.mines.some(v=>!flags.has(v))) return {...a,marks:[...used],prior};
       // Player flags may be wrong; use only flags proved from clues.
@@ -605,7 +611,7 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
     return {status:'complete',safe,mines};
   }
 
-  function shortestHint(p,visible,proven,flags,{confirmed=[],onCandidate}={}) {
+  function shortestHint(p,visible,proven,flags,{confirmed=[],onCandidate,onVerified}={}) {
     const known=new Map(confirmed);
     for(const cell of proven) known.set(cell,'mine');
     const judged=classify(p,visible,{nodeBudget:Infinity});
@@ -614,6 +620,10 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
     for(const [cell,value] of known) if(judged.state[cell]===value) (value==='mine'?mines:safe).add(cell);
     const context=constraints(p,visible,mines,adj(p.w,p.h),safe);
     const flagged=new Set(flags);
+    const available=confirmationTargets(judged.state,flagged);
+    const pending=[...available].filter(([cell])=>!safe.has(cell) && !mines.has(cell));
+    const position={status:pending.length?'deducible':available.size?'confirmed':'blocked',
+      safe:pending.filter(([,kind])=>kind==='safe').length,mines:pending.filter(([,kind])=>kind==='mine').length};
     const targets=[];
     const eligible=cell=>judged.state[cell]==='safe' || judged.state[cell]==='mine' && !flagged.has(cell);
     function groups(rows) {
@@ -625,9 +635,17 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
       const cell=group.find(eligible);
       if(cell!==undefined) targets.push({cell,value:Number(judged.state[cell]==='mine')});
     }
-    if(!targets.length) return {status:judged.state.some((value,cell)=>eligible(cell))?'confirmed':'stuck',prior:[]};
+    if(!targets.length) return {status:position.status==='confirmed'?'confirmed':'stuck',prior:[],position};
     const publicView=visible.map((value,cell)=>safe.has(cell)||mines.has(cell)?0:value);
-    function result(proof,provisional=false) {
+    function primaryResult(proof,provisional) {
+      const {rows,cell,value,tree}=proof;
+      const group=groups(rows).find(group=>group.includes(cell));
+      const cells=group.filter(eligible);
+      return {status:'move',prior:[],position,move:{safe:value?[]:cells,mines:value?cells:[],
+        sources:rows.map(row=>row.source),shortest:{...proof,conclusions:[{cell,cells,value,tree}]},provisional}};
+    }
+
+    function result(proof) {
       const {rows}=proof;
       const local=rows.filter(row=>row.source!==-1);
       const frontier=new Set(local.flatMap(row=>row.vs));
@@ -645,21 +663,22 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
         batch[value?'mines':'safe'].push(...cells);
       }
       conclusions.sort((a,b)=>Number(b.cell===proof.cell)-Number(a.cell===proof.cell));
-      return {status:'move',prior:[],move:{...batch,sources:rows.map(row=>row.source),
-        shortest:{...proof,conclusions},provisional}};
+      return {status:'move',prior:[],position,move:{...batch,sources:rows.map(row=>row.source),
+        shortest:{...proof,conclusions},provisional:false}};
     }
 
-    let candidateProof,candidateResult;
+    let candidateProof;
     const {proof}=shortest.optimize(context.rows,targets,publicView,onCandidate && (proof=>{
       candidateProof=proof;
-      candidateResult=result(proof,true);
-      onCandidate(candidateResult);
+      onCandidate(primaryResult(proof,true));
     }));
-    // 最终仍采用已发布的证明时，复用整批结论，并让界面只更新验证状态。
-    if(candidateResult && proof===candidateProof) {
-      return {...candidateResult,verifiedCandidate:true,move:{...candidateResult.move,provisional:false}};
-    }
-    return proof ? result(proof) : {status:'error',prior:[]};
+    if(!proof) return {status:'error',prior:[]};
+    // 已核验主证明可以先显示，其他结论的证明不参与最短性比较。
+    const publishVerified=onVerified && proof.rows.length>1;
+    if(publishVerified) onVerified({...primaryResult(proof,false),batchPending:true,verifiedCandidate:proof===candidateProof});
+    const complete=result(proof);
+    return complete.move.shortest.conclusions.length===1 && (publishVerified || proof===candidateProof)
+      ? {...complete,verifiedCandidate:true} : complete;
   }
 
   function playableHint(p,visible,proven,flags,options={}) {
@@ -758,15 +777,18 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
     const judged=classifyRows(visible,context,150000,true);
     if(judged.status==='invalid') return {status:'invalid'};
     const targets=confirmationTargets(judged.state,flags);
-    const known=new Map([...confirmed].filter(([v,kind])=>targets.get(v)===kind));
+    // 插旗只影响待确认目标，已核实的雷仍是推导前提。
+    const known=new Map([...confirmed].filter(([v,kind])=>judged.state[v]===kind));
     const fixed=[...targets.keys()].filter(v=>!known.has(v));
     if(visible.filter(v=>v>=0).length===visible.length-p.mines) return {status:'finished'};
     if(!fixed.length) return judged.status==='complete'?
       {status:targets.size?'confirmed':'blocked',safe:0,mines:0}:{status:'budget'};
     const marks=[...proven].filter(v=>flags.has(v));
     const a=hint(p,visible,marks,flags,{opening,confirmed:known,compactOnly:isWideFrontier(context.frontier.size)});
+    // 前置推导中才证实的旗子不能作为当前盘面的已知条件。
+    const minimum=a.prior?.length ? undefined : a.move;
     return {status:'deducible',safe:fixed.filter(v=>judged.state[v]==='safe').length, mines:fixed.filter(v=>judged.state[v]==='mine').length,
-      clues:a.move?.sources.length,depth:a.move?proofDepth(a.move):undefined,proofStatus:a.status,partial:judged.status!=='complete'};
+      clues:minimum?.sources.length,depth:minimum?proofDepth(minimum):undefined,proofStatus:a.status,partial:judged.status!=='complete'};
   }
 
   function expand(board,visible,flags=[],budget=1000000) {

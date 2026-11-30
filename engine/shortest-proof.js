@@ -96,7 +96,8 @@ function makeMinesShortestProof({classifyRows,transferRows}) {
   }
 
   // 直接矛盾、整数界收紧、两个完整分支的合并各记一步。
-  function shortestTree(rows,cell,value,limit=Infinity) {
+  function shortestTree(rows,cell,value,limit=Infinity,{work,onTree}={}) {
+    if(limit<1) return null;
     const equations=shifted(rows,cell,1-value);
     const variables=new Set(equations.flatMap(row=>row.vs));
     const bySignature=new Map();
@@ -109,8 +110,8 @@ function makeMinesShortestProof({classifyRows,transferRows}) {
     const lows=groups.map(()=>0), highs=groups.map(group=>group.length);
     const terms=equations.map(row=>groups.map(group=>Number(row.vs.includes(group[0]))));
     const memo=new Map();
-    function search(maxSteps) {
-      if(maxSteps<1) return null;
+    function search(maxSteps,atRoot=false) {
+      if(maxSteps<1 || work && work.remaining--<=0) return null;
       const key=lows.map((low,i)=>`${low}:${highs[i]}`).join(',');
       const prior=memo.get(key);
       if(prior?.tree) return prior.tree.steps<=maxSteps ? prior.tree : null;
@@ -119,6 +120,7 @@ function makeMinesShortestProof({classifyRows,transferRows}) {
       const terminal=prior ? null : contradiction(rows,lows,highs,terms,equations);
       if(terminal) {
         memo.set(key,{tree:terminal});
+        if(atRoot) onTree?.(terminal);
         return terminal;
       }
       let best=null;
@@ -140,12 +142,13 @@ function makeMinesShortestProof({classifyRows,transferRows}) {
           if(steps>maxSteps) continue;
           best={cells,threshold,lower,upper,steps,...(cut?{cut}:{})};
           maxSteps=steps-1;
+          if(atRoot) onTree?.(best);
         }
       }
       memo.set(key,best?{tree:best}:{searched:maxSteps});
       return best;
     }
-    return search(limit);
+    return search(limit,true);
   }
 
   // 将成对反例匹配成互不相交的组，每组至少占用一条线索。
@@ -176,8 +179,22 @@ function makeMinesShortestProof({classifyRows,transferRows}) {
   }
 
   function optimize(rows,targets,visible,onCandidate) {
-    let minimum=rows.length, direct=null;
+    let minimum=rows.length, direct=null, incumbent=null;
     const candidates=[];
+    // 先花少量搜索开销尝试生成可展示的证书。精确核验不使用此预算。
+    const previewWork={remaining:128};
+    function report(option,tree) {
+      const proof={...option,tree,steps:tree.steps};
+      if(!incumbent || proof.rows.length<incumbent.rows.length ||
+        proof.rows.length===incumbent.rows.length && proof.steps<incumbent.steps) {
+        incumbent=proof;
+        onCandidate?.(proof);
+      }
+      return proof;
+    }
+    function bestAtMinimum() {
+      return incumbent?.rows.length===minimum ? incumbent : null;
+    }
     const maximum=()=>minimum-Number(direct!==null);
     const bits=rows.map((_,i)=>1n<<BigInt(i));
     const popcount=mask=>{
@@ -195,10 +212,15 @@ function makeMinesShortestProof({classifyRows,transferRows}) {
       const option={rows:selected,cell,value};
       const tree=shortestTree(selected,cell,value,1);
       if(tree) {
-        direct={...option,tree,steps:1};
+        direct=report(option,tree);
         candidates.length=0;
-        onCandidate?.(direct);
-      } else candidates.push(option);
+      } else {
+        candidates.push(option);
+        if(onCandidate && previewWork.remaining>0) {
+          const limit=Math.min(4,(bestAtMinimum()?.steps??Infinity)-1);
+          if(limit>=2) shortestTree(selected,cell,value,limit,{work:previewWork,onTree:tree=>report(option,tree)});
+        }
+      }
     }
 
     // 一条饱和等式能直接确定格子，两个排序指标都已经取得下界。
@@ -368,13 +390,12 @@ function makeMinesShortestProof({classifyRows,transferRows}) {
     if(direct || !candidates.length) return {proof:direct};
     // 逐步放宽步数上限。小证明优先找到，随后收紧同组其他推导的上限。
     for(let limit=2;;limit*=2) {
-      let proof=null;
       for(const option of candidates) {
-        const tree=shortestTree(option.rows,option.cell,option.value,proof ? proof.steps-1 : limit);
-        if(tree) proof={...option,tree,steps:tree.steps};
-        if(proof?.steps===1) break;
+        const bound=Math.min(limit,(bestAtMinimum()?.steps??Infinity)-1);
+        shortestTree(option.rows,option.cell,option.value,bound,{onTree:tree=>report(option,tree)});
       }
-      if(proof) return {proof};
+      const proof=bestAtMinimum();
+      if(proof && proof.steps<=limit+1) return {proof};
     }
   }
 

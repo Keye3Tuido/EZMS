@@ -24,7 +24,7 @@ async function until(check,message,timeout=6000) {
 }
 
 test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
-  skip:chrome&&typeof WebSocket==='function'?false:'需要 Chromium 和 Node.js WebSocket',timeout:95000,
+  skip:chrome&&typeof WebSocket==='function'?false:'需要 Chromium 和 Node.js WebSocket',timeout:125000,
 },async t=>{
   const profile=await mkdtemp(join(tmpdir(),'ezms-radial-'));
   const browser=spawn(chrome,['--headless','--no-first-run','--remote-debugging-port=0',
@@ -486,27 +486,53 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
     });
 
     await t.test('推导请求发送失败或无法读取返回值时，棋盘解锁并可重试',async()=>{
-      await loadGame();
-      await click('reasonMenu');
-      await page(`window.sendWorkerMessage=Worker.prototype.postMessage;
-        Worker.prototype.postMessage=function(data,...rest) {
-          if(data.kind==='hint' && window.hintFault) {
-            const fault=window.hintFault;
-            window.hintFault=undefined;
-            if(fault==='send') throw new DOMException('模拟无法发送','DataCloneError');
-            setTimeout(()=>this.dispatchEvent(new MessageEvent('messageerror')),0);
-            return;
-          }
-          return window.sendWorkerMessage.call(this,data,...rest);
-        };`);
       for(const fault of ['send','receive']) {
-        await page(`window.hintFault=${JSON.stringify(fault)};q('hint').click()`);
-        await until(()=>page("q('board').getAttribute('aria-busy')==='false' && q('proof').textContent.includes('计算失败')"),`提示失败后未解锁 ${fault}`);
+        await loadGame();
+        await page(`(() => {
+          const send=Worker.prototype.postMessage;
+          const failed=new Set();
+          Worker.prototype.postMessage=function(data,...rest) {
+            if((data.kind==='hint' || data.kind==='shortest') && !failed.has(data.kind)) {
+              failed.add(data.kind);
+              if(${JSON.stringify(fault)}==='send') throw new DOMException('模拟无法发送','DataCloneError');
+              setTimeout(()=>this.dispatchEvent(new MessageEvent('messageerror')),0);
+              return;
+            }
+            return send.call(this,data,...rest);
+          };
+          q('reasonMenu').click();q('hint').click();
+        })()`);
+        await until(()=>page("q('board').getAttribute('aria-busy')==='false' && q('proofContent').textContent.includes('计算失败')"),`提示失败后未解锁 ${fault}`);
         await page("q('hint').click();q('hint').click()");
         await until(()=>page("!!q('proof').querySelector('.proof-line')"),'重试未渲染推导');
         await page("q('hint').click()");
       }
     });
+    await t.test('自动求解接手当前已验证的推导时保留公式、焦点和高亮',async()=>{
+      await loadGame(':%6Y%');
+      await page("q('reasonMenu').click();q('hint').click()");
+      await until(()=>page(`q('proof').querySelector('.proof-caption')?.textContent.includes('已验证') &&
+        !!q('proof').querySelector('.proof-top .targets.mine')`),'未显示完整的已验证推导');
+      const snapshot=await page(`(() => {
+        const card=q('proof').querySelector('.proof-card');
+        const token=card.querySelector('.proof-steps .proof-cell');
+        token.focus({preventScroll:true});
+        token.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
+        const highlighted=()=>[...q('board').querySelectorAll('.cell.proof-preview')].map(cell=>cell.dataset.cell);
+        const before=highlighted();
+        q('solve').click();
+        return {before,after:highlighted(),sameCard:q('proof').contains(card),
+          focused:document.activeElement===token,started:q('solve').textContent.includes('停止求解')};
+      })()`);
+      assert.equal(snapshot.started,true);
+      assert.ok(snapshot.before.length,'测试未显示焦点公式的高亮');
+      assert.equal(snapshot.sameCard,true,'自动求解重复重建了已经显示的证明');
+      assert.equal(snapshot.focused,true,'自动求解重置了正在阅读的公式焦点');
+      assert.deepEqual(snapshot.after,snapshot.before,'自动求解接手同一证明时丢失了焦点公式的高亮');
+      await until(()=>page("q('roundProgress').value > 0"),'自动求解没有使用当前证明落标');
+      await page("q('solve').click()");
+    });
+
     await t.test('停止正在计算的自动求解时解锁一次并忽略迟到的提示',async()=>{
       await loadGame();
       await click('reasonMenu');
@@ -593,38 +619,85 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       }
     });
 
-    await t.test('推导异步核验最少线索和步数，关闭后忽略迟到结果',async()=>{
-      await loadGame();
-      await page(`window.ezmsSend=Worker.prototype.postMessage;
+    await t.test('关闭推导后同一局面的候选和核验任务可以复用',async()=>{
+      await loadGame(':%6Y%');
+      await page(`(() => {
+        window.proofJobs=0;window.finishProof=[];
+        const send=Worker.prototype.postMessage;
         Worker.prototype.postMessage=function(data,...rest) {
-          if(data.kind==='shortest') window.ezmsLateShortest=this.onmessage;
-          if(data.kind!=='shortest' || !window.ezmsHoldShortest) return window.ezmsSend.call(this,data,...rest);
+          if(data.kind==='shortest') {
+            proofJobs++;
+            const receive=this.onmessage;
+            this.onmessage=event=>{
+              if(event.data.progress?.move.provisional) receive.call(this,event);
+              else finishProof.push(()=>receive.call(this,event));
+            };
+          }
+          return send.call(this,data,...rest);
         };
-        q('reasonMenu').click();q('hint').click();`);
-      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短')"),'没有显示最短推导');
-      assert.equal(await page(`q('proof').querySelectorAll('.proof-line').length===
-        [...q('proof').querySelector('.proof-caption').textContent.matchAll(/\\d+/g)].reduce((sum,value)=>sum+Number(value[0]),0)`),true);
-      await page("window.ezmsLateShortest=null;window.ezmsHoldShortest=true;q('hint').click();q('hint').click()");
-      await until(()=>page("!!window.ezmsLateShortest && q('board').getAttribute('aria-busy')==='false'"),'后台最短推导锁定了棋盘');
-      assert.equal(await page(`q('hint').click();window.ezmsLateShortest({data:{status:'error'}});
-        Worker.prototype.postMessage=window.ezmsSend;delete window.ezmsHoldShortest;
-        q('proofPane').inert`),true);
+        q('reasonMenu').click();q('hint').click();
+      })()`);
+      const caption="q('proof').querySelector('.proof-caption')?.textContent";
+      await until(()=>page(`finishProof.length===2 && ${caption}?.includes('已找到的最佳推导')`),'候选推导未显示');
+      const candidate=await page(caption);
+      await page("q('hint').click()");
+      assert.equal(await page("q('proofPane').inert && q('board').getAttribute('aria-busy')==='false'"),true);
+      await page("q('hint').click()");
+      await until(()=>page(caption),'重开后未显示缓存的推导');
+      assert.equal(await page(caption),candidate);
+      assert.equal(await page('proofJobs'),1);
+      await page("q('hint').click();finishProof.forEach(deliver=>deliver())");
+      assert.equal(await page("q('proofPane').inert"),true);
+      await page("q('hint').click()");
+      await until(()=>page(`${caption}?.includes('已验证')`),'重开后未显示关窗期间完成的核验');
+      assert.equal(await page('proofJobs'),1);
     });
 
-    await t.test('生成启动时停止最短推导，失败后保留原棋盘并可重新推导',async()=>{
+    await t.test('补齐失败后重试期间反复开关仍显示已验证证明',async()=>{
+      await loadGame(':%6Y%');
+      await page(`(() => {
+        const send=Worker.prototype.postMessage;
+        window.retryJobs=0;
+        Worker.prototype.postMessage=function(data,...rest) {
+          if(data.kind==='shortest') {
+            if(++retryJobs>1) return;
+            const receive=this.onmessage;
+            this.onmessage=event=>{
+              if(event.data.progress) receive.call(this,event);
+              else receive.call(this,{data:{status:'error'}});
+            };
+          }
+          return send.call(this,data,...rest);
+        };
+        q('reasonMenu').click();q('hint').click();
+      })()`);
+      await until(()=>page("q('proofProgress').textContent.includes('未能补齐同组结论')"),'未显示补齐失败');
+      const caption="q('proof').querySelector('.proof-caption')?.textContent";
+      const verified=await page(caption);
+      assert.match(verified,/3 条线索.*1 步.*已验证/);
+      await page("q('hint').click();q('hint').click()");
+      await until(()=>page('retryJobs===2'),'后台重试未启动');
+      await page("q('hint').click();q('hint').click()");
+      await until(()=>page(caption),'重开后没有显示原证明');
+      assert.equal(await page(caption),verified);
+      assert.match(await page("q('proofProgress').textContent"),/正在补齐同组结论/);
+      assert.equal(await page("retryJobs===2 && q('board').getAttribute('aria-busy')==='false'"),true);
+    });
+
+    await t.test('生成失败后保留原棋盘及其后台核验',async()=>{
       await loadGame(':JY=N');
       await page(`(() => {
         const send=Worker.prototype.postMessage, terminate=Worker.prototype.terminate;
-        window.resumeProofWorkers=()=>{
-          Worker.prototype.postMessage=send;
-          Worker.prototype.terminate=terminate;
-        };
         Worker.prototype.terminate=function() {
           if(this===window.heldProofWorker) window.proofWorkerStopped=true;
           return terminate.call(this);
         };
         Worker.prototype.postMessage=function(data,...rest) {
-          if(data.kind==='shortest') {window.heldProofWorker=this;return;}
+          if(data.kind==='shortest') {
+            window.heldProofWorker=this;
+            window.releaseProofWorker=()=>send.call(this,data,...rest);
+            return;
+          }
           if(data.originalTarget!==undefined) throw Error('模拟生成启动失败');
           return send.call(this,data,...rest);
         };
@@ -633,11 +706,11 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       await until(()=>page("!!window.heldProofWorker && !q('generate').disabled"),'后台推导未启动');
       const board=await page("[...q('board').querySelectorAll('[data-cell]')].map(cell=>cell.getAttribute('aria-label'))");
       await page("q('generate').click()");
-      assert.equal(await page("window.proofWorkerStopped===true"),true,'生成未取消旧棋局的推导线程');
+      assert.equal(await page("window.proofWorkerStopped===true"),false,'生成失败后丢掉了原盘面的核验');
       assert.equal(await page("!q('generate').disabled && q('proofPane').inert"),true,'生成失败后仍留着旧推导窗口');
       assert.deepEqual(await page("[...q('board').querySelectorAll('[data-cell]')].map(cell=>cell.getAttribute('aria-label'))"),board);
-      await page("window.resumeProofWorkers();if(q('reasonFlower').inert)q('reasonMenu').click();q('hint').click()");
-      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短')"),'生成失败后无法重新推导');
+      await page("window.releaseProofWorker();if(q('reasonFlower').inert)q('reasonMenu').click();q('hint').click()");
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短')"),'生成失败后无法继续原盘面的核验');
     });
 
     await t.test('求解一步使用当前显示的推导并落在同一批格子上',async()=>{
@@ -651,6 +724,53 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       assert.deepEqual(await page("[...q('board').querySelectorAll('[data-cell]')].flatMap((el,i)=>el.getAttribute('aria-label').includes('已确认')?[i]:[])"),[9]);
     });
 
+    await t.test('推导链在独立后台计算，等待时可继续查看核心证明和操作棋盘',async()=>{
+      await loadGame(':%6Y%');
+      await page("q('reasonMenu').click();q('hint').click()");
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('已验证') && !q('proofProgress').textContent"),'最终证明未就绪');
+      await page(`(() => {
+        const post=Worker.prototype.postMessage;
+        window.heldChains=[];
+        Worker.prototype.postMessage=function(data,...rest) {
+          if(data.kind==='proof-chain') {
+            heldChains.push({worker:this,release:()=>post.call(this,data,...rest)});
+            return;
+          }
+          return post.call(this,data,...rest);
+        };
+        q('proofChain').click();
+      })()`);
+      await until(()=>page(`heldChains.length===1 && q('proof').textContent.includes('正在生成推导链') &&
+        !!q('proof').querySelector('.proof-steps .proof-line') && !q('proof').querySelector('.proof-transfer')`),
+        '切换到推导链后没有在后台等待并保留核心证明');
+      assert.equal(await page(`(async()=>{
+        for(let i=0;i<3;i++) await new Promise(requestAnimationFrame);
+        const board=q('board');
+        board.querySelector('[data-cell="0"]').focus();
+        return board.contains(document.activeElement) && board.getAttribute('aria-busy')==='false' && !q('apply').disabled;
+      })()`,true),true,'等待推导链时棋盘未响应');
+      await page(`q('proofCore').click();heldChains[0].worker.dispatchEvent(new MessageEvent('message',
+        {data:{traces:[null]}}));q('proofChain').click()`);
+      await until(()=>page("heldChains.length===2 && heldChains[0].worker!==heldChains[1].worker"),'切回核心后旧请求没有独立作废');
+      await page("heldChains[1].worker.dispatchEvent(new MessageEvent('message',{data:{status:'error'}}))");
+      await until(()=>page(`q('proof').textContent.includes('推导链生成失败') &&
+        !!q('proof').querySelector('.proof-steps .proof-line')`),'推导链出错时未保留核心证明');
+      await page("q('proofCore').click();q('proofChain').click()");
+      await until(()=>page('heldChains.length===3'),'推导链出错后无法重试');
+      const pinnedCells="[...q('board').querySelectorAll('.cell.proof-preview')].map(cell=>cell.dataset.cell)";
+      await page(`(() => {
+        const target=q('proof').querySelector('.proof-top .targets.safe button');
+        target.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch'}));
+        target.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1}));
+      })()`);
+      const pinned=await page(pinnedCells);
+      assert.ok(pinned.length,'触屏点击未固定结论区域');
+      await page('heldChains[2].release()');
+      await until(()=>page(`!!q('proof').querySelector('.proof-transfer') && !q('proof').textContent.includes('正在生成推导链')`),
+        '后台结果没有完成推导链');
+      assert.deepEqual(await page(pinnedCells),pinned,'推导链回填时丢失了仍存在的固定高亮');
+    });
+
     await t.test('核心和推导链实时切换并保留正在验证的求解步骤',async()=>{
       await loadGame(':%6Y%');
       await page(`(() => {
@@ -661,34 +781,51 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
             proofJobs++;
             const receive=this.onmessage;
             this.onmessage=event=>{
-              if(event.data.progress) receive.call(this,event);
-              else window.finishChainProof=()=>receive.call(this,event);
+              if(event.data.progress?.batchPending) window.finishChainProof=()=>receive.call(this,event);
+              else if(event.data.progress) {
+                const progress=structuredClone(event.data.progress);
+                progress.move.shortest.steps+=2;
+                receive.call(this,{data:{progress}});
+                window.improveChainProof=()=>receive.call(this,event);
+                window.repeatPreviousProof=()=>receive.call(this,{data:{progress}});
+              } else window.finishChainBatch=()=>receive.call(this,event);
             };
           }
           return send.call(this,data,...rest);
         };
         q('reasonMenu').click();q('hint').click();
       })()`);
-      await until(()=>page("!!window.finishChainProof && q('proof').querySelector('.proof-caption')?.textContent.includes('已找到')"),'候选推导未显示');
+      await until(()=>page("!!window.finishChainBatch && q('proof').querySelector('.proof-caption')?.textContent.includes('已找到')"),'候选推导未显示');
       const targets="[...q('proof').querySelectorAll('.proof-top .proof-cell')].map(chip=>chip.textContent)";
       const core=await page(targets);
       await page("q('proofChain').click()");
       assert.equal(await page("q('proofChain').getAttribute('aria-pressed')"),'true');
-      assert.ok(await page("q('proof').querySelectorAll('.proof-transfer').length")>0);
-      assert.ok(await page("q('proof').querySelector('.proof-pending')?.textContent.includes('正在验证')"));
+      await until(()=>page("!!q('proof').querySelector('.proof-transfer')"),'后台推导链未就绪');
+      assert.match(await page("q('proofProgress').textContent"),/尚未确认最短/);
+      assert.equal(await page("q('board').getAttribute('aria-busy')"),'false');
+      assert.equal(await page(`improveChainProof();repeatPreviousProof();
+        const message=q('proofProgress').textContent;
+        message.includes('找到了更短的方案') && message.includes('尚未确认最短') &&
+        q('proof').querySelector('.proof-caption').textContent.includes('1 步')`),true);
       assert.deepEqual(await page(targets),core);
       await page("q('proofCore').click()");
       assert.equal(await page("q('proof').querySelectorAll('.proof-transfer').length"),0);
-      await page("q('proofChain').click();finishChainProof()");
-      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短')"),'最短推导未就绪');
+      await page("q('proofChain').click()");
+      await until(()=>page("!!q('proof').querySelector('.proof-transfer')"),'改进候选的后台推导链未就绪');
+      await page("window.visibleCertificate=q('proof').querySelector('.proof-card');finishChainProof()");
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('已验证')"),'最短推导未就绪');
+      assert.equal(await page("visibleCertificate===q('proof').querySelector('.proof-card') && q('proofProgress').textContent.includes('找到了更短的方案') && !q('proofProgress').textContent.includes('尚未确认最短')"),true);
       assert.equal(await page("proofJobs===1 && !!q('proof').querySelector('.proof-transfer') && !q('proof').querySelector('.proof-pending')"),true);
       assert.deepEqual(await page(targets),core);
+      await page('finishChainBatch()');
+      await until(async()=> (await page(targets)).length>core.length,'未补齐同组线索证实的其他结论');
+      const fullBatch=await page(targets);
       await size(300,480);
       await waitForHits(['proofCore','proofChain','closeProof'],'窄屏推导模式开关');
       await click('proofCore');
       assert.equal(await page("q('proofCore').getAttribute('aria-pressed')"),'true');
       await click('proofChain');
-      assert.deepEqual(await page(targets),core);
+      assert.deepEqual(await page(targets),fullBatch);
       await size(960,720);
       await page("q('focus').click()");
       assert.equal(await page("q('proofStyles').hidden"),true);
@@ -702,6 +839,7 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       const core=await page(targets);
       assert.ok(core.length);
       await page("q('proofChain').click()");
+      await until(()=>page("!!q('proof').querySelector('.proof-transfer')"),'后台推导链未就绪');
       assert.deepEqual(await page(targets),core);
       const result=await page(`(() => {
         const proof=q('proof');
@@ -731,7 +869,7 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
     await t.test('推导链重叠的黄色区域显示在完整的紫色轮廓内',async()=>{
       await loadGame('Bjjh`=e');
       await page("q('reasonMenu').click();q('hint').click();q('proofChain').click()");
-      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短')"),'最短推导未就绪');
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('核心公式最短')"),'最短推导未就绪');
       const preview=await page(`(() => {
         const row=[...q('proof').querySelectorAll('.proof-transfer .formula-chain')]
           .find(formula=>formula.children[1]?.textContent==='=B1 − A1:B2');
@@ -758,7 +896,7 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
     await t.test('共享区差分和回代在实盘中显示数值代入',async()=>{
       await loadGame('G%)&7c0[T@4r&');
       await page("q('reasonMenu').click();q('hint').click();q('proofChain').click()");
-      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短')"),'最短推导未就绪');
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('核心公式最短')"),'最短推导未就绪');
       const arithmetic=await page(`(() => {
         const rows=[...q('proof').querySelectorAll('.proof-transfer')];
         const substitutions=note=>rows.filter(row=>row.querySelector('.proof-note')?.textContent.includes(note))
@@ -788,15 +926,16 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
           if(data.kind==='shortest') {
             const receive=this.onmessage;
             this.onmessage=event=>{
-              if(event.data.progress) receive.call(this,event);
-              else window.finishProof=()=>receive.call(this,event);
+              if(event.data.progress?.move.provisional) receive.call(this,event);
+              else if(event.data.progress?.batchPending) window.finishProof=()=>receive.call(this,event);
+              else window.completeProof=()=>receive.call(this,event);
             };
           }
           return send.call(this,data,...rest);
         };
         q('reasonMenu').click();q('hint').click();
       })()`);
-      await until(()=>page("!!window.finishProof && q('proof').querySelector('.proof-caption')?.textContent.includes('已找到')"),'候选推导未显示');
+      await until(()=>page("!!window.completeProof && q('proof').querySelector('.proof-caption')?.textContent.includes('已找到')"),'候选推导未显示');
       const pinned=await page(`(() => {
         const proof=q('proof');
         window.pinnedProofToken=proof.querySelector('.proof-body .proof-cell');
@@ -809,7 +948,106 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短')"),'最短推导未显示');
       assert.deepEqual(await page("[...q('board').querySelectorAll('.cell.proof-preview')].map(cell=>cell.dataset.cell)"),pinned);
       assert.equal(await page("q('proof').contains(window.pinnedProofToken) && !q('proof').querySelector('.proof-pending')"),true);
+      await page('completeProof()');
+      await until(()=>page("q('proof').querySelector('.proof-top .targets.mine')"),'未补齐其他结论');
+      assert.deepEqual(await page("[...q('board').querySelectorAll('.cell.proof-preview')].map(cell=>cell.dataset.cell)"),pinned);
+      assert.equal(await page("!!q('proof').querySelector('.proof-active')"),true);
     });
+
+    await t.test('快速提示晚于精确核验时也实时显示候选和最短证明',async()=>{
+      await loadGame(':%6Y%',undefined,()=>page(`(() => {
+        const send=Worker.prototype.postMessage;
+        const terminate=Worker.prototype.terminate;
+        let quickWorker;
+        window.quickProofTerminated=false;
+        Worker.prototype.terminate=function() {
+          if(this===quickWorker) window.quickProofTerminated=true;
+          return terminate.call(this);
+        };
+        Worker.prototype.postMessage=function(data,...rest) {
+          const receive=this.onmessage;
+          if(data.kind==='hint' && data.preview) {
+            quickWorker=this;
+            this.onmessage=event=>window.releaseQuickProof=()=>receive.call(this,event);
+          } else if(data.kind==='shortest') {
+            const exact=[];
+            window.releasePrimaryProof=()=>receive.call(this,exact.shift());
+            window.releaseCompleteProof=()=>receive.call(this,exact.shift());
+            this.onmessage=event=>{
+              if(event.data.progress?.move.provisional) receive.call(this,event);
+              else {
+                exact.push(event);
+                if(!event.data.progress) window.completeProofReady=true;
+              }
+            };
+          }
+          return send.call(this,data,...rest);
+        };
+      })()`));
+      await page("q('reasonMenu').click();q('hint').click()");
+      const caption="q('proof').querySelector('.proof-caption')?.textContent";
+      await until(()=>page(`!!window.releaseQuickProof && ${caption}?.includes('最佳推导') && q('proofProgress').textContent.includes('尚未确认最短')`),
+        '快速提示未返回时未显示候选');
+      assert.equal(await page('quickProofTerminated'),false,'只有候选时仍应保留快速提示');
+      await until(()=>page('window.completeProofReady'),'后台核验未完成');
+      await page('releasePrimaryProof()');
+      await until(()=>page(`${caption}?.includes('已验证') && q('proofProgress').textContent.includes('补齐同组结论')`),'尚未补齐时未显示已核验主证明');
+      assert.equal(await page('quickProofTerminated'),true,'主证明已核验，快速提示仍在占用独立后台线程');
+      await page('releaseCompleteProof()');
+      await until(()=>page("q('proof').querySelector('.proof-top .targets.mine')"),'停止快速提示后未补齐其余结论');
+      const shortest=await until(()=>page(`${caption}?.includes('已验证') && ${caption}`),'快速提示未返回时未显示已验证方案');
+      await page('releaseQuickProof()');
+      assert.equal(await page(caption),shortest,'迟到的快速提示覆盖了已验证方案');
+    });
+
+    for(const minimumFirst of [false,true]) {
+      const name=minimumFirst ? '求解一步等待期间已展示后台证明，普通求解无结果时直接落标' :
+        '尚无候选时求解一步未落标，窗口仍接收已核验的证明';
+      await t.test(name,async()=>{
+        await loadGame(':%6Y%',undefined,()=>page(`(() => {
+          const send=Worker.prototype.postMessage;
+          Worker.prototype.postMessage=function(data,...rest) {
+            const receive=this.onmessage;
+            if(data.kind==='hint') {
+              if(!data.preview) window.deliverStep=()=>receive.call(this,{data:{status:'minimum-unavailable'}});
+              return;
+            }
+            if(data.kind==='shortest') {
+              const held=[];
+              this.onmessage=event=>{
+                held.push(event);
+                if(!event.data.progress) {
+                  window.deliverPendingMinimum=()=>{
+                    for(const message of held) receive.call(this,message);
+                  };
+                }
+              };
+            }
+            return send.call(this,data,...rest);
+          };
+        })()`));
+        await page("q('reasonMenu').click();q('hint').click()");
+        await until(()=>page(`!!window.deliverPendingMinimum && !!q('proof').querySelector('.proof-pending') &&
+          q('proofProgress').textContent.includes('尚未确认最短')`),'测试未建立等待后台证明的状态');
+        await page("q('apply').click()");
+        await until(()=>page("!!window.deliverStep && q('apply').disabled"),'普通求解未进入等待状态');
+        const showMinimum=async()=>{
+          await page('deliverPendingMinimum()');
+          await until(()=>page(`q('proof').querySelector('.proof-caption')?.textContent.includes('已验证') &&
+            !!q('proof').querySelector('.proof-top .targets.mine')`),'窗口未显示已核验的证明');
+        };
+        if(minimumFirst) await showMinimum();
+        assert.equal(await page("q('roundProgress').value"),0);
+        await page('deliverStep()');
+        await until(()=>page("!q('apply').disabled"),'求解一步未返回');
+        if(minimumFirst) {
+          await until(()=>page("q('roundProgress').value > 0"),'求解一步没有用已经显示的证明落标');
+        } else {
+          await showMinimum();
+          assert.equal(await page("q('roundProgress').value"),0);
+        }
+      });
+    }
 
     await t.test('后台核验更新时保留公式按钮焦点和阅读位置',async()=>{
       await loadGame('J:eVyiz!}');
@@ -1497,12 +1735,40 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       await until(()=>page("q('proof').textContent.includes('由当前全部公开条件确定') && !q('apply').disabled"),
         '推导没有显示公开约束给出的结论');
       assert.equal(await page("q('currentClues').textContent"),'—');
+      assert.equal(await page(`(() => {
+        const token=q('proof').querySelector('.proof-top .targets.safe button');
+        window.hoverSafetyGroup=token;
+        token.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
+        return q('board').querySelectorAll('.proof-preview').length<467;
+      })()`),true,'大区域在单次悬停事件内全部重绘');
+      await until(()=>page("q('board').querySelectorAll('.proof-preview').length===467"),'未绘制完整安全区');
+      await page(`hoverSafetyGroup.dispatchEvent(new PointerEvent('pointerout',{
+        bubbles:true,pointerType:'mouse',relatedTarget:q('proof'),
+      }))`);
+      await until(()=>page("!q('board').querySelector('.proof-preview') && !q('board').querySelector('.board-proof path')"),
+        '离开大区域后残留高亮');
+      assert.equal(await page(`(async()=>{
+        hoverSafetyGroup.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
+        hoverSafetyGroup.dispatchEvent(new PointerEvent('pointerout',{
+          bubbles:true,pointerType:'mouse',relatedTarget:q('proof'),
+        }));
+        for(let frame=0;frame<3;frame++) await new Promise(requestAnimationFrame);
+        return !q('board').querySelector('.proof-preview,.board-proof path');
+      })()`,true),true,'快速移开时绘制了已退出的区域');
       await page("q('apply').click()");
       await until(()=>page(`q('board').querySelector('[data-cell="0"]').ariaLabel.includes('已确认安全')`),
         '求解一步没有确认公开线索确定的安全格');
+      // The 35-clue candidate can arrive before the first click and only stage the 467 safe cells.
+      const roundComplete="q('roundProgress').hasAttribute('data-complete')";
+      if(!await page(roundComplete)) {
+        await until(()=>page("!q('apply').disabled"),'求解一步未恢复可用');
+        await page("q('apply').click()");
+        await until(()=>page(roundComplete),'求解一步没有补齐首轮标记');
+      }
+      await until(()=>page("!q('apply').disabled"),'标齐后求解一步仍不可用');
       await page("q('apply').click()");
       await until(()=>page("q('operationText').textContent.includes('本轮已打开') && !q('solve').disabled"),
-        '求解一步没有提交首轮');
+        '标齐后求解一步没有提交首轮');
       await page("q('solve').click()");
       await until(()=>page("q('operationText').textContent.includes('所有安全格已打开')"),
         '自动求解接手已有进度后没有按整轮确认并通关');
@@ -1553,6 +1819,68 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       await until(()=>page("q('operationText').textContent.includes('所有安全格已打开')"),
         '直接标记并提交首轮后，自动求解没有按整轮确认并通关');
       assert.deepEqual(await page('pitches.slice(-4)'),[523,659,784,1047],'实际通关播放独立旋律');
+
+      await page("q('restart').click()");
+      await until(()=>page("q('currentStatus').textContent.includes('正在验证最少线索') && q('proofPane').inert"),
+        '未自动开始后台验证最少线索');
+      assert.equal(await page(`(async()=>{
+        const deadline=performance.now()+350;
+        let frames=0;
+        while(performance.now()<deadline) {
+          await new Promise(requestAnimationFrame);
+          frames++;
+          if(q('board').getAttribute('aria-busy')!=='false' || q('reasonMenu').disabled || q('editMode').disabled) return false;
+        }
+        q('reasonMenu').click();
+        return frames>=5 && !q('reasonFlower').inert && q('currentClues').textContent==='—';
+      })()`,true),true,'后台搜索期间页面未持续响应');
+      await until(()=>page("q('proofPane').inert && q('currentClues').textContent==='35' && q('currentStatus').textContent==='有确定结论'"),
+        '关闭推导时后台未自动给出 35 条最少线索',30000);
+      await page("q('hint').click()");
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最少 35 条线索')"),
+        '重新打开推导未直接复用已验证的证明');
+
+      await page("q('restart').click()");
+      await until(()=>page("q('currentStatus').textContent.includes('正在验证最少线索') && q('proofPane').inert"),
+        '未开始新一轮验证');
+      await send('Emulation.setCPUThrottlingRate',{rate:4});
+      try {
+        await page(`(() => {
+          window.proofPerformance={started:performance.now(),frames:0,longTasks:[]};
+          const measure=proofPerformance;
+          measure.observer=new PerformanceObserver(list=>measure.longTasks.push(...list.getEntries()
+            .filter(task=>task.startTime>=measure.started).map(task=>task.duration)));
+          measure.observer.observe({type:'longtask'});
+          function sample() {
+            if(measure.done) return;
+            measure.frames++;
+            if(q('board').getAttribute('aria-busy')!=='false' || q('reasonMenu').disabled) measure.locked=true;
+            requestAnimationFrame(sample);
+          }
+          requestAnimationFrame(sample);
+          q('hint').click();
+        })()`);
+        const caption="q('proof').querySelector('.proof-caption')?.textContent";
+        await until(()=>page(`${caption}?.includes('最佳推导') && q('proofProgress').textContent.includes('尚未确认最短')`),
+          '四倍 CPU 降速时未显示候选',12000);
+        await until(()=>page(`${caption}?.includes('最少 35 条线索') && ${caption}?.includes('1 步')`),
+          '四倍 CPU 降速时未显示已核验的 35 条线索、1 步',35000);
+        await page("q('proofChain').click()");
+        await until(()=>page(`${caption}?.includes('最少 35 条线索') && ${caption}?.includes('核心公式最短 1 步')`),
+          '四倍 CPU 降速时推导链未呈现同一份已验证的证明',10000);
+        const {frames,locked,longTasks}=await page(`(async()=>{
+          await new Promise(requestAnimationFrame);
+          await new Promise(requestAnimationFrame);
+          const measure=proofPerformance;
+          measure.done=true;
+          measure.observer.disconnect();
+          return {frames:measure.frames,locked:!!measure.locked,longTasks:measure.longTasks};
+        })()`,true);
+        assert.ok(frames>10 && !locked,'后台推导时棋盘未保持响应');
+        assert.ok(longTasks.every(duration=>duration<95),`后台推导出现长任务 ${JSON.stringify(longTasks)} ms`);
+      } finally {
+        await send('Emulation.setCPUThrottlingRate',{rate:1});
+      }
     });
 
     await t.test('总雷数计算超出预算仍可原样导出数字草稿',async()=>{
@@ -1570,6 +1898,443 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       assert.equal(await page("q('exportPosition').disabled"),false);
       await page("q('exportPosition').click()");
       assert.equal(await page("q('positionSeedText').value"),seed);
+    });
+
+    await t.test('数字草稿可在整局验证返回前查看当前推导',async()=>{
+      await loadGame();
+      await click('editMode');
+      await page(`(() => {
+        const send=Worker.prototype.postMessage;
+        Worker.prototype.postMessage=function(data,...rest) {
+          if(data.numbers && 'hasVerification' in data) {
+            const receive=this.onmessage;
+            const pending=[];
+            this.onmessage=event=>{
+              if('witness' in event.data || pending.length) pending.push(event);
+              else receive.call(this,event);
+            };
+            window.releaseDraftReport=()=>{
+              this.onmessage=receive;
+              for(const event of pending) receive.call(this,event);
+            };
+          }
+          return send.call(this,data,...rest);
+        };
+        const codec=makePositionSeeds(makeMinesEngine().adj);
+        q('importPosition').click();
+        q('positionSeedText').value=codec.encode(codec.numbers(6,1,1,'0.....'));
+        q('confirmImport').click();
+      })()`);
+      await until(()=>page("!!window.releaseDraftReport && !q('draftProof').disabled"),
+        '可推导的数字草稿被整局验证阻塞');
+      const switchToMines="q('editTools').querySelector('[data-draft=mine]')";
+      assert.equal(await page(`${switchToMines}.disabled && q('playPosition').disabled`),true);
+      await page("q('draftProof').click()");
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('已验证')"),
+        '未显示当前局面的最短证明');
+      await page('releaseDraftReport()');
+      await until(()=>page(`!${switchToMines}.disabled && !q('playPosition').disabled`),
+        '取得可用雷图后未恢复载入与标雷');
+    });
+
+    await t.test('快速检查超限时数字草稿可先查看后台候选',async()=>{
+      await loadGame();
+      await click('editMode');
+      await page(`(() => {
+        const send=Worker.prototype.postMessage;
+        Worker.prototype.postMessage=function(data,...rest) {
+          const receive=this.onmessage;
+          if(data.numbers && 'hasVerification' in data) {
+            this.onmessage=event=>receive.call(this,event.data.current ? {data:{current:{status:'budget'}}} : event);
+          } else if(data.kind==='shortest') {
+            const pending=[];
+            this.onmessage=event=>{
+              pending.push(event);
+              if(event.data.progress?.move.provisional) window.draftCandidateReady=true;
+            };
+            window.releaseDraftCandidate=()=>receive.call(this,pending.shift());
+            window.releaseDraftProof=()=>{
+              this.onmessage=receive;
+              for(const event of pending) receive.call(this,event);
+            };
+          }
+          return send.call(this,data,...rest);
+        };
+        const codec=makePositionSeeds(makeMinesEngine().adj);
+        q('importPosition').click();
+        q('positionSeedText').value=codec.encode(codec.numbers(4,4,7,'....1....3.41...'));
+        q('confirmImport').click();
+      })()`);
+      await until(()=>page("window.draftCandidateReady && q('reasonStatus').dataset.state==='budget'"),'快速检查和候选未就绪');
+      assert.equal(await page("q('draftProof').disabled"),true);
+      await page('releaseDraftCandidate()');
+      assert.equal(await page("q('draftProof').disabled"),false,'找到候选后应该立即可以打开推导');
+      assert.equal(await page("q('currentClues').textContent"),'—');
+      await page("q('draftProof').click()");
+      const caption="q('proof').querySelector('.proof-caption')?.textContent";
+      await until(()=>page(`${caption}?.includes('最佳推导 · 3 条线索') && q('proofProgress').textContent.includes('尚未确认最短')`),
+        '未显示等待核验的后台候选');
+      await page('releaseDraftProof()');
+      await until(()=>page(`${caption}?.includes('最少 3 条线索') && ${caption}?.includes('已验证') && q('currentClues').textContent==='3'`),
+        '最短性核验完成后未更新草稿的推导和摘要');
+    });
+
+    await t.test('数字草稿的初步盘面检查失败后自动验证最少线索',async()=>{
+      await loadGame();
+      await click('editMode');
+      await page(`(() => {
+        const send=Worker.prototype.postMessage;
+        window.inspectionFailures=0;
+        window.shortestAttempts=0;
+        Worker.prototype.postMessage=function(data,...rest) {
+          if(data.numbers && 'hasVerification' in data && ++inspectionFailures===1) {
+            queueMicrotask(()=>this.dispatchEvent(new MessageEvent('messageerror')));
+            return;
+          }
+          if(data.kind==='shortest' && data.p.w===4 && data.p.h===4 && data.p.mines===7) shortestAttempts++;
+          return send.call(this,data,...rest);
+        };
+        const codec=makePositionSeeds(makeMinesEngine().adj);
+        q('importPosition').click();
+        q('positionSeedText').value=codec.encode(codec.numbers(4,4,7,'....1....3.41...'));
+        q('confirmImport').click();
+      })()`);
+      await until(()=>page(`inspectionFailures===1 && shortestAttempts===1 && !q('draftProof').disabled &&
+        q('currentClues').textContent==='3' && q('proofPane').inert`),'盘面检查失败后没有自动核验并恢复草稿推导');
+      await page("q('draftProof').click()");
+      await until(()=>page(`q('proof').querySelector('.proof-caption')?.textContent.includes('最少 3 条线索') &&
+        q('proof').querySelector('.proof-caption')?.textContent.includes('已验证')`),'未复用后台已核验的推导');
+      assert.equal(await page('shortestAttempts'),1);
+    });
+
+    await t.test('回到游戏后恢复后台最少线索核验，即使开局检查尚未完成',async()=>{
+      await loadGame(':%6Y%',undefined,()=>page(`(() => {
+        const send=Worker.prototype.postMessage;
+        window.inspections=[];
+        window.minimumAttempts=0;
+        Worker.prototype.postMessage=function(data,...rest) {
+          if('hasVerification' in data) {
+            inspections.push({hasCurrent:data.hasCurrent,needsOpening:!!data.original});
+            if(inspections.length===1) {
+              queueMicrotask(()=>this.dispatchEvent(new ErrorEvent('error')));
+              return;
+            }
+            const receive=this.onmessage;
+            this.onmessage=event=>{
+              receive.call(this,event);
+              if(event.data.openingVerification) window.openingCheckFinished=true;
+            };
+            window.resumeOpeningCheck=()=>send.call(this,data,...rest);
+            return;
+          }
+          if(data.kind==='shortest' && ++minimumAttempts===1) {
+            this.onmessage=({data})=>{
+              if(!data.progress) window.firstMinimumReady=true;
+            };
+          }
+          return send.call(this,data,...rest);
+        };
+      })()`));
+      await until(()=>page('window.firstMinimumReady'),'初步检查失败后没有启动精确核验');
+      assert.equal(await page("q('currentStatus').textContent"),'正在精确验证当前线索…');
+      await page("q('editMode').click(); q('gameMode').click()");
+      await until(()=>page("q('gameMode').getAttribute('aria-pressed')==='true' && inspections.length===2"),'返回后没有恢复开局检查');
+      assert.deepEqual(await page('inspections[1]'),{hasCurrent:true,needsOpening:true});
+      await until(()=>page(`minimumAttempts===2 && q('proofPane').inert && q('currentClues').textContent==='3' &&
+        q('currentStatus').textContent==='有确定结论'`),'切回游戏后，后台精确核验没有恢复并更新棋盘摘要');
+      await page('resumeOpeningCheck()');
+      await until(()=>page('window.openingCheckFinished'),'独立的开局检查未完成');
+      assert.equal(await page("q('currentClues').textContent"),'3');
+    });
+
+    await t.test('切回同一局面后先显示已核验的推导',async()=>{
+      await loadGame(':%6Y%',undefined,()=>page(`(() => {
+        const send=Worker.prototype.postMessage;
+        window.holdProofJobs=false;
+        window.requestsAfterReturn=[];
+        Worker.prototype.postMessage=function(data,...rest) {
+          if(holdProofJobs && (data.kind==='shortest' || data.kind==='hint' && data.preview)) {
+            requestsAfterReturn.push(data.kind);
+            return;
+          }
+          return send.call(this,data,...rest);
+        };
+      })()`));
+      await page("q('reasonMenu').click(); q('hint').click()");
+      const caption="q('proof').querySelector('.proof-caption')?.textContent";
+      const proof=await until(()=>page(`${caption}?.includes('已验证') && !q('proofProgress').textContent && ${caption}`),'第一次未得到完整核验的推导');
+      assert.match(proof,/3 条线索/);
+      await page("holdProofJobs=true; q('editMode').click(); q('gameMode').click(); q('reasonMenu').click(); q('hint').click()");
+      assert.equal(await page("q('proofPane').inert"),false);
+      const state=await page(`({caption:${caption}??null,progress:q('proofProgress').textContent,summary:q('currentClues').textContent,requests:requestsAfterReturn})`);
+      assert.equal(state.summary,'3');
+      assert.equal(state.caption,proof,JSON.stringify(state));
+      assert.deepEqual(state.requests,[],'已核验的推导不应触发重新搜索');
+      await page("q('apply').click()");
+      await until(()=>page("q('roundProgress').value>0"),'已验证的推导没有正确落标');
+      assert.notEqual(await page(`${caption}??null`),proof,'落标后仍显示原盘面的推导');
+      await page("q('editMode').click(); q('gameMode').click(); q('reasonMenu').click(); q('hint').click()");
+      assert.notEqual(await page(`${caption}??null`),proof,'重新挂载改变后的盘面恢复了过时的推导');
+    });
+
+    await t.test('切回同一局面后恢复未完成推导并隔离过期结果',async()=>{
+      for(const verifiedPrimary of [false,true]) {
+        await loadGame(':%6Y%',undefined,()=>page(`(() => {
+          const send=Worker.prototype.postMessage;
+          window.afterSwitch=false;
+          Worker.prototype.postMessage=function(data,...rest) {
+            if(data.kind==='hint' && data.preview) return;
+            if(data.kind==='shortest') {
+              if(afterSwitch) {
+                window.submitNewSearch=()=>send.call(this,data,...rest);
+                return;
+              }
+              const receive=this.onmessage, held=[];
+              this.onmessage=event=>{
+                if(event.data.progress && (${verifiedPrimary} || event.data.progress.move.provisional)) receive.call(this,event);
+                else held.push(event);
+                if(!event.data.progress) window.deliverOldReplies=()=>held.forEach(event=>receive.call(this,event));
+              };
+            }
+            return send.call(this,data,...rest);
+          };
+        })()`));
+        await page("q('reasonMenu').click(); q('hint').click()");
+        const caption="q('proof').querySelector('.proof-caption')?.textContent";
+        const label=verifiedPrimary?'已验证':'最佳推导';
+        const candidate=await until(()=>page(`window.deliverOldReplies && ${caption}?.includes('${label}') && ${caption}`),
+          '原盘面的推导未展示');
+        await page("afterSwitch=true; q('editMode').click(); q('gameMode').click()");
+        await until(()=>page("q('proofPane').inert && typeof window.submitNewSearch==='function'"),'关着推导窗时没有恢复搜索');
+        await page("q('reasonMenu').click(); q('hint').click()");
+        const progress=await page("q('proofProgress').textContent");
+        assert.match(progress,verifiedPrimary?/正在补齐同组结论/:/尚未确认最短/);
+        const beforeOld=await page(`${caption}??null`);
+        await page('deliverOldReplies()');
+        const afterOld=await page(`${caption}??null`);
+        await page('submitNewSearch()');
+        const verified=await until(()=>page(`${caption}?.includes('已验证') && !q('proofProgress').textContent && ${caption}`),
+          '重算未发布完整核验结果');
+        assert.match(verified,/3 条线索/);
+        assert.equal(afterOld,beforeOld,'迟到的结果覆盖新窗口');
+        assert.equal(beforeOld,candidate,'切回时丢掉先前已显示的真实候选');
+      }
+    });
+
+    await t.test('切回同一数字草稿并核对总雷数后复用已核验的推导',async()=>{
+      await loadGame();
+      await click('editMode');
+      await page(`(() => {
+        const codec=makePositionSeeds(makeMinesEngine().adj);
+        q('importPosition').click();
+        q('positionSeedText').value=codec.encode(codec.numbers(4,4,7,'....1....3.41...'));
+        q('confirmImport').click();
+      })()`);
+      await until(()=>page("!q('draftProof').disabled"),'草稿推导未就绪');
+      await page("q('draftProof').click()");
+      const caption="q('proof').querySelector('.proof-caption')?.textContent";
+      const proof=await until(()=>page(`${caption}?.includes('已验证') && !q('proofProgress').textContent && ${caption}`),
+        '数字草稿未显示已验证的推导');
+      await page(`(() => {
+        const send=Worker.prototype.postMessage;
+        window.draftSearches=0;
+        Worker.prototype.postMessage=function(data,...rest) {
+          if((data.kind==='shortest' || data.kind==='hint' && data.preview) && data.p.w===4 && data.p.h===4) {
+            draftSearches++;
+            return;
+          }
+          return send.call(this,data,...rest);
+        };
+        q('gameMode').click(); q('editMode').click();
+      })()`);
+      await until(()=>page("!q('draftMines').disabled && !q('draftProof').disabled"),'切回数字草稿后未恢复推导入口');
+      await page("q('draftProof').click()");
+      assert.equal(await page(`${caption}??null`),proof,'重新核对相同总雷数后丢失了草稿的已验证推导');
+      assert.equal(await page('draftSearches'),0);
+    });
+
+    for(const quick of [false,true]) {
+      await t.test(`总雷数核对完即可恢复数字草稿的${quick?'快速提示':'精确搜索'}候选`,async()=>{
+        await loadGame();
+        await click('editMode');
+        await page(`(() => {
+          const send=Worker.prototype.postMessage;
+          window.returned=false;
+          Worker.prototype.postMessage=function(data,...args) {
+            if(returned && data.numbers && 'hasVerification' in data) {
+              const receive=this.onmessage;
+              this.onmessage=event=>{
+                receive.call(this,event);
+                if(event.data.done) window.inspectionDone=true;
+              };
+              window.releaseInspection=()=>send.call(this,data,...args);
+              return;
+            }
+            if(returned && !data.kind && data.p?.w===4 && data.p.h===4 && data.visible) {
+              window.releaseTotals=()=>send.call(this,data,...args);
+              return;
+            }
+            if(data.kind==='shortest' && data.p.w===4 && data.p.h===4 && data.p.mines===7) {
+              if(returned) {
+                window.releaseMinimum=()=>send.call(this,data,...args);
+                return;
+              }
+              if(${quick}) return;
+              const receive=this.onmessage;
+              this.onmessage=event=>{
+                if(!event.data.progress?.move.provisional) return;
+                window.originalCandidate=event.data.progress;
+                receive.call(this,event);
+              };
+            }
+            if(data.kind==='hint' && data.preview) {
+              if(!${quick}) return;
+              const receive=this.onmessage;
+              this.onmessage=event=>{
+                window.originalCandidate=event.data;
+                receive.call(this,event);
+              };
+            }
+            return send.call(this,data,...args);
+          };
+          const codec=makePositionSeeds(makeMinesEngine().adj);
+          q('importPosition').click();
+          q('positionSeedText').value=codec.encode(codec.numbers(4,4,7,'....1....3.41...'));
+          q('confirmImport').click();
+        })()`);
+        await until(()=>page("!q('draftMines').disabled && q('draftMines').value==='7' && !q('draftProof').disabled"),'首次草稿候选入口无法打开');
+        await page("q('draftProof').click()");
+        const caption="q('proof').querySelector('.proof-caption')?.textContent";
+        const candidate=await until(()=>page(`window.originalCandidate?.move && ${caption}?.includes('最佳推导') && ${caption}`),'原局面未显示真实候选');
+        assert.equal(await page('!!originalCandidate.position'),!quick);
+        assert.match(await page("q('proofProgress').textContent"),/尚未确认最短/);
+        await page("returned=true; q('gameMode').click(); q('editMode').click()");
+        await until(()=>page('window.releaseTotals'),'切回草稿后未重新核对总雷数');
+        assert.equal(await page("q('draftProof').disabled"),true,'总雷数未确认时开放了推导');
+        await page('releaseTotals()');
+        await until(()=>page("window.releaseMinimum && window.releaseInspection && !q('draftMines').disabled && q('draftMines').value==='7'"),
+          '切回草稿后没有确认总雷数并启动两项检查');
+        assert.equal(await page("q('draftProof').disabled"),false,'总雷数已确认，但仍无法查看已有候选');
+        await page("q('draftProof').click()");
+        assert.equal(await page(caption),candidate);
+        assert.match(await page("q('proofProgress').textContent"),/尚未确认最短/);
+        assert.equal(await page("q('currentClues').textContent"),'—');
+        await page('releaseMinimum()');
+        await until(()=>page(`${caption}?.includes('最少 3 条线索') && ${caption}?.includes('已验证') && !q('proofProgress').textContent`),
+          '盘面检查仍在等待时未发布正式核验结果');
+        await page('releaseInspection()');
+        await until(()=>page('window.inspectionDone'),'盘面检查未完成');
+        assert.equal(await page("q('currentClues').textContent"),'3');
+      });
+    }
+
+    await t.test('盘面检查失败后精确无解结论恢复摘要和开扩入口',async()=>{
+      await loadGame();
+      const seed=await page(`(() => {
+        const codec=makePositionSeeds(makeMinesEngine().adj);
+        return codec.encode(codec.create(3,2,'100000'));
+      })()`);
+      await loadGame(seed,undefined,()=>page(`(() => {
+        const send=Worker.prototype.postMessage;
+        Worker.prototype.postMessage=function(data,...rest) {
+          if('hasVerification' in data) {
+            queueMicrotask(()=>this.dispatchEvent(new ErrorEvent('error')));
+            return;
+          }
+          if(data.kind==='shortest') {
+            const receive=this.onmessage;
+            this.onmessage=event=>window.releaseBlockedProof=()=>receive.call(this,event);
+          }
+          return send.call(this,data,...rest);
+        };
+      })()`));
+      await until(()=>page("typeof window.releaseBlockedProof==='function'"),'初步检查失败后没有启动精确核验');
+      assert.equal(await page("q('currentStatus').textContent"),'正在精确验证当前线索…');
+      assert.equal(await page("q('expandPosition').hidden"),true);
+      await page("q('hint').click(); releaseBlockedProof()");
+      await until(()=>page(`q('proof').textContent.includes('当前没有确定格') &&
+        q('currentStatus').textContent==='无可解格' && !q('expandPosition').hidden`),'无可解格结论未同步到摘要或开扩入口');
+    });
+
+    await t.test('草稿开扩后关闭旧推导，重新打开时显示新盘面的证明',async()=>{
+      await loadGame();
+      await click('editMode');
+      await page(`(() => {
+        const send=Worker.prototype.postMessage;
+        let firstInspection=true,firstMinimum=true;
+        Worker.prototype.postMessage=function(data,...rest) {
+          if(data.p?.w===3 && data.p.h===2) {
+            if('hasVerification' in data && firstInspection) {
+              firstInspection=false;
+              queueMicrotask(()=>this.dispatchEvent(new ErrorEvent('error')));
+              return;
+            }
+            if(data.kind==='shortest' && firstMinimum) {
+              firstMinimum=false;
+              queueMicrotask(()=>this.dispatchEvent(new ErrorEvent('error')));
+              return;
+            }
+          }
+          return send.call(this,data,...rest);
+        };
+        const codec=makePositionSeeds(makeMinesEngine().adj);
+        q('importPosition').click();
+        q('positionSeedText').value=codec.encode(codec.create(3,2,'100000'));
+        q('confirmImport').click();
+      })()`);
+      await until(()=>page("q('currentStatus').textContent.includes('打开推导可重试') && !q('draftProof').disabled"),'未进入可重试状态');
+      await page("q('draftProof').click()");
+      await until(()=>page(`!q('proofPane').inert && q('proof').textContent.includes('当前没有确定格') &&
+        !q('expandPosition').hidden && !q('expandPosition').disabled`),'重试未返回旧盘面的无确定格结论');
+      await page("q('expandPosition').click()");
+      await until(()=>page("q('operationText').textContent.includes('已开扩') && q('currentStatus').textContent==='有确定结论'"),'草稿没有开扩为可推理的盘面');
+      assert.equal(await page("q('proofPane').inert"),true,'开扩后仍显示旧盘面的无确定格结论');
+      await page("q('draftProof').click()");
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('已验证')"),'重开推导没有显示新盘面的已验证证明');
+    });
+
+    await t.test('数字草稿的后台核验失败后可打开推导重试',async()=>{
+      await loadGame();
+      await click('editMode');
+      await page(`(() => {
+        const send=Worker.prototype.postMessage;
+        window.draftProofAttempts=0;
+        Worker.prototype.postMessage=function(data,...rest) {
+          const receive=this.onmessage;
+          if(data.numbers && 'hasVerification' in data) {
+            this.onmessage=event=>receive.call(this,event.data.current ? {data:{current:{status:'budget'}}} : event);
+          } else if(data.kind==='shortest' && data.p.w===4 && data.p.h===4 && data.p.mines===7) {
+            if(++window.draftProofAttempts===1) {
+              queueMicrotask(()=>this.dispatchEvent(new ErrorEvent('error')));
+              return;
+            }
+            const pending=[];
+            this.onmessage=event=>pending.push(event);
+            window.releaseRetriedDraftProof=()=>{
+              this.onmessage=receive;
+              for(const event of pending) receive.call(this,event);
+            };
+          }
+          return send.call(this,data,...rest);
+        };
+        const codec=makePositionSeeds(makeMinesEngine().adj);
+        q('importPosition').click();
+        q('positionSeedText').value=codec.encode(codec.numbers(4,4,7,'....1....3.41...'));
+        q('confirmImport').click();
+      })()`);
+      await until(()=>page("q('currentStatus').textContent.includes('打开推导可重试')"),'首次核验失败没有提示');
+      assert.equal(await page("q('draftProof').disabled"),false,'失败提示要求打开推导，但入口不可用');
+      await page("q('draftProof').click()");
+      const caption="q('proof').querySelector('.proof-caption')?.textContent";
+      await until(()=>page(`draftProofAttempts===2 && ${caption}?.includes('最佳推导 · 3 条线索') && q('proofProgress').textContent.includes('尚未确认最短')`),
+        '重试期间未显示快速推导');
+      assert.equal(await page("q('currentClues').textContent"),'—');
+      await page("q('draftProof').click();q('draftProof').click()");
+      await until(()=>page(`draftProofAttempts===2 && q('proofPane').classList.contains('is-open') && ${caption}?.includes('最佳推导 · 3 条线索')`),
+        '核验期间关闭再打开推导应复用已显示的方案');
+      await page('releaseRetriedDraftProof()');
+      await until(()=>page(`${caption}?.includes('最少 3 条线索') && ${caption}?.includes('已验证') && q('currentClues').textContent==='3'`),
+        '重试完成后未更新为已验证的最少线索');
     });
 
     await t.test('标雷切换等待数字草稿验证，矛盾确认前保留原草稿',async()=>{
@@ -1601,7 +2366,8 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
         assert.equal(await page(`${mine}.disabled`),true);
         assert.deepEqual(await digits(),opening);
         await page('draftTest.pending.fail()');
-        await until(()=>page("q('reasonStatus').dataset.state==='error'"),'未收到验证错误');
+        await until(()=>page("q('verificationStatus').textContent==='未能证实无猜可解'"),'未收到整局验证错误');
+        assert.equal(await page("q('playPosition').disabled"),true);
         await page(`${mine}.click()`);
         assert.equal(await page('draftTest.prompts'),0);
         assert.deepEqual(await digits(),opening);
@@ -1739,6 +2505,7 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       await until(()=>page("q('verificationStatus').textContent==='无猜验证通过'"),'载入游戏后未通过整局验证');
       await click('reasonMenu');
       const step=async()=>{
+        await waitForHits(['apply'],'求解一步按钮');
         await until(()=>page("center('apply')[2]==='apply' && !q('apply').disabled"),'求解一步未就绪');
         await click('apply');
       };

@@ -7,4 +7,4 @@ files:
 - name: game-requests.js
   purpose: 管理单通道请求、取消和失败回收
 - name: open-worker.js
-  purpose: 把同一组计算模块与处理器载入离线 Blob Worker
+  purpose: 将处理器源码载入离线 Blob Worker，可按需附加公共引擎
