@@ -33,7 +33,7 @@
   width: var(--view-width);
   height: var(--view-height);
   overflow: hidden;
-  background: #f4f5f1;
+  background: var(--canvas);
 }
 [data-fullscreen-mode] main {
   position: relative;
@@ -52,10 +52,10 @@
   gap: 8px;
   min-height: 54px;
   padding: max(6px, var(--safe-top)) 0 8px;
-  background: #f4f5f1;
+  background: var(--canvas);
 }
 [data-fullscreen-mode] h1 { gap: 6px; font-size: 20px; }
-[data-fullscreen-mode] .game-emblem { width: 32px; height: 32px; }
+[data-fullscreen-mode] h1 .game-emblem { width: 26px; height: 26px; }
 [data-fullscreen-mode] :is(.tool-dock, .radial, .drag-flag) { position: absolute; }
 [data-fullscreen-mode] .setup-bar { position: relative; z-index: 5; }
 [data-fullscreen-mode] .layout {

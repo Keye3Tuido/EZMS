@@ -25,13 +25,16 @@ function makeGameFeedback(toggle, motionToggle) {
   const ease = 'cubic-bezier(.24,.85,.27,1)';
   const frames = {
     board: [{opacity:.52,translate:'0 5px'},{opacity:1,translate:'0 0'}],
-    open: [{opacity:1,scale:1},{opacity:.9,scale:.84,offset:.34},{opacity:0,scale:.68}],
-    flag: [{opacity:0,translate:'0 -9px',scale:.72},{opacity:1,translate:'0 1px',scale:1.12,offset:.66},{opacity:1,translate:'0 0',scale:1}],
-    rejected: [{opacity:1},{opacity:1,offset:.72,easing:ease},{opacity:0}],
+    open: [{clipPath:'inset(0)',opacity:1},{clipPath:'inset(0 0 0 85%)',opacity:.95,offset:.56},
+      {clipPath:'inset(0 0 0 100%)',opacity:0}],
+    flag: [{opacity:0,translate:'0 -35%',scale:.85},{opacity:1,translate:'0 7%',scale:1.10,offset:.65},{opacity:1,translate:'0 0',scale:1}],
+    flagSet: [{opacity:0},{opacity:.75,offset:.25},{opacity:0}],
+    rejected: [{opacity:1,backgroundColor:'#db315236'},{opacity:1,backgroundColor:'transparent',offset:.18},
+      {opacity:1,offset:.76,easing:ease},{opacity:0}],
     ink: [{opacity:.85,scale:.72},{opacity:1,scale:1,offset:.25},{opacity:0,scale:1}],
     handoff: [{opacity:1},{opacity:.8,offset:.23},{opacity:0}]
   };
-  const durations={board:255,open:330,flag:310,rejected:1800,ink:350,handoff:218};
+  const durations={board:255,open:250,flag:260,flagSet:310,rejected:1800,ink:350,handoff:195};
   function visual(kind,node,delay=0) {
     if (!node?.animate || motionReduced()) return;
     playing.get(node)?.cancel();
@@ -87,8 +90,13 @@ function makeGameFeedback(toggle, motionToggle) {
   }
 
   const notes = {
-    click:[700], enabled:[660], ink:[480], erase:[370], ready:[587,784], commit:[440,660],
-    open:[530], flag:[590], rejected:[220], won:[523,659,784]
+    click:[700], enabled:[660], ink:[480], erase:[370], ready:[587,784], won:[523,659,784]
+  };
+  // Each voice defines its start, pitch, duration, volume and wave shape.
+  const cues={
+    open:[[0,478,.072,.036,'sine'],[.038,690,.090,.022,'sine']],
+    flag:[[0,310,.044,.034,'triangle'],[.029,940,.093,.019,'sine']],
+    rejected:[[0,392,.090,.036,'sine'],[.073,262,.112,.033,'sine']]
   };
   const Audio=window.AudioContext || window.webkitAudioContext;
   const preference='ms-sound-mode';
@@ -98,25 +106,38 @@ function makeGameFeedback(toggle, motionToggle) {
   catch {}
   toggle.disabled=!Audio;
 
+  function voice(start,hz,duration,volume,wave) {
+    const end=start+duration;
+    const tone=context.createOscillator(), gain=context.createGain();
+    tone.type=wave;
+    tone.frequency.value=hz;
+    gain.gain.setValueAtTime(.001,start);
+    gain.gain.exponentialRampToValueAtTime(volume,start+.008);
+    gain.gain.exponentialRampToValueAtTime(.001,end);
+    tone.connect(gain).connect(output);
+    activeTones.add(tone);
+    tone.onended=()=>{activeTones.delete(tone);tone.disconnect();gain.disconnect();};
+    tone.start(start); tone.stop(end);
+  }
+
   function play(kind,count) {
     const now=context.currentTime;
+    function playCue(name,delay=0) {
+      for(const [at,hz,duration,volume,wave] of cues[name]) voice(now+delay+at,hz,duration,volume,wave);
+    }
+    if(kind==='commit') {
+      playCue('open');
+      playCue('flag',.095);
+      return;
+    }
+    if(cues[kind]) { playCue(kind); return; }
     const light=kind==='click' || kind==='ink' || kind==='erase';
     const first=light?Math.max(now,nextTap):now;
     const spacing=Math.min(.040,.14/count)/(1+12*(first-now));
     if(light) nextTap=first+count*spacing;
+    const volume=light?(kind==='click' ? .022 : .034)/Math.sqrt(Math.max(1,count/4)):.048;
     for(let i=0;i<count;i++) for (const [j,hz] of notes[kind].entries()) {
-      const start=first+i*spacing+j*.055, end=start+(light ? .045 : .105);
-      const tone=context.createOscillator(), gain=context.createGain();
-      tone.type=kind==='rejected'?'sine':'triangle';
-      tone.frequency.value=hz;
-      gain.gain.setValueAtTime(.001,start);
-      const volume=light?(kind==='click' ? .022 : .034)/Math.sqrt(Math.max(1,count/4)):.062;
-      gain.gain.exponentialRampToValueAtTime(volume,start+(light ? .006 : .013));
-      gain.gain.exponentialRampToValueAtTime(.001,end);
-      tone.connect(gain).connect(output);
-      activeTones.add(tone);
-      tone.onended=()=>{activeTones.delete(tone);tone.disconnect();gain.disconnect();};
-      tone.start(start); tone.stop(end);
+      voice(first+i*spacing+j*.055,hz,light ? .045 : .105,volume,'triangle');
     }
   }
 

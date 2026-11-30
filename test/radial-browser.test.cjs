@@ -1173,7 +1173,7 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       await click('fullscreenToggle');
       await until(()=>page('!!document.documentElement.dataset.fullscreenMode'),'未进入网页内全屏');
       await click('reasonMenu');
-      await until(()=>page("center('hint')[2]==='hint'"),'推导按钮未展开');
+      await waitForHits(['reasonMenu','hint'],'超矮全屏准备打开推导');
       await click('hint');
       await until(()=>page("!!q('proof').querySelector('.proof-line')"),'推导未渲染');
       const controls=[...actions,'closeProof','fullscreenToggle'];
@@ -1352,8 +1352,13 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       assert.equal(await page("q('reasonFlower').inert"),true);
       const [x,y]=await page(`(() => {
         const r=document.querySelector('.board-scroll').getBoundingClientRect();
-        const x=r.left+70,y=r.bottom-6;
-        return document.elementFromPoint(x,y)?.closest('.cell.open')?[x,y]:[];
+        // Anchor the swipe to a visible cell, not a pixel that can fall between tiles.
+        for(const cell of document.querySelectorAll('.cell.open')) {
+          const bounds=cell.getBoundingClientRect(), x=bounds.x+bounds.width/2, y=bounds.y+bounds.height/2;
+          if(x<r.left+32 || x>r.left+110 || y<r.bottom-40 || y>r.bottom-4) continue;
+          if(document.elementFromPoint(x,y)?.closest('.cell')===cell) return [x,y];
+        }
+        return [];
       })()`);
       assert.ok(Number.isFinite(x),'滑动起点不是已开格');
       await touch('touchStart',x,y);

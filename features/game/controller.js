@@ -144,7 +144,7 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
     if(won) finish();
     else {
       say(`本轮已打开 ${safe.length} 格，插旗 ${mines.length} 格。`,'success');
-      feedback.sound(safe.length?'commit':'flag');
+      feedback.sound(safe.length?(mines.length?'commit':'open'):'flag');
     }
     render();
     if(safe.length && g.answers && ready()) {

@@ -135,3 +135,17 @@ test('missing storage or a missing audio API does not prevent interaction', asyn
   assert.equal(unavailable.toggle.disabled,true);
   assert.deepEqual(unavailable.starts,[]);
 });
+
+test('open, flag and rejection have distinct cues, and a mixed batch plays one of each result', async () => {
+  async function notes(kind, count) {
+    const ui=setup();
+    ui.dispatch('pointerdown'); await tick();
+    ui.feedback.sound(kind,count);
+    return ui.starts.map(([at,hz])=>[Math.round((at-3)*1000),hz]);
+  }
+  const open=await notes('open'), flag=await notes('flag'), rejected=await notes('rejected');
+  assert.equal(new Set([open,flag,rejected].map(cue=>JSON.stringify(cue))).size,3);
+  assert.ok(rejected.length>=2 && rejected.at(-1)[1]<rejected[0][1]);
+  const mixed=await notes('commit',40);
+  assert.deepEqual(mixed,[...open,...flag.map(([delay,hz])=>[delay+95,hz])]);
+});

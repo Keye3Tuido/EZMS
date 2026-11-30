@@ -90,8 +90,11 @@ function makeBoardView({$,format,icon,element,feedback,overlays,inkGlyph,selectB
       const flagPlaced=b.classList.contains('cell') && marked && !b.classList.contains('flagged');
       if (b.className !== marks.join(' ')) b.className = marks.join(' ');
       if (b.dataset.body !== body) { b.innerHTML = body; b.dataset.body = body; }
-      if(opening) feedback.tile('open',b,Math.min(revealed++*11,99));
-      if(flagPlaced && !mine) feedback.visual('flag',b.querySelector('.icon'),65);
+      if(opening) feedback.tile('open',b,Math.min(revealed++*12,108));
+      if(flagPlaced && !mine) {
+        feedback.visual('flag',b.querySelector('.icon'),65);
+        feedback.tile('flagSet',b,155);
+      }
       b.tabIndex = i === focus ? 0 : -1;
       b.setAttribute('aria-label',`${format.coordinate(i,board.w)} ${label}${first.has(i) ? '，开局给出' : ''}${confirmed==='mine'?'，已确认有雷':confirmed==='safe'?'，已确认安全':red?`，红色笔记：${red.symbol==='x'?'雷':'安全'}`:''}${blue?`，蓝色 ${blue.symbol}${blue.level>1?` ${blue.level} 层`:''}`:''}${archived?`，绿色持久标${archived.symbol==='o'?'雷':'安全'}`:''}`);
     }
