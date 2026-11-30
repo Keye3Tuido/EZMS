@@ -66,7 +66,7 @@ import java.util.concurrent.Executors;
 public final class MainActivity extends Activity {
     private static final String HOME_URL = "https://ezms.keye3tuido.site/?direct";
     private static final String SITE_HOST = "ezms.keye3tuido.site";
-    private static final long CHECK_INTERVAL_MS = 5 * 60 * 1000L;
+    private static final long CHECK_INTERVAL_MS = 60 * 60 * 1000L;
     private static final int REQUEST_DOWNLOAD_NOTIFICATIONS = 1;
     private static final String APK_DOWNLOAD_CHANNEL = "apk_downloads";
     private static final String APK_MIME_TYPE = "application/vnd.android.package-archive";
