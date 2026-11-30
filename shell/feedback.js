@@ -1,26 +1,4 @@
-function makeGameFeedback(toggle, motionToggle) {
-  const root=document.documentElement;
-  function motionReduced(){return root.dataset.motionMode==='reduced';}
-  function reflectMotion(){
-    const enabled=!motionReduced();
-    motionToggle.setAttribute('aria-pressed',String(enabled));
-    motionToggle.title=enabled?'关闭动画效果':'开启动画效果';
-  }
-  try { if(localStorage.getItem('ms-motion-mode')==='reduced') root.dataset.motionMode='reduced'; }
-  catch {}
-  const activeAnimations = new Set();
-  motionToggle.addEventListener('click',()=>{
-    if(motionReduced()) delete root.dataset.motionMode;
-    else {
-      root.dataset.motionMode='reduced';
-      for(const animation of activeAnimations) animation.cancel();
-      activeAnimations.clear();
-    }
-    try { if(motionReduced()) localStorage.setItem('ms-motion-mode','reduced'); else localStorage.removeItem('ms-motion-mode'); }
-    catch {}
-    reflectMotion();
-  });
-  reflectMotion();
+function makeGameFeedback(toggle) {
   const playing = new WeakMap();
   const ease = 'cubic-bezier(.24,.85,.27,1)';
   const frames = {
@@ -36,15 +14,13 @@ function makeGameFeedback(toggle, motionToggle) {
   };
   const durations={board:255,open:250,flag:260,flagSet:310,rejected:1800,ink:350,handoff:195};
   function visual(kind,node,delay=0) {
-    if (!node?.animate || motionReduced()) return;
+    if (!node?.animate) return;
     playing.get(node)?.cancel();
     const rejected=kind==='rejected';
     const animation=node.animate(frames[kind],{delay,duration:durations[kind],
       easing:rejected?'linear':ease,fill:rejected?'both':'backwards'});
     playing.set(node,animation);
-    activeAnimations.add(animation);
     const release=()=>{
-      activeAnimations.delete(animation);
       if(playing.get(node)===animation) playing.delete(node);
     };
     animation.finished.then(release,release);
@@ -58,7 +34,7 @@ function makeGameFeedback(toggle, motionToggle) {
   }
   function tile(kind,cell,delay=0) {
     const rejected=kind==='rejected';
-    if (!cell || (!rejected && (!cell.animate || motionReduced()))) return;
+    if (!cell || (!rejected && !cell.animate)) return;
     effects.get(cell)?.remove();
     const effect=document.createElement('span');
     effect.className='tile-effect'; effect.dataset.effect=kind;
@@ -74,14 +50,14 @@ function makeGameFeedback(toggle, motionToggle) {
       effect.remove();
       if(effects.get(cell)===entry) effects.delete(cell);
     }
-    // Keep the warning visible even if motion is disabled while it is shown.
+    // Keep the warning visible for the full duration, including without Web Animations support.
     if(rejected) timer=setTimeout(remove,durations.rejected);
     else if(animation) animation.finished.then(remove,remove);
     else remove();
   }
 
   function handoff(ink) {
-    if (!ink?.animate || motionReduced() || !ink.querySelector('.red')) return;
+    if (!ink?.animate || !ink.querySelector('.red')) return;
     const previous=ink.cloneNode(false);
     previous.classList.add('retiring-ink');
     previous.append(...Array.from(ink.querySelectorAll('.red'),path=>path.cloneNode(false)));

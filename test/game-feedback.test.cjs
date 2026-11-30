@@ -17,7 +17,7 @@ function setup({settings = new Map(), resume, supported = true, storageBlocked =
       addEventListener(k,f) { this.listeners[k] = f; }
     };
   }
-  const toggle = button(), motion = button();
+  const toggle = button();
   class AudioContext {
     state = 'suspended';
     currentTime = 3;
@@ -37,10 +37,9 @@ function setup({settings = new Map(), resume, supported = true, storageBlocked =
       };
     }
   }
-  const feedback = runInNewContext(`${source}\nmakeGameFeedback(toggle,motion)`, {
-    toggle, motion, window:supported?{AudioContext}:{},
+  const feedback = runInNewContext(`${source}\nmakeGameFeedback(toggle)`, {
+    toggle, window:supported?{AudioContext}:{},
     document:{
-      documentElement:{dataset:{}},
       addEventListener(name, f){(listeners[name]??=[]).push(f);}
     },
     localStorage:{

@@ -97,16 +97,7 @@ dialog[open].is-closing::backdrop { background-color: transparent; }
   dialog[open]::backdrop { background-color: transparent; }
 }
 
-/* Hold progress conveys the time remaining even when decorative motion is off. */
+/* The ring shows how long to keep holding. */
 .holding::after { animation: hold-ring 650ms linear forwards; }
 @property --hold-progress { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
 @keyframes hold-ring { from { --hold-progress: 0deg; } to { --hold-progress: 360deg; } }
-
-:root[data-motion-mode='reduced'] :is(button, summary, input, select,
-  .radial, .tool-dock .launcher, .radial .orb, .radial-track,
-  .layout, .reason-fold, .reason-status, .proof-pane, .prior-fold, #openReasonPanel,
-  #difficultyOptions, [data-collapse-reason] .icon, #openReasonPanel .icon, #difficultyToggle .icon,
-  dialog[open]) { transition: none; }
-:root[data-motion-mode='reduced'] dialog[open]::backdrop { transition: none; }
-:root[data-motion-mode='reduced'] :is(button:active:not(:disabled), summary:active) { scale: none; }
-:root[data-motion-mode='reduced'] #commitMarks:not([hidden]) { animation: none; }

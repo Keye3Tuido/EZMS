@@ -93,7 +93,7 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
           petals.every(petal=>petal.offsetWidth>=44 && petal.scrollWidth<=petal.clientWidth);
       })()`),`${label} 圆弧未就位、标签被裁剪或按钮被遮挡`);
     }
-    const loadGame=async(seed="C('JKn6a1FFf31{",resize=()=>size(960,720))=>{
+    const loadGame=async(seed="C('JKn6a1FFf31{",resize=()=>size(960,720),beforeImport)=>{
       await resize();
       await send('Page.navigate',{url:pathToFileURL(join(__dirname,'..','index.html')).href});
       await until(()=>page("document.readyState==='complete' && typeof document.getElementById('importPosition')?.onclick==='function'"),'游戏未启动');
@@ -101,8 +101,9 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
         window.center=id=>{const {x,y,width,height}=q(id).getBoundingClientRect();
           const cx=x+width/2,cy=y+height/2;
           return [cx,cy,document.elementFromPoint(cx,cy)?.closest('button')?.id??null];};
-        document.documentElement.requestFullscreen=()=>Promise.reject(new Error('测试网页内全屏'));
-        q('importPosition').click();
+        document.documentElement.requestFullscreen=()=>Promise.reject(new Error('测试网页内全屏'));`);
+      await beforeImport?.();
+      await page(`q('importPosition').click();
         q('positionSeedText').value=${JSON.stringify(seed)};
         q('confirmImport').click()`);
       await until(()=>page("!q('seedDialog').open && !q('reasonMenu').disabled"),'测试棋局未载入');
@@ -247,7 +248,7 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       await openProof();
       await size(240,190);
       await wait(380);
-      const controls=[...actions,'fullscreenToggle','closeProof','gameMode','editMode','soundToggle','motionToggle'];
+      const controls=[...actions,'fullscreenToggle','closeProof','gameMode','editMode','soundToggle'];
       const hits=await page(`${JSON.stringify(controls)}.map(id=>center(id)[2])`);
       assert.deepEqual(hits,controls);
       await click('closeProof');
@@ -1245,13 +1246,12 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       }
     });
     await t.test('狭窄全屏可关闭推导且不触发求解',async()=>{
-      for(const {width,height,motion,expanded} of [
-        {width:220,height:190,motion:false,expanded:true},
-        {width:200,height:150,motion:true,expanded:false},
+      for(const {width,height,expanded} of [
+        {width:220,height:190,expanded:true},
+        {width:200,height:150,expanded:false},
       ]) {
         await openFullscreen();
         await openProof();
-        await page(`if(q('motionToggle').getAttribute('aria-pressed')!==String(${motion})) q('motionToggle').click()`);
         await size(width,height);
         await page('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))',true);
         assert.equal(await page("!q('reasonFlower').inert"),expanded);
@@ -1442,13 +1442,142 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       await touch('touchStart',x,y);
       await wait(360);
       await touch('touchMove',targetX,targetY);
-      const [ghostX,ghostY]=await page(`(() => {
-        const {left,top,width,height}=document.querySelector('.drag-flag').getBoundingClientRect();
-        return [left+width/2,top+height/2];
+      const [ghostX,ghostY,flagWidth,cellWidth]=await page(`(() => {
+        const ghost=document.querySelector('.drag-flag');
+        const {left,top,width,height}=ghost.getBoundingClientRect();
+        const cell=q('board').querySelector('[data-cell="0"]');
+        return [left+width/2,top+height/2,ghost.querySelector('.icon').getBoundingClientRect().width,
+          cell.getBoundingClientRect().width];
       })()`);
-      assert.ok(Math.abs(targetX-ghostX-32)<1 && Math.abs(targetY-ghostY-32)<1,'触屏拖旗预览应在触点左上方');
+      const offset=cellWidth/2;
+      assert.ok(Math.abs(targetX-ghostX-offset)<1 && Math.abs(targetY-ghostY-offset)<1,
+        '触屏拖旗预览应在触点左上方，各偏移半格');
+      assert.ok(Math.abs(flagWidth-cellWidth*.375)<.06,'触屏拖旗预览应随格宽缩放');
       await touch('touchEnd');
       await until(()=>page(`q('board').querySelector('[data-cell="1"]').ariaLabel.includes('已确认有雷')`),'长按拖旗未确认雷格');
+    });
+
+    await t.test('拖旗的图标与指针偏移随棋格缩放',async()=>{
+      await send('Emulation.setTouchEmulationEnabled',{enabled:false});
+      const seed=await page(`(() => {
+        const codec=makePositionSeeds(makeMinesEngine().adj);
+        return codec.encode(codec.create(5,5,'21000'+'22000'+'0'.repeat(15)));
+      })()`);
+      const points=()=>page(`[0,1].map(i=>{
+        const cell=q('board').querySelector('[data-cell="'+i+'"]');
+        const {x,y,width,height}=cell.getBoundingClientRect();
+        return {x:x+width/2,y:y+height/2};
+      })`);
+      const preview=()=>page(`(() => {
+        const flag=document.querySelector('.drag-flag > .icon');
+        if(!flag) return;
+        const {width:cellWidth}=q('board').querySelector('[data-cell="0"]').getBoundingClientRect();
+        const {x,y,width,height}=flag.getBoundingClientRect();
+        return {cellWidth,width,height,x:x+width/2,y:y+height/2};
+      })()`);
+      function checkPreview(pointer,{cellWidth,width,height,x,y}) {
+        assert.ok(Math.abs(width-cellWidth*.375)<.06 && Math.abs(height-width)<.06,
+          `棋格宽 ${cellWidth}px，旗子预览应是等比方形，实为 ${width}×${height}px`);
+        const offset=cellWidth/2;
+        assert.ok(Math.abs(pointer.x-x-offset)<1 && Math.abs(pointer.y-y-offset)<1,
+          `棋格宽 ${cellWidth}px，指针应在旗子中心右下各半格`);
+      }
+      const widths=[];
+      for(const [width,height] of [[1120,900],[470,560]]) {
+        await loadGame(seed,()=>size(width,height));
+        const [source,target]=await points();
+        await send('Input.dispatchMouseEvent',{type:'mousePressed',...source,button:'left',buttons:1,clickCount:1});
+        await send('Input.dispatchMouseEvent',{type:'mouseMoved',...target,buttons:1});
+        const initial=await until(preview,'拖旗预览未出现');
+        checkPreview(target,initial);
+        widths.push(initial.cellWidth);
+        if(width===1120) {
+          await page(`q('reasonStatus').querySelector('[data-collapse-reason]').click()`);
+          await until(async()=>Math.abs((await preview())?.cellWidth-initial.cellWidth)>10,'拖动时棋格未重新布局');
+          await page('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))',true);
+          checkPreview(target,await preview());
+        }
+        const [,drop]=await points();
+        await send('Input.dispatchMouseEvent',{type:'mouseReleased',...drop,button:'left',clickCount:1});
+        await until(()=>page(`q('board').querySelector('[data-cell="1"]').ariaLabel.includes('已确认有雷')`),'拖旗未确认雷格');
+      }
+      assert.ok(Math.abs(widths[0]-widths[1])>10,'需覆盖两种不同棋格尺寸');
+    });
+
+    await t.test('拖旗途中退出网页全屏仍保持半格偏移',async()=>{
+      const seed=await page(`(() => {
+        const codec=makePositionSeeds(makeMinesEngine().adj), w=40, h=18;
+        const row='21000'.padEnd(w,'0');
+        return codec.encode(codec.create(w,h,row+'22000'.padEnd(w*(h-1),'0')));
+      })()`);
+      await loadGame(seed,()=>size(470,560));
+      await waitForHits(['fullscreenToggle'],'全屏入口');
+      await click('fullscreenToggle');
+      await until(()=>page("document.documentElement.dataset.fullscreenMode==='page'"),'未进入网页全屏');
+      await until(()=>page("!q('board').getAnimations().length"),'棋盘入场动画未结束');
+      const points=()=>page(`[0,1].map(i=>{
+        const {x,y,width,height}=q('board').querySelector('[data-cell="'+i+'"]').getBoundingClientRect();
+        return {x:x+width/2,y:y+height/2,width};
+      })`);
+      const checkOffset=async (pointer,width)=>{
+        const center=await page(`(() => {
+          const flag=document.querySelector('.drag-flag > .icon');
+          if(!flag) return;
+          const {x,y,width,height}=flag.getBoundingClientRect();
+          return [x+width/2,y+height/2];
+        })()`);
+        assert.ok(center,'换屏后应保留拖旗预览');
+        const dx=pointer.x-center[0], dy=pointer.y-center[1];
+        assert.ok(Math.abs(dx-width/2)<1 && Math.abs(dy-width/2)<1,
+          `预览应相对指针左上各偏移 ${width/2}px，实际为 ${dx}px、${dy}px`);
+      };
+      const [source,target]=await points();
+      const initialPointer={x:target.x,y:target.y};
+      await send('Input.dispatchMouseEvent',{type:'mousePressed',x:source.x,y:source.y,button:'left',buttons:1,clickCount:1});
+      await send('Input.dispatchMouseEvent',{type:'mouseMoved',...initialPointer,button:'left',buttons:1});
+      await checkOffset(initialPointer,source.width);
+
+      for(const type of ['keyDown','keyUp']) {
+        await send('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+      }
+      await until(()=>page('!document.documentElement.dataset.fullscreenMode'),'未退出网页全屏');
+      await page('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))',true);
+      const [,drop]=await points();
+      assert.equal(drop.width,source.width,'全屏切换前后应使用同一棋格宽度');
+      await checkOffset(initialPointer,drop.width);
+      const dropPointer={x:drop.x,y:drop.y};
+      await send('Input.dispatchMouseEvent',{type:'mouseMoved',...dropPointer,button:'left',buttons:1});
+      await checkOffset(dropPointer,drop.width);
+      await send('Input.dispatchMouseEvent',{type:'mouseReleased',...dropPointer,button:'left',clickCount:1});
+      await until(()=>page(`!document.querySelector('.drag-flag') &&
+        q('board').querySelector('[data-cell="1"]').ariaLabel.includes('已确认有雷')`),'拖旗未确认雷格或预览未清除');
+    });
+
+    await t.test('悬浮工具入口使用圆形按钮',async()=>{
+      await loadGame();
+      const radii=await page(`[...q('toolDock').querySelectorAll('.launcher:not([hidden])')].map(button=>
+        [button.id, getComputedStyle(button).borderTopLeftRadius])`);
+      assert.deepEqual(radii,[['markMenu','50%'],['selectionMenu','50%'],['reasonMenu','50%']]);
+    });
+
+    await t.test('已保存关闭动画的浏览器仍播放动效且没有动画开关',async()=>{
+      await page("localStorage.setItem('ms-motion-mode','reduced')");
+      try {
+        await loadGame(undefined,undefined,()=>page(`(() => {
+          const board=q('board'), animate=board.animate;
+          board.animate=function(...args){
+            this.dataset.boardAnimationStarted='true';
+            return animate.apply(this,args);
+          };
+        })()`));
+        assert.equal(await page("q('board').dataset.boardAnimationStarted"),'true','载入棋局应播放动画');
+        assert.equal(await page("!!q('motionToggle')"),false);
+        assert.equal(await page("!!q('soundToggle')"),true);
+        assert.ok(await page("getComputedStyle(q('markMenu')).transitionDuration.split(',').some(time=>parseFloat(time)>0)"),
+          '悬浮按钮应保留过渡效果');
+      } finally {
+        await page("localStorage.removeItem('ms-motion-mode')");
+      }
     });
 
     await t.test('默认参数通过并行搜索生成并载入棋局',async()=>{

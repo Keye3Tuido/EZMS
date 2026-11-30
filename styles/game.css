@@ -24,7 +24,14 @@
 .board-ink .blue { stroke: #1753b2; }
 .board:not(.writing-ink) :is(.open,.flagged) { touch-action: none; }
 .board.flag-dragging, .board.flag-dragging * { touch-action: none; }
-.drag-flag { position: fixed; top: 0; left: 0; z-index: 20; pointer-events: none; padding: 6px; border-radius: 6px; background: #fff; color: #a51234; box-shadow: 0 2px 12px #0c2e2833; }
+.drag-flag {
+  --flag-offset: calc(var(--tile) / 2);
+  position: fixed; top: 0; left: 0; z-index: 20; pointer-events: none; padding: 6px;
+  border-radius: 6px; background: #fff; color: #a51234; box-shadow: 0 2px 12px #0c2e2833;
+  transform: translate(calc(var(--pointer-x) - var(--flag-origin-x) - var(--flag-offset)),
+    calc(var(--pointer-y) - var(--flag-origin-y) - var(--flag-offset))) translate(-50%, -50%);
+}
+.drag-flag > .icon { display: block; width: var(--cell-icon-size); height: var(--cell-icon-size); }
 .board.writing-ink .cell { cursor: crosshair; touch-action: none; }
 .board.writing-ink .cell.open { cursor: default; }
 .ink-glyph { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
@@ -71,7 +78,7 @@ aside .proof-pane {
 .tool-dock { position: fixed; z-index: 8; bottom: var(--dock-bottom); right: var(--dock-right); display: flex; gap: 9px; pointer-events: none; }
 .tool-dock button { pointer-events: auto; }
 .orb { --diameter: 48px; position: relative; width: var(--diameter); height: var(--diameter); min-height: 0; padding: 2px; border-radius: 50%; font-size: 12px; line-height: 1.05; touch-action: manipulation; user-select: none; }
-.tool-dock .launcher { --face: var(--paper); --hover: var(--action-tint); color: var(--action-hover); border-color: var(--line); background: var(--face); border-radius: 10px; }
+.tool-dock .launcher { --face: var(--paper); --hover: var(--action-tint); color: var(--action-hover); border-color: var(--line); background: var(--face); }
 .tool-dock #markMenu { touch-action: none; }
 .tool-dock #markMenu[data-red-pen] { --face: #fff1f4; --hover: #f9dce5; color: var(--red); --hold-ink: #b52c50; --hold-track: #efbcc9; }
 .tool-dock .launcher:is(:hover,[aria-expanded="true"],[aria-pressed="true"]):not(:disabled) { background-color: var(--hover); border-color: currentColor; }
@@ -215,7 +222,8 @@ input, select { background: #fcfcfe; }
 .board.selecting .axis:not(:disabled) { color: #6232a0; background: #eee4fa; }
 .board.selecting .axis:not(:disabled):is(:hover,:focus-visible) { background: #e2d0f6; }
 .cell { --press: 1; border-radius: 0; font-size: max(5px, calc(var(--tile) * .375)); font-weight: 700; }
-.cell .icon { width: min(80%, calc(var(--tile) * .375)); height: min(80%, calc(var(--tile) * .375)); }
+.cell, .drag-flag { --cell-icon-size: calc(var(--tile) * .375); }
+.cell .icon { width: min(80%, var(--cell-icon-size)); height: min(80%, var(--cell-icon-size)); }
 .cell.covered { background: var(--tile-covered); border: 0; }
 .cell.covered:hover:not(:is(.clue,.edit-mine,.target-safe,.target-mine,.proof-preview)) { background: #c9ddf4; }
 .cell.covered:active:not(:is(.clue,.edit-mine,.target-safe,.target-mine,.proof-preview)) { background: #bcd3ef; }

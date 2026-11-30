@@ -38,10 +38,15 @@ function bindBoardInteraction({$,getGame,allowFlagKey,isAuto,gameRequests,input,
     if(finish) moveInk(e);
     inkDrag=null;input.endStroke();
   }
+  function clearFlagDrag() {
+    flagDrag?.sizeObserver?.disconnect();
+    flagDrag?.ghost?.remove();
+    flagDrag=null;
+  }
   board.addEventListener('pointerdown',e=>{
     if(!e.isPrimary || e.button!==0) return;
     if(inkDrag) return;
-    flagDrag=null; skipDragClick=false;
+    clearFlagDrag(); skipDragClick=false;
     const cell=e.target.closest('[data-cell]');
     if(!cell) return;
     const i=Number(cell.dataset.cell);
@@ -63,7 +68,7 @@ function bindBoardInteraction({$,getGame,allowFlagKey,isAuto,gameRequests,input,
     if(getGame().visible[i]<0 && from===undefined) return;
     const holdUntil=e.pointerType==='touch' && from===undefined && viewport.classList.contains('mobile-proof-split')
       ? e.timeStamp+touchFlagHold : 0;
-    flagDrag={id:e.pointerId,x:e.clientX,y:e.clientY,from,game:getGame(),holdUntil};
+    flagDrag={id:e.pointerId,x:e.clientX,y:e.clientY,from,source:cell,game:getGame(),holdUntil};
   });
   board.addEventListener('pointermove',e=>{
     if(inkDrag?.id===e.pointerId) {moveInk(e);return;}
@@ -79,20 +84,35 @@ function bindBoardInteraction({$,getGame,allowFlagKey,isAuto,gameRequests,input,
       drag.ghost.innerHTML=icon('flag');
       drag.ghost.setAttribute('aria-hidden','true');
       viewport.append(drag.ghost);
+      const updateSize=()=>{
+        const {width}=drag.source.getBoundingClientRect();
+        const {style}=drag.ghost;
+        // Scrollbar gutters can shift the preview origin away from the pointer's viewport origin.
+        style.transform='none';
+        const {left,top}=drag.ghost.getBoundingClientRect();
+        style.removeProperty('transform');
+        style.setProperty('--flag-origin-x',`${left}px`);
+        style.setProperty('--flag-origin-y',`${top}px`);
+        style.setProperty('--tile',`${width}px`);
+      };
+      updateSize();
+      drag.sizeObserver=new ResizeObserver(updateSize);
+      drag.sizeObserver.observe(drag.source,{box:'border-box'});
+      // Exiting fullscreen can restore scrollbar gutters without resizing the source cell.
+      drag.sizeObserver.observe(viewport,{box:'border-box'});
     }
-    const previewOffset=32;
-    drag.ghost.style.transform=`translate(${e.clientX-previewOffset}px,${e.clientY-previewOffset}px) translate(-50%,-50%)`;
+    drag.ghost.style.setProperty('--pointer-x',`${e.clientX}px`);
+    drag.ghost.style.setProperty('--pointer-y',`${e.clientY}px`);
   });
   function stopFlagDrag(e,drop=false) {
     const drag=flagDrag;
     if(drag?.id!==e.pointerId) return;
-    flagDrag=null;
+    clearFlagDrag();
     if(!drag.ghost) {
       // Releasing a held touch without dragging must not play the tile's tap action.
       if(drop && drag.holdUntil && e.timeStamp>=drag.holdUntil) skipDragClick=true;
       return;
     }
-    drag.ghost.remove();
     skipDragClick=true;
     if(!drop || drag.game!==getGame() || !ready() || gameRequests.busy || isAuto() || input.writing) return;
     const i=cellAt(e.clientX,e.clientY);

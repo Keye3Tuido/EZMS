@@ -8,10 +8,10 @@
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=11">
   <link rel="stylesheet" href="styles/base.css?v=20261130-1">
   <link rel="stylesheet" href="features/proof/proof.css?v=20261129-6">
-  <link rel="stylesheet" href="styles/game.css?v=20261130-1">
+  <link rel="stylesheet" href="styles/game.css?v=20261130-3">
   <link rel="stylesheet" href="styles/fullscreen.css?v=20261130-1">
   <link rel="stylesheet" href="styles/split-screen.css?v=20261129-6">
-  <link rel="stylesheet" href="styles/motion.css?v=20261129-1">
+  <link rel="stylesheet" href="styles/motion.css?v=20261130-1">
   <script defer src="features/selection/expression.js?v=20261128-1"></script>
   <script defer src="features/selection/model.js?v=20261128-4"></script>
   <script defer src="shell/radial-layout.js?v=20261128-3"></script>
@@ -33,7 +33,7 @@
   <script defer src="features/marking/view.js?v=20261128-1"></script>
   <script defer src="features/marking/controller.js?v=20261129-1"></script>
   <script defer src="features/seed/codec.js?v=20261126-3"></script>
-  <script defer src="shell/feedback.js?v=20261130-1"></script>
+  <script defer src="shell/feedback.js?v=20261130-2"></script>
   <script defer src="shell/fullscreen.js?v=20261126-10"></script>
   <script defer src="worker/open-worker.js?v=20261129-1"></script>
   <script defer src="worker/game-handler.js?v=20261129-1"></script>
@@ -63,7 +63,7 @@
   <script defer src="features/editor/controller.js?v=20261129-1"></script>
   <script defer src="features/seed/dialog.js?v=20261129-1"></script>
   <script defer src="features/selection/controller.js?v=20261129-1"></script>
-  <script defer src="board/interaction.js?v=20261129-1"></script>
+  <script defer src="board/interaction.js?v=20261130-3"></script>
   <script defer src="features/seed/position-loader.js?v=20261129-1"></script>
   <script defer src="features/game/controller.js?v=20261130-1"></script>
   <script defer src="features/proof/controller.js?v=20261129-1"></script>
@@ -79,7 +79,7 @@
   <script defer src="features/editor/shortcuts.js?v=20261129-1"></script>
   <script defer src="board/dimensions-input.js?v=20261129-1"></script>
   <script defer src="shell/page.js?v=20261129-1"></script>
-  <script defer src="app.js?v=20261129-13"></script>
+  <script defer src="app.js?v=20261130-1"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -108,7 +108,6 @@
     <symbol id="exportIcon" viewBox="0 0 24 24"><path d="M12 15V3m-4 4 4-4 4 4M5 15v5h14v-5"/></symbol>
     <symbol id="volumeOff" viewBox="0 0 24 24"><path d="m11 5-6 4H2v6h3l6 4zM16 9l5 6m0-6-5 6"/></symbol>
     <symbol id="volumeOn" viewBox="0 0 24 24"><path d="m11 5-6 4H2v6h3l6 4zm5 4a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/></symbol>
-    <symbol id="motionIcon" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/><circle cx="3" cy="12" r="1"/><circle cx="21" cy="12" r="1"/></symbol>
   </svg>
   <div id="gameViewport">
   <main>
@@ -122,7 +121,6 @@
           <button id="gameMode" type="button" aria-label="游戏" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#play"/></svg>游戏</button>
           <button id="editMode" type="button" aria-label="局面编辑器" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#pen"/></svg>局面编辑器</button>
         </div>
-        <button id="motionToggle" class="icon-button" type="button" aria-label="动画效果" aria-pressed="true" title="关闭动画效果"><svg class="icon" aria-hidden="true"><use href="#motionIcon"/></svg></button>
         <button id="soundToggle" class="icon-button" type="button" aria-label="反馈音效" aria-pressed="true" title="关闭反馈音效"><svg class="icon" aria-hidden="true"><use href="#volumeOn"/></svg></button>
         <button id="fullscreenToggle" class="icon-button" type="button" aria-label="进入全屏" title="进入全屏" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5m0 8v5h-5M8 21H3v-5"/></svg></button>
       </div>
