@@ -64,6 +64,14 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       assert.ok(!exceptionDetails,exceptionDetails?.exception?.description);
       return result.value;
     };
+    const watchAudio=()=>page(`(() => {
+      window.pitches=[];
+      const start=OscillatorNode.prototype.start;
+      OscillatorNode.prototype.start=function(...args) {
+        pitches.push(this.frequency.value);
+        return start.apply(this,args);
+      };
+    })()`);
     const size=(width,height)=>send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
     const click=async id=>{
       const [x,y,target]=await page(`center('${id}')`);
@@ -139,6 +147,7 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
         return codec.encode(codec.create(5,5,'21000'+'11000'+'00100'+'0'.repeat(10)));
       })()`);
       await loadGame(seed);
+      await watchAudio();
       await page(`q('board').querySelector('[data-cell="1"]').id='overlapCell';
         for(const [symbol,id] of [['x','overlapBlue'],['+','overlapArchive']]) {
           q('markFlower').querySelector('[data-ink="'+symbol+'"]').id=id;
@@ -155,7 +164,9 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
         await click('overlapBlue');
       }
       await chooseBlue();
+      await page('pitches.length=0');
       await click('overlapCell');
+      assert.deepEqual(await page('pitches'),[480],'普通标记只响一声轻敲');
       const [x,y,target]=await page("center('overlapArchive')");
       assert.equal(target,'overlapArchive');
       await send('Input.dispatchMouseEvent',{type:'mousePressed',x,y,button:'left',clickCount:1});
@@ -172,7 +183,9 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
         }
         await until(()=>page(`q('${id}').ariaLabel.includes('已确认有雷')`),'未确认雷格');
       }
+      await page('pitches.length=0');
       await confirmMine('overlapCell');
+      assert.deepEqual(await page('pitches'),[410,615],'红标应使用两声短音');
       assert.deepEqual(await page(marksOnCell),[true,false,false]);
       await chooseBlue();
       await click('overlapCell');
@@ -191,6 +204,40 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       await until(()=>page("q('overlapCell').classList.contains('flagged')"),'回合未提交');
       assert.deepEqual(await page(marksOnCell),[false,false,false]);
       assert.equal(await page("q('undoMark').disabled && q('redoMark').disabled"),true);
+    });
+
+    await t.test('拖到已确认的雷格后，旗标撤销和重做播放对应音效',async()=>{
+      const seed=await page(`(() => {
+        const codec=makePositionSeeds(makeMinesEngine().adj);
+        return codec.encode({...codec.create(5,5,'21000'+'11000'+'00100'+'0'.repeat(10)),flags:[5]});
+      })()`);
+      await loadGame(seed);
+      await watchAudio();
+      await page(`window.tile=i=>q('board').querySelector('[data-cell="'+i+'"]');
+        tile(1).id='targetMine'; tile(5).id='sourceFlag';`);
+      const [x,y]=await page("center('targetMine')");
+      const target={x,y};
+      await send('Input.dispatchMouseEvent',{type:'mousePressed',...target,button:'right',buttons:2,clickCount:1});
+      await send('Input.dispatchMouseEvent',{type:'mouseReleased',...target,button:'right',clickCount:1});
+      await until(()=>page("tile(1).ariaLabel.includes('已确认有雷') && tile(5).classList.contains('flagged')"),'拖旗前未建立红标和旗标');
+      const [sx,sy]=await page("center('sourceFlag')");
+      await page('pitches.length=0');
+      await send('Input.dispatchMouseEvent',{type:'mousePressed',x:sx,y:sy,button:'left',buttons:1,clickCount:1});
+      await send('Input.dispatchMouseEvent',{type:'mouseMoved',...target,buttons:1});
+      await until(()=>page("!!document.querySelector('.drag-flag')"),'拖旗预览未出现');
+      await send('Input.dispatchMouseEvent',{type:'mouseReleased',...target,button:'left',clickCount:1});
+      await until(()=>page("!tile(5).classList.contains('flagged')"),'拖放后没有移除原旗');
+      const result=await page(`(() => {
+        const snapshot=()=>({flag:tile(5).classList.contains('flagged'),red:tile(1).ariaLabel.includes('已确认有雷'),pitch:[...pitches]});
+        const result=[snapshot()];
+        for(const id of ['undoMark','redoMark']) {pitches.length=0;q(id).click();result.push(snapshot());}
+        return result;
+      })()`);
+      assert.deepEqual(result,[
+        {flag:false,red:true,pitch:[370]},
+        {flag:true,red:true,pitch:[310,940]},
+        {flag:false,red:true,pitch:[370]}
+      ]);
     });
 
     async function openFullscreen() {
@@ -708,6 +755,10 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
 
     await t.test('点击棋盘坐标按矩形增加或减去选区',async()=>{
       await loadGame();
+      await watchAudio();
+      await click('selectionMenu');
+      await until(()=>page('pitches.length>0'),'音频未随点击解锁');
+      assert.equal(await page('pitches.at(-1)'),700,'普通点击应使用单音');
       await page(`window.axis=name=>q('board').querySelector('button.axis[aria-label="'+name+'"]');
         window.areas=[];
         const post=Worker.prototype.postMessage;
@@ -721,7 +772,7 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       const cellGeometry=`JSON.stringify([...q('board').querySelectorAll('[data-cell]')].map(el=>
         [el.offsetLeft,el.offsetTop,el.offsetWidth,el.offsetHeight]))`;
       const before=await page(cellGeometry);
-      await page("q('selectionMenu').click();q('selectionAdd').click()");
+      await page("q('selectionAdd').click()");
       assert.equal(await page(cellGeometry),before);
       const clickAxis=async name=>{
         const [x,y,hit]=await page(`(() => {
@@ -734,14 +785,25 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
           await send('Input.dispatchMouseEvent',{type,x,y,button:'left',clickCount:1});
         }
       };
+      await page('pitches.length=0');
       await clickAxis(row);
+      assert.deepEqual(await page('pitches'),[520],'坐标轴添加选区不应叠加普通点击音');
       assert.deepEqual(await page('areas.at(-1)'),[[1,1],[2,1],[3,1],[4,1]]);
       await until(()=>page("q('selectionTerms').textContent==='A1:E1'"),'整行没有按首尾坐标显示');
       await page("q('selectionUndo').click()");
       assert.equal(await page("q('selectionReadout').hidden"),true);
       await page("q('selectionRedo').click();q('selectionSubtract').click()");
+      await page('pitches.length=0');
       await clickAxis(column);
-      assert.deepEqual(await page('areas.at(-1)'),[[2,1],[3,1],[4,1],[11,-1],[16,-1],[21,-1]]);
+      assert.deepEqual(await page('pitches'),[680],'减去选区有独立反馈');
+      const subtracted=[[2,1],[3,1],[4,1],[11,-1],[16,-1],[21,-1]];
+      assert.deepEqual(await page('areas.at(-1)'),subtracted);
+      await page("pitches.length=0;q('selectionUndo').click()");
+      assert.deepEqual(await page('pitches'),[520],'撤销减去选区时播放上滑音');
+      assert.deepEqual(await page('areas.at(-1)'),[[1,1],[2,1],[3,1],[4,1]]);
+      await page("pitches.length=0;q('selectionRedo').click()");
+      assert.deepEqual(await page('pitches'),[680],'重做减去选区时播放下滑音');
+      assert.deepEqual(await page('areas.at(-1)'),subtracted);
       await page("q('selectionUndo').click();q('selectionUndo').click();q('selectionAdd').click()");
       await size(375,720);
       await page('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))',true);
@@ -763,6 +825,24 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       await until(()=>page("q('selectionTerms').textContent==='C1:C5'"),'整列没有按首尾坐标显示');
       await page("q('selectionAdd').click();q('editMode').click()");
       assert.equal(await page(`${JSON.stringify(names)}.every(name=>axis(name)?.disabled)`),true);
+    });
+
+    await t.test('编辑器红标历史按恢复和移除播放音效',async()=>{
+      await loadGame();
+      await watchAudio();
+      await click('editMode');
+      await until(()=>page('pitches.length>0'),'音频未随点击解锁');
+      const results=await page(`(() => {
+        const cell=q('board').querySelector('[data-cell="1"]');
+        q('markMenu').click();
+        q('markFlower').querySelector('[data-ink="x"]').click();
+        return [cell,cell,q('undoMark'),q('redoMark')].map(button=>{
+          pitches.length=0;
+          button.click();
+          return [[...pitches],!!q('board').querySelector('.board-ink .red')];
+        });
+      })()`);
+      assert.deepEqual(results,[[[410,615],true],[[615,410],false],[[410,615],true],[[615,410],false]]);
     });
 
     await t.test('编辑器可新建和编辑局面，回到游戏时恢复原棋盘',async()=>{
@@ -962,12 +1042,15 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       })()`,true);
       await until(()=>page("q('roundProgress').hasAttribute('data-complete') && !q('commitMarks').disabled"),
         '直接标记棋盘未完成首轮确认');
+      await watchAudio();
       await page("q('commitMarks').click()");
       await until(()=>page("q('operationText').textContent.includes('本轮已打开') && !q('solve').disabled"),
         '手动提交首轮未开格');
+      assert.deepEqual(await page('pitches'),[478,690,310,940],'提交只播放开格和插旗组合音');
       await page("q('solve').click()");
       await until(()=>page("q('operationText').textContent.includes('所有安全格已打开')"),
         '直接标记并提交首轮后，自动求解没有按整轮确认并通关');
+      assert.deepEqual(await page('pitches.slice(-4)'),[523,659,784,1047],'实际通关播放独立旋律');
     });
 
     await t.test('总雷数计算超出预算仍可原样导出数字草稿',async()=>{

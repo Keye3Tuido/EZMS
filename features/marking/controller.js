@@ -6,6 +6,7 @@ function makeBoardInput({$,icon,inkGlyph,say,canAct,getGame,changed,confirmation
   const advanced=s=>['v','ʌ','e','//'].includes(s), buttons=new Map();
   let selected='',level=2,hold,suppress,stroke,red=false;
   const color=()=>red?'red':'blue';
+  const markSound=(pen,adding)=>pen==='red'?(adding?'red':'redErase'):(adding?'ink':'erase');
   const canMarkCell=(game,i,pen)=>game.visible[i]<0 && (pen==='red' || !game.manual?.marked.has(i));
   const redLabels={x:'标记为雷（笔记）','/':'标记为安全（笔记）'};
   function history() {
@@ -101,7 +102,7 @@ function makeBoardInput({$,icon,inkGlyph,say,canAct,getGame,changed,confirmation
     endStroke();
     const notes=getGame().notes, ordinary=notes.layers.blue.size>0;
     const cleared=red?notes.clear('red'):notes.clearBlue();
-    if(cleared) {changed([],'erase');say(red?'已清空红色标记。':ordinary?'已清空蓝标。':'已清空绿色持久标。');}
+    if(cleared) {changed([],markSound(color(),false));say(red?'已清空红色标记。':ordinary?'已清空蓝标。':'已清空绿色持久标。');}
     else {sound('click');if(red) say('没有可清空的红色标记。');}
     history();
   },()=>{
@@ -119,7 +120,7 @@ function makeBoardInput({$,icon,inkGlyph,say,canAct,getGame,changed,confirmation
       g.focus=i;
       const existing=notes.layers[color()].get(i), levelForMark=advanced(selected)?level:0;
       const mark=erase || existing?.symbol===selected && existing?.level===levelForMark?undefined:{symbol:selected,level:levelForMark};
-      if(notes.edit(color(),[[i,mark]])) changed([i],mark?'ink':'erase');
+      if(notes.edit(color(),[[i,mark]])) changed([i],markSound(color(),!!mark));
       else sound('click');
       history();
     }
@@ -141,7 +142,7 @@ function makeBoardInput({$,icon,inkGlyph,say,canAct,getGame,changed,confirmation
       stroke.edit??=stroke.game.notes.stroke(stroke.color,i,stroke.mark);
       if(stroke.edit.visit(i)) marked.push(i);
     }
-    if(marked.length) changed(marked,stroke.game.notes.layers[stroke.color].has(marked[0])?'ink':'erase');
+    if(marked.length) changed(marked,markSound(stroke.color,stroke.game.notes.layers[stroke.color].has(marked[0])));
   }
   function historyButton(id,kind) {
     const button=$(id);
@@ -149,9 +150,11 @@ function makeBoardInput({$,icon,inkGlyph,say,canAct,getGame,changed,confirmation
     button.onclick=()=>{
       if(!canAct()) return;
       endStroke();
-      const result=getGame().notes[kind](), effect=kind==='undo'?'erase':'ink';
-      if(result==='confirmation') confirmationChanged(effect);
-      else if(result) changed([],effect);
+      getGame().notes[kind]((type,adding)=>{
+        if(type==='flag') confirmationChanged(adding?'flag':'erase');
+        else if(type==='confirmation') confirmationChanged(markSound('red',adding));
+        else changed([],markSound(type,adding));
+      });
       history();
     };
   }

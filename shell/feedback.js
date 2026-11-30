@@ -65,28 +65,40 @@ function makeGameFeedback(toggle) {
     visual('handoff',previous).finished.then(()=>previous.remove(),()=>previous.remove());
   }
 
-  const notes = {
-    click:[700], enabled:[660], ink:[480], erase:[370], ready:[587,784], won:[523,659,784]
-  };
-  // Each voice defines its start, pitch, duration, volume and wave shape.
+  // Voices specify offset, pitch, duration, peak gain, wave, and optional glide destination.
+  const redMark=[[0,410,.046,.027,'triangle'],[.032,615,.066,.022,'sine']];
   const cues={
+    click:[[0,700,.031,.016,'sine']],
+    enabled:[[0,660,.084,.030,'sine']],
+    ink:[[0,480,.043,.030,'triangle']],
+    erase:[[0,370,.048,.025,'triangle']],
+    selectionAdd:[[0,520,.125,.026,'sine',760]],
+    selectionSubtract:[[0,680,.125,.026,'sine',495]],
+    red:redMark,
+    redErase:[[0,615,.040,.023,'sine'],[.032,410,.062,.023,'triangle']],
+    ready:[...redMark,[.084,820,.135,.028,'sine']],
     open:[[0,478,.072,.036,'sine'],[.038,690,.090,.022,'sine']],
     flag:[[0,310,.044,.034,'triangle'],[.029,940,.093,.019,'sine']],
-    rejected:[[0,392,.090,.036,'sine'],[.073,262,.112,.033,'sine']]
+    rejected:[[0,392,.090,.036,'sine'],[.073,262,.112,.033,'sine']],
+    won:[[0,523,.111,.033,'sine'],[.065,659,.116,.030,'sine'],[.130,784,.131,.028,'sine'],[.213,1047,.195,.028,'sine']]
   };
   const Audio=window.AudioContext || window.webkitAudioContext;
   const preference='ms-sound-mode';
-  let context, output, resuming, nextTap=0, enabled=!!Audio;
+  let context, output, resuming, nextMark=0, enabled=!!Audio;
   const pendingSounds=[], activeTones=new Set();
   try { if(localStorage.getItem(preference)==='muted') enabled=false; }
   catch {}
   toggle.disabled=!Audio;
 
-  function voice(start,hz,duration,volume,wave) {
+  function voice(start,hz,duration,volume,wave,endHz) {
     const end=start+duration;
     const tone=context.createOscillator(), gain=context.createGain();
     tone.type=wave;
     tone.frequency.value=hz;
+    if(endHz) {
+      tone.frequency.setValueAtTime(hz,start);
+      tone.frequency.exponentialRampToValueAtTime(endHz,end);
+    }
     gain.gain.setValueAtTime(.001,start);
     gain.gain.exponentialRampToValueAtTime(volume,start+.008);
     gain.gain.exponentialRampToValueAtTime(.001,end);
@@ -98,22 +110,23 @@ function makeGameFeedback(toggle) {
 
   function play(kind,count) {
     const now=context.currentTime;
-    function playCue(name,delay=0) {
-      for(const [at,hz,duration,volume,wave] of cues[name]) voice(now+delay+at,hz,duration,volume,wave);
+    function playCue(name,start=now) {
+      for(const [at,hz,duration,volume,wave,endHz] of cues[name]) voice(start+at,hz,duration,volume,wave,endHz);
     }
     if(kind==='commit') {
       playCue('open');
-      playCue('flag',.095);
+      playCue('flag',now+.095);
       return;
     }
-    if(cues[kind]) { playCue(kind); return; }
-    const light=kind==='click' || kind==='ink' || kind==='erase';
-    const first=light?Math.max(now,nextTap):now;
-    const spacing=Math.min(.040,.14/count)/(1+12*(first-now));
-    if(light) nextTap=first+count*spacing;
-    const volume=light?(kind==='click' ? .022 : .034)/Math.sqrt(Math.max(1,count/4)):.048;
-    for(let i=0;i<count;i++) for (const [j,hz] of notes[kind].entries()) {
-      voice(first+i*spacing+j*.055,hz,light ? .045 : .105,volume,'triangle');
+    const pen=kind==='ink' || kind==='erase';
+    const confirmation=kind==='red' || kind==='redErase';
+    if(!pen && !confirmation) {playCue(kind);return;}
+    // Keep drag feedback responsive and leave no long queue after a fast stroke.
+    for(let i=0;i<(pen?Math.min(count,4):1);i++) {
+      const start=Math.max(now,nextMark);
+      if(start>=now+.18) break;
+      playCue(kind,start);
+      nextMark=start+(pen ? .024 : .048);
     }
   }
 
@@ -137,7 +150,7 @@ function makeGameFeedback(toggle) {
       if(!context || context.state==='closed') {
         const audio=new Audio(), gain=audio.createGain();
         gain.connect(audio.destination);
-        context=audio; output=gain; nextTap=0;
+        context=audio; output=gain; nextMark=0;
       }
       if(context.state==='running') {flush();return;}
       resuming=Promise.resolve(context.resume()).then(flush,()=>{}).finally(()=>{resuming=undefined;});
@@ -178,7 +191,7 @@ function makeGameFeedback(toggle) {
       if(output) output.gain.value=0;
       for(const tone of activeTones) tone.stop();
       pendingSounds.length=0;
-      nextTap=0;
+      nextMark=0;
       return;
     }
     if(output) output.gain.value=1;

@@ -16,6 +16,24 @@ function makeMarkHistory() {
     }
     return confirmation?'confirmation':true;
   }
+  function move(from,to,undo,onChange) {
+    if(!from.length) return;
+    const change=from.pop();
+    to.push(change);
+    const result=write(change,undo);
+    if(!onChange) return result;
+    if(result==='confirmation') {
+      if(change.flagOnly) onChange('flag',undo);
+      else onChange('confirmation',!undo);
+    } else {
+      // A red edit can also replace blue notes. Give the red edit its own feedback.
+      const redEdits=change.filter(([color])=>color==='red');
+      const edits=redEdits.length?redEdits:change;
+      const adding=edits.some(([, ,before,after])=>undo?before:after);
+      onChange(redEdits.length?'red':'blue',adding);
+    }
+    return result;
+  }
   function removeNotesAt(cell) {
     const edits=[];
     for(const color of ['blue','archivedBlue']) {
@@ -38,9 +56,9 @@ function makeMarkHistory() {
   }
   return {
     layers,edit,
-    recordConfirmation(apply,cells=[]) {
+    recordConfirmation(apply,cells,flagOnly) {
       const edits=[...cells].flatMap(removeNotesAt);
-      const change={apply,edits};
+      const change={apply,edits,flagOnly};
       write(change);
       record(change);
     },
@@ -115,18 +133,8 @@ function makeMarkHistory() {
       return edit('blue',advanced.filter(([,m])=>m.level===rank && ['ʌ','//'].includes(m.symbol)).map(([i])=>[i]));
     },
     get canUndo() {return !!past.length;}, get canRedo() {return !!future.length;},
-    undo() {
-      if(!past.length) return;
-      const change=past.pop();
-      future.push(change);
-      return write(change,true);
-    },
-    redo() {
-      if(!future.length) return;
-      const change=future.pop();
-      past.push(change);
-      return write(change);
-    }
+    undo(onChange) {return move(past,future,true,onChange);},
+    redo(onChange) {return move(future,past,false,onChange);}
   };
 }
 
@@ -150,7 +158,7 @@ function makeManualBatch(state,flags,selectTargets,history) {
           if(undo) marked.delete(i); else marked.set(i,kind);
         }
       };
-      if(history) history.recordConfirmation(apply,additions.keys()); else apply(false);
+      if(history) history.recordConfirmation(apply,additions.keys(),movesFlag && !additions.size); else apply(false);
     }
     return {done:done(),total:targets.size};
   }

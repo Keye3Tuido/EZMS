@@ -202,6 +202,19 @@ test('selection undo and redo restore both the weighted area and its clue coeffi
   assert.deepEqual(history.clueWeights,new Map([[7,1],[8,-1]]));
 });
 
+test('undoing a clear restores the selection even when it contains negative weights',()=>{
+  const history=selection.history(), changes=[];
+  const report=adding=>changes.push(adding);
+  history.select([2],undefined,-1);
+  history.select([3],undefined,1);
+  history.clear();
+  assert.equal(history.undo(report),true);
+  assert.deepEqual(history.weights,new Map([[2,-1],[3,1]]));
+  assert.equal(history.redo(report),true);
+  assert.equal(history.weights.size,0);
+  assert.deepEqual(changes,[true,false]);
+});
+
 test('clearing the selection is reversible and a new edit discards the redo branch',()=>{
   const history=selection.history();
   history.select([2,3],7,1);

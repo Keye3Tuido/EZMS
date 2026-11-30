@@ -191,7 +191,7 @@ function makeSelectionController({$,element,proofPreview,makeView,openWorker,tot
       boardButtons()[focus].tabIndex=0;
     }
     refreshSelection();
-    sound('click');
+    sound(sign>0?'selectionAdd':'selectionSubtract');
   }
 
   function selectBoardCell(i) {
@@ -224,6 +224,7 @@ function makeSelectionController({$,element,proofPreview,makeView,openWorker,tot
     onPreview();
   });
   const selectionLauncher=$('selectionMenu');
+  for(const id of ['selectionMenu','selectionUndo','selectionRedo']) $(id).dataset.soundHandled='';
   let selectionHold, suppressSelectionClick=false;
   function stopSelectionHold() {
     clearTimeout(selectionHold?.timer);
@@ -239,6 +240,7 @@ function makeSelectionController({$,element,proofPreview,makeView,openWorker,tot
       if(!selectionLauncher.disabled && (selectionHistory.weights.size || selectionHistory.clueWeights.size)) {
         dismissSearchResult();
         clearSelection(true);
+        sound('selectionSubtract');
       }
     },650);
     selectionHold={timer,id:e.pointerId,x:e.clientX,y:e.clientY};
@@ -256,14 +258,19 @@ function makeSelectionController({$,element,proofPreview,makeView,openWorker,tot
   selectionLauncher.onclick=e=>{
     const blocked=e.detail!==0 && suppressSelectionClick;
     suppressSelectionClick=false;
-    if(!blocked) toggleMenu();
+    if(!blocked && !selectionLauncher.disabled) {
+      sound('click');
+      toggleMenu();
+    }
   };
   $('selectionAdd').onclick=()=>setSelectionMode(selectionMode==='add'?'':'add');
   $('selectionSubtract').onclick=()=>setSelectionMode(selectionMode==='subtract'?'':'subtract');
   function moveSelectionHistory(action) {
-    if(!selectionHistory[action]()) return;
-    dismissSearchResult();
-    refreshSelection();
+    selectionHistory[action](adding=>{
+      dismissSearchResult();
+      refreshSelection();
+      sound(adding?'selectionAdd':'selectionSubtract');
+    });
   }
   $('selectionUndo').onclick=()=>moveSelectionHistory('undo');
   $('selectionRedo').onclick=()=>moveSelectionHistory('redo');

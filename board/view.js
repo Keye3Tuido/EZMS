@@ -23,6 +23,7 @@ function makeBoardView({$,format,icon,element,feedback,overlays,inkGlyph,selectB
     function axis(text,label,left,top,right,bottom) {
       const button=element('button','axis',text);
       button.type='button';
+      button.dataset.soundHandled='';
       button.setAttribute('aria-label',label);
       button.onclick=()=>selectBoardRectangle(left,top,right,bottom);
       selectionAxes.push(button);

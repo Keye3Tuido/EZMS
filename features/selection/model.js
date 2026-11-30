@@ -7,11 +7,20 @@ function makeRegionSelection(adj,{addWeight,unknown,regionTerms,singleClue,reado
       for(const [layer,cell,amount] of change) addWeight(layer,cell,amount*direction);
     }
 
-    function record(change) {
+    function record(change,adding) {
       if(!change.length) return false;
       write(change,1);
-      past.push(change);
+      past.push({change,adding});
       future.length=0;
+      return true;
+    }
+
+    function move(from,to,undo,onChange) {
+      if(!from.length) return false;
+      const entry=from.pop();
+      write(entry.change,undo?-1:1);
+      to.push(entry);
+      onChange?.(undo?!entry.adding:entry.adding);
       return true;
     }
 
@@ -21,12 +30,12 @@ function makeRegionSelection(adj,{addWeight,unknown,regionTerms,singleClue,reado
         const change=cells.map(cell=>[weights,cell,amount]);
         if(clue!==undefined) change.push([clueWeights,clue,amount]);
         if(rectangle && cells.length) change.push([rectangleWeights,rectangle.join(','),amount]);
-        return record(change);
+        return record(change,amount>0);
       },
       clear() {
         const change=[weights,clueWeights,rectangleWeights].flatMap(layer=>
           [...layer].map(([cell,amount])=>[layer,cell,-amount]));
-        return record(change);
+        return record(change,false);
       },
       reset() {
         weights.clear();
@@ -37,20 +46,8 @@ function makeRegionSelection(adj,{addWeight,unknown,regionTerms,singleClue,reado
       },
       get canUndo() {return past.length>0;},
       get canRedo() {return future.length>0;},
-      undo() {
-        if(!past.length) return false;
-        const change=past.pop();
-        write(change,-1);
-        future.push(change);
-        return true;
-      },
-      redo() {
-        if(!future.length) return false;
-        const change=future.pop();
-        write(change,1);
-        past.push(change);
-        return true;
-      }
+      undo(onChange) {return move(past,future,true,onChange);},
+      redo(onChange) {return move(future,past,false,onChange);}
     };
   }
 

@@ -111,7 +111,7 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
     g.current=g.verification=undefined; scheduleVerification();
     render();
     for(const i of added) feedback.tile('ink',boardView.buttons[i]);
-    if(added.length) feedback.sound(!wasDone && g.manual.done?'ready':'ink');
+    if(added.length) feedback.sound(!wasDone && g.manual.done?'ready':'red');
   }
 
   async function commitBatch(g) {
@@ -272,10 +272,14 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
       say(getGame().state === 'won' ? '首开通关 · 所有安全格已打开' : '已恢复原始开局。');
     } catch(error) {say(error.message,'error');}
   };
+  $('apply').dataset.soundHandled='';
   $('apply').onclick = () => {
     if (!ready() || auto || gameRequests.busy) return;
     if (manualStepAction(getGame()?.manual)==='commit') void commitBatch(getGame());
-    else void proof.requestHint($('apply'));
+    else {
+      feedback.sound('click');
+      void proof.requestHint($('apply'));
+    }
   };
   $('commitMarks').dataset.soundHandled='';
   $('commitMarks').onclick = () => {if(!auto) void commitBatch(getGame());};

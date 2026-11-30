@@ -8,7 +8,7 @@ const key = 'ms-sound-mode';
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
 function setup({settings = new Map(), resume, supported = true, storageBlocked = false} = {}) {
-  const listeners = {}, starts = [], stops = [], contexts = [];
+  const listeners = {}, starts = [], stops = [], glides = [], contexts = [];
   function button() {
     return {
       attrs: {}, listeners: {},
@@ -32,7 +32,7 @@ function setup({settings = new Map(), resume, supported = true, storageBlocked =
     }
     createOscillator() {
       return {
-        frequency:{}, connect(gain){return gain;}, disconnect(){},
+        frequency:{setValueAtTime(){},exponentialRampToValueAtTime(hz,at){glides.push([hz,at]);}}, connect(gain){return gain;}, disconnect(){},
         start(at){starts.push([at,this.frequency.value]);}, stop(at){stops.push(at);}
       };
     }
@@ -54,7 +54,7 @@ function setup({settings = new Map(), resume, supported = true, storageBlocked =
     if(name==='click' && target===toggle) toggle.listeners.click();
   }
   const click = ({handled=false,disabled=false}={}) => dispatch('click',{target:{disabled,closest:()=>handled}});
-  return {feedback,toggle,contexts,starts,stops,dispatch,click,switchSound:()=>dispatch('click',{target:toggle})};
+  return {feedback,toggle,contexts,starts,stops,glides,dispatch,click,switchSound:()=>dispatch('click',{target:toggle})};
 }
 
 test('sound starts enabled but the page is silent until interaction; the first click is retained', async () => {
@@ -147,4 +147,40 @@ test('open, flag and rejection have distinct cues, and a mixed batch plays one o
   assert.ok(rejected.length>=2 && rejected.at(-1)[1]<rejected[0][1]);
   const mixed=await notes('commit',40);
   assert.deepEqual(mixed,[...open,...flag.map(([delay,hz])=>[delay+95,hz])]);
+});
+
+
+test('click, notes, selections, confirmations, mixed rounds and wins have separate sound patterns', async () => {
+  const kinds=['click','ink','selectionAdd','selectionSubtract','red','redErase','ready','commit','won'];
+  const patterns=new Map();
+  for(const kind of kinds) {
+    const ui=setup();
+    ui.dispatch('pointerdown'); await tick();
+    ui.feedback.sound(kind);
+    const pitches=ui.starts.map(([,hz])=>hz);
+    assert.ok(pitches.length,kind);
+    assert.ok(ui.stops.every(at=>at<=3.5),`${kind}: cue should finish within half a second`);
+    patterns.set(kind,pitches);
+    if(kind.startsWith('selection')) {
+      assert.equal(ui.glides.length,1);
+      const [[endHz]]=ui.glides;
+      assert.equal(endHz>pitches[0],kind==='selectionAdd');
+    }
+  }
+  assert.equal(new Set([...patterns.values()].map(JSON.stringify)).size,kinds.length);
+  assert.equal(patterns.get('click').length,1);
+  assert.equal(patterns.get('red').length,2);
+  assert.deepEqual(patterns.get('ready').slice(0,2),patterns.get('red'));
+  const victory=patterns.get('won');
+  assert.ok(victory.every((hz,i)=>!i || hz>victory[i-1]));
+});
+
+test('sweeping across a large area does not queue hundreds of note or confirmation sounds', async () => {
+  for(const kind of ['ink','red']) {
+    const ui=setup();
+    ui.dispatch('pointerdown'); await tick();
+    for(let i=0;i<40;i++) ui.feedback.sound(kind,60);
+    assert.ok(ui.starts.length>=2 && ui.starts.length<=8,kind);
+    assert.ok(ui.stops.every(at=>at<=3.25),kind);
+  }
 });
