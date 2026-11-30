@@ -21,6 +21,7 @@ function setup({settings = new Map(), resume, supported = true, storageBlocked =
   class AudioContext {
     state = 'suspended';
     currentTime = 3;
+    destination = {};
     constructor() { contexts.push(this); }
     resume() {
       if(resume) return resume(this);
@@ -28,7 +29,8 @@ function setup({settings = new Map(), resume, supported = true, storageBlocked =
       return Promise.resolve();
     }
     createGain() {
-      return {gain:{value:1,setValueAtTime(){},exponentialRampToValueAtTime(){}}, connect(){}, disconnect(){}};
+      const gain={value:1,setValueAtTime(){},exponentialRampToValueAtTime(){}};
+      return {gain, connect:target=>{if(target===this.destination) this.outputGain=gain;}, disconnect(){}};
     }
     createOscillator() {
       return {
@@ -65,6 +67,18 @@ test('sound starts enabled but the page is silent until interaction; the first c
   ui.click(); await tick();
   assert.equal(ui.contexts.length,1);
   assert.deepEqual(ui.starts,[[3,700]]);
+});
+
+test('all cues share double output gain, including after a mute round trip', async () => {
+  const ui=setup();
+  ui.click(); await tick();
+  const [audio]=ui.contexts;
+  assert.equal(audio.outputGain.value,2);
+  ui.switchSound();
+  assert.equal(audio.outputGain.value,0);
+  ui.switchSound();
+  assert.equal(audio.outputGain.value,2);
+  assert.deepEqual(ui.contexts,[audio]);
 });
 
 test('mute stops scheduled tones, persists on reload, and unmuting plays once', async () => {

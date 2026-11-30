@@ -84,6 +84,7 @@ function makeGameFeedback(toggle) {
   };
   const Audio=window.AudioContext || window.webkitAudioContext;
   const preference='ms-sound-mode';
+  const masterVolume=2;
   let context, output, resuming, nextMark=0, enabled=!!Audio;
   const pendingSounds=[], activeTones=new Set();
   try { if(localStorage.getItem(preference)==='muted') enabled=false; }
@@ -149,6 +150,7 @@ function makeGameFeedback(toggle) {
     try {
       if(!context || context.state==='closed') {
         const audio=new Audio(), gain=audio.createGain();
+        gain.gain.value=masterVolume;
         gain.connect(audio.destination);
         context=audio; output=gain; nextMark=0;
       }
@@ -194,7 +196,7 @@ function makeGameFeedback(toggle) {
       nextMark=0;
       return;
     }
-    if(output) output.gain.value=1;
+    if(output) output.gain.value=masterVolume;
     unlock();
     sound('enabled');
   });
