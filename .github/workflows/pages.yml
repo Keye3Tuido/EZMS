@@ -1,0 +1,69 @@
+name: Build and deploy EZMS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ezms-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: android-signing
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK packages
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Build signed APK and stage website
+        env:
+          APK_KEY_BASE64: ${{ secrets.EZMS_ANDROID_RELEASE_KEY_BASE64 }}
+          APK_CERT_BASE64: ${{ secrets.EZMS_ANDROID_RELEASE_CERT_BASE64 }}
+          EZMS_VERSION_CODE: ${{ github.run_number }}
+          EZMS_VERSION_NAME: 1.0.${{ github.run_number }}
+        run: |
+          : "${APK_KEY_BASE64:?Set EZMS_ANDROID_RELEASE_KEY_BASE64 in the android-signing environment}"
+          : "${APK_CERT_BASE64:?Set EZMS_ANDROID_RELEASE_CERT_BASE64 in the android-signing environment}"
+          umask 077
+          export EZMS_SIGNING_DIR
+          EZMS_SIGNING_DIR=$(mktemp -d "$RUNNER_TEMP/ezms-signing.XXXXXXXX")
+          cleanup_signing() {
+            for file in "$EZMS_SIGNING_DIR/key.pk8" "$EZMS_SIGNING_DIR/cert.pem"; do
+              if [[ -e $file ]]; then unlink "$file"; fi
+            done
+            rmdir "$EZMS_SIGNING_DIR"
+          }
+          trap cleanup_signing EXIT
+          printf '%s' "$APK_KEY_BASE64" | base64 --decode > "$EZMS_SIGNING_DIR/key.pk8"
+          printf '%s' "$APK_CERT_BASE64" | base64 --decode > "$EZMS_SIGNING_DIR/cert.pem"
+          unset APK_KEY_BASE64 APK_CERT_BASE64
+          umask 022
+          ./scripts/build-site.sh
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

@@ -1,0 +1,3 @@
+schema_version: '1.0'
+purpose: 自动构建并发布 EZMS 到 GitHub Pages
+contents_summary: main 分支更新时构建签名 APK，将安装包和网页一起部署。

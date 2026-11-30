@@ -6,6 +6,8 @@ forest:
   allowlist: []
   excluded_paths:
     - ".git"
+    - "build"
+    - "_site"
     - "node_modules"
     - ".venv"
     - "lucid-workflow"

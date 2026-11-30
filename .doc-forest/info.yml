@@ -27,10 +27,16 @@ files:
 - name: index.html
   purpose: 离线游戏入口，声明各功能脚本及其界面插槽，保留页面公共结构
 directories:
+- name: .github
+  recurse: false
+- name: android
+  recurse: false
 - name: board
 - name: engine
 - name: features
 - name: guide-media
+- name: scripts
+  recurse: false
 - name: shell
 - name: styles
 - name: test

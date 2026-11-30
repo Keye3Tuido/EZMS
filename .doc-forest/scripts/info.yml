@@ -1,0 +1,8 @@
+schema_version: '1.0'
+purpose: 组装可分发的静态站点
+contents_summary: 复制网页源码和资源，使用 Android 构建脚本生成页脚指向的安装包。
+files:
+- name: build-site.sh
+  purpose: 生成完整的 GitHub Pages 发布目录
+- name: stamp-site-release.py
+  purpose: 为生成的页面写入发布标识，并生成安卓离线缓存使用的资源校验清单

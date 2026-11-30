@@ -1,0 +1,7 @@
+.agent-workflow-audit.jsonl
+..todos.yml.lock
+
+# Local Android and Pages builds
+/build/
+/_site/
+/ezms.apk
