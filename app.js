@@ -67,6 +67,7 @@
     boardView.mount(game);
     if(!game) {controls();return;}
     render(); controls();
+    boardView.scrollToFocus(game);
     feedback.visual('board',$('board'));
   }
 

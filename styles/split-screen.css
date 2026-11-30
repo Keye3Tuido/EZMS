@@ -61,7 +61,6 @@
 .mobile-proof-split .board {
   --board-height: 100cqh;
 }
-.mobile-proof-split .board:not(.writing-ink, .flag-dragging) .cell.open { touch-action: pan-x pan-y; }
 :root:has(.mobile-proof-split) .tool-dock {
   gap: var(--split-dock-gap);
   right: calc(env(safe-area-inset-right) + var(--split-dock-gap));

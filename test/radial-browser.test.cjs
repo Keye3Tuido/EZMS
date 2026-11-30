@@ -116,6 +116,123 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
         q('confirmImport').click()`);
       await until(()=>page("!q('seedDialog').open && !q('reasonMenu').disabled"),'测试棋局未载入');
     };
+    await t.test('完整显示的普通棋盘支持触屏直接拖旗',async()=>{
+      await loadGame();
+      const seed=await page(`(() => {
+        const codec=makePositionSeeds(makeMinesEngine().adj);
+        return codec.encode(codec.create(5,5,'2100022000'+'0'.repeat(15)));
+      })()`);
+      await loadGame(seed,()=>size(420,780));
+      await send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
+      try {
+        const [source,target]=await page(`(() => {
+          const board=q('board'), scroll=board.parentElement;
+          if(scroll.scrollWidth>scroll.clientWidth || scroll.scrollHeight>scroll.clientHeight) return [];
+          board.scrollIntoView({block:'center'});
+          return [0,1].map(i=>{
+            const {x,y,width,height}=board.querySelector('[data-cell="'+i+'"]').getBoundingClientRect();
+            return {x:x+width/2,y:y+height/2};
+          });
+        })()`);
+        assert.ok(source && target,'测试棋盘应能完整显示');
+        await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[source]});
+        await send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[target]});
+        await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+        await until(()=>page(`q('board').querySelector('[data-cell="1"]').ariaLabel.includes('已确认有雷')`),
+          '未长按的拖旗没有确认雷格');
+      } finally {
+        await send('Emulation.setTouchEmulationEnabled',{enabled:false});
+      }
+    });
+    await t.test('载入新棋局时视图显示开局格',async()=>{
+      await loadGame();
+      const seeds=await page(`(() => {
+        const codec=makePositionSeeds(makeMinesEngine().adj), w=16, h=18;
+        return ['21'+'0'.repeat(286),'0'.repeat(226)+'21'+'0'.repeat(60)].map(cells=>codec.encode(codec.create(w,h,cells)));
+      })()`);
+      await loadGame(seeds[0],()=>size(420,720));
+      assert.equal(await page(`(() => {
+        const scroll=q('board').parentElement;
+        scroll.scrollTo(scroll.scrollWidth,scroll.scrollHeight);
+        return scroll.scrollLeft>0 && scroll.scrollTop>0;
+      })()`),true,'测试棋盘应在两个方向均可滚动');
+      await page(`q('importPosition').click();q('positionSeedText').value=${JSON.stringify(seeds[1])};q('confirmImport').click()`);
+      await until(()=>page("!q('seedDialog').open"),'新棋局未载入');
+      const view=await page(`(() => {
+        const board=q('board'), scroll=board.parentElement;
+        const opening=board.querySelector('.cell.first').getBoundingClientRect(), bounds=scroll.getBoundingClientRect();
+        return {left:scroll.scrollLeft,top:scroll.scrollTop,openingVisible:opening.left>=bounds.left &&
+          opening.right<=bounds.left+scroll.clientWidth && opening.top>=bounds.top && opening.bottom<=bounds.top+scroll.clientHeight};
+      })()`);
+      assert.ok(view.left===0 && view.top>0 && view.openingVisible,JSON.stringify(view));
+    });
+    await t.test('大棋盘格子可读，行列号不重叠，超出部分可滚动和触屏拖动',async()=>{
+      await loadGame();
+      const seed=await page(`(() => {
+        const codec=makePositionSeeds(makeMinesEngine().adj);
+        return codec.encode(codec.create(30,100,'212522'+'2'.repeat(84)+'0'.repeat(2910)));
+      })()`);
+      await loadGame(seed,()=>size(420,720));
+      const inspection=await page(`(() => {
+        const board=q('board'), scroll=board.parentElement;
+        const cell=board.querySelector('[data-cell="0"]');
+        const column=board.querySelector('[aria-label="选择 AA 列"]');
+        const row=board.querySelector('[aria-label="选择第 100 行"]');
+        const box=node=>node.getBoundingClientRect();
+        const textBox=node=>{const range=document.createRange();range.selectNodeContents(node);return box(range);};
+        const fits=(label,axis)=>{
+          const text=textBox(label), bounds=box(axis);
+          return text.left>=bounds.left && text.right<=bounds.right && text.top>=bounds.top && text.bottom<=bounds.bottom;
+        };
+        const label=column.firstElementChild??column;
+        return {tile:cell.offsetWidth,font:parseFloat(getComputedStyle(cell.querySelector('.cell-number')).fontSize),
+          vertical:getComputedStyle(label).writingMode.startsWith('vertical'),
+          columnFits:fits(label,column),rowFits:fits(row,row),
+          clips:scroll.scrollWidth>scroll.clientWidth && scroll.scrollHeight>scroll.clientHeight &&
+            document.documentElement.scrollWidth<=document.documentElement.clientWidth};
+      })()`);
+      assert.ok(inspection.tile>=28 && inspection.font>=14,JSON.stringify(inspection));
+      assert.ok(inspection.vertical && inspection.columnFits && inspection.rowFits && inspection.clips,JSON.stringify(inspection));
+      const [x,y]=await page(`(() => {
+        window.boardScroll=q('board').parentElement;
+        const cell=q('board').querySelector('[data-cell="0"]');
+        cell.scrollIntoView({block:'nearest',inline:'nearest'});
+        const {left,top,width,height}=cell.getBoundingClientRect();
+        return [left+width/2,top+height/2];
+      })()`);
+      await send('Input.dispatchMouseEvent',{type:'mouseWheel',x,y,deltaX:0,deltaY:110});
+      await until(()=>page('boardScroll.scrollTop>50 && boardScroll.scrollLeft===0'),'普通滚轮未纵向移动棋盘');
+      const top=await page('boardScroll.scrollTop');
+      await send('Input.dispatchMouseEvent',{type:'mouseWheel',x,y,deltaX:0,deltaY:110,modifiers:8});
+      await until(()=>page(`boardScroll.scrollLeft>50 && boardScroll.scrollTop===${top}`),'Shift 滚轮未横向移动棋盘');
+      await page('window.scrollBy(0,100);boardScroll.scrollTo(boardScroll.scrollWidth,boardScroll.scrollHeight)');
+      assert.equal(await page(`(() => {
+        const last=q('board').querySelector('[data-cell="2999"]');
+        const {x,y,width,height}=last.getBoundingClientRect();
+        return document.elementFromPoint(x+width/2,y+height/2)===last;
+      })()`),true,'最右下角格子无法显示或点击');
+      await page('window.scrollTo(0,0);boardScroll.scrollTo(0,0)');
+      await send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
+      for(const [cell,axis] of [[4,'left'],[3,'top']]) {
+        const [touchX,touchY]=await page(`(() => {
+          const tile=q('board').querySelector('[data-cell="${cell}"]');
+          const {x,y,width,height}=tile.getBoundingClientRect();
+          return [x+width/2,y+height/2];
+        })()`);
+        await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:touchX,y:touchY}]});
+        for(let step=1;step<=6;step++) {
+          await send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{
+            x:touchX-(axis==='left'?step*12:0),y:touchY-(axis==='top'?step*12:0),
+          }]});
+        }
+        await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+        await until(()=>page(`boardScroll.scroll${axis==='left'?'Left':'Top'}>25`),'从已开格或旗格滑动未移动棋盘');
+        assert.equal(await page(`!document.querySelector('.drag-flag') &&
+          q('board').querySelector('[data-cell="3"]').classList.contains('flagged')`),true,'滑动误触发拖旗');
+        await page('boardScroll.scrollTo(0,0)');
+      }
+      await send('Emulation.setTouchEmulationEnabled',{enabled:false});
+    });
     await loadGame();
     await waitForHits(['reasonMenu'],'初次载入');
     const [launchX,launchY]=await page("center('reasonMenu')");
@@ -1433,15 +1550,16 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       assert.equal(await page("q('proofPane').inert && getComputedStyle(document.querySelector('header')).display!=='none'"),true);
       assert.equal(await page('scrollY'),previousScroll);
     });
-    await t.test('矮屏打开推导后全部五行棋格可操作',async()=>{
+    await t.test('矮屏打开推导后棋格保持最小尺寸，滚动可操作全部五行',async()=>{
       await loadGame(undefined,()=>phoneSize(320,480));
       await openTouchProof();
       const visible=await page(`(() => {
-        const {top,bottom}=document.querySelector('.board-scroll').getBoundingClientRect();
-        return [...q('board').querySelectorAll('.cell')].filter(cell=>{
-          const r=cell.getBoundingClientRect();
-          return r.top>=top && r.bottom<=bottom &&
-            document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('.cell')===cell;
+        const board=q('board'), scroll=board.parentElement;
+        if(scroll.scrollHeight<=scroll.clientHeight) return 0;
+        return [...board.querySelectorAll('.cell')].filter(cell=>{
+          cell.scrollIntoView({block:'nearest',inline:'nearest'});
+          const {x,y,width,height}=cell.getBoundingClientRect();
+          return width>=28 && height>=28 && document.elementFromPoint(x+width/2,y+height/2)?.closest('.cell')===cell;
         }).length;
       })()`);
       assert.equal(visible,25);

@@ -14,7 +14,6 @@
 
 .layout { --stage: max(240px, calc(100dvh - 315px)); }
 .cell { position: relative; }
-.cell.covered:not(.flagged) { touch-action: pan-x pan-y; }
 .mark-history button { touch-action: none; }
 .mark-history .icon { pointer-events: none; }
 .board-proof { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; overflow: visible; pointer-events: none; fill: none; stroke-linecap: round; stroke-linejoin: round; }
@@ -22,8 +21,8 @@
 .board-ink { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; pointer-events: none; fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .board-ink .red { stroke: #b71b41; }
 .board-ink .blue { stroke: #1753b2; }
-.board:not(.writing-ink) :is(.open,.flagged) { touch-action: none; }
-.board.flag-dragging, .board.flag-dragging * { touch-action: none; }
+.board:not(.writing-ink) .cell { touch-action: pan-x pan-y; }
+.board:not(.pannable,.writing-ink) :is(.cell.open,.cell.flagged) { touch-action: none; }
 .drag-flag {
   --flag-offset: calc(var(--tile) / 2);
   position: fixed; top: 0; left: 0; z-index: 20; pointer-events: none; padding: 6px;
@@ -183,25 +182,28 @@ input, select { background: #fcfcfe; }
   background: transparent;
 }
 .board {
-  --axis-min: 22px;
+  --row-axis-min: max(22px, calc(var(--row-digits) * 10px + 6px));
+  --column-axis-min: max(22px, calc(var(--column-letters) * 16px + 4px));
+  --tile-min: 28px;
   --axis-scale: .4;
   --board-height: calc(var(--stage) - var(--board-pad-top) - var(--board-pad-bottom));
   /* 每格含一个间隙。宽高分别为坐标轴和方格留空间，超大棋盘可滚动。 */
-  --pitch: max(12px, min(
+  --pitch: max(calc(var(--tile-min) + var(--grid-gap)), min(
     var(--board-pitch-limit),
-    calc((100cqw - var(--axis-min)) / var(--cols)),
+    calc((100cqw - var(--row-axis-min)) / var(--cols)),
     calc(100cqw / (var(--cols) + var(--axis-scale))),
-    calc((var(--board-height) - var(--axis-min)) / var(--rows)),
+    calc((var(--board-height) - var(--column-axis-min)) / var(--rows)),
     calc(var(--board-height) / (var(--rows) + var(--axis-scale)))
   ));
-  --axis: max(var(--axis-min), calc(var(--pitch) * var(--axis-scale)));
+  --row-axis: max(var(--row-axis-min), calc(var(--pitch) * var(--axis-scale)));
+  --column-axis: max(var(--column-axis-min), calc(var(--pitch) * var(--axis-scale)));
   --grid-gap: 1px;
   --tile: calc(var(--pitch) - var(--grid-gap));
   position: relative;
   isolation: isolate;
   display: grid;
-  grid-template-columns: var(--axis) repeat(var(--cols),var(--tile));
-  grid-template-rows: var(--axis);
+  grid-template-columns: var(--row-axis) repeat(var(--cols),var(--tile));
+  grid-template-rows: var(--column-axis);
   grid-auto-rows: var(--tile);
   gap: var(--grid-gap);
   width: max-content;
@@ -210,18 +212,19 @@ input, select { background: #fcfcfe; }
 .board::before {
   content: '';
   position: absolute;
-  inset: var(--axis) -1px -1px var(--axis);
+  inset: var(--column-axis) -1px -1px var(--row-axis);
   z-index: -1;
   background: var(--tile-line);
   pointer-events: none;
 }
-.axis { font-size: clamp(10px, calc(var(--pitch) * .185), 14px); font-weight: 550; }
+.axis { font-size: clamp(12px, calc(var(--pitch) * .185), 14px); font-weight: 550; }
+.column-label { writing-mode: vertical-rl; text-orientation: upright; line-height: 1; }
 .axis:disabled { opacity: 1; }
-.axis > .icon { width: clamp(14px, calc(var(--axis) * .55), 23px); height: auto; aspect-ratio: 1; }
+.axis > .icon { width: clamp(14px, calc(min(var(--row-axis), var(--column-axis)) * .55), 23px); height: auto; aspect-ratio: 1; }
 .board:not(.selecting) .axis > .icon { visibility: hidden; }
 .board.selecting .axis:not(:disabled) { color: #6232a0; background: #eee4fa; }
 .board.selecting .axis:not(:disabled):is(:hover,:focus-visible) { background: #e2d0f6; }
-.cell { --press: 1; border-radius: 0; font-size: max(5px, calc(var(--tile) * .375)); font-weight: 700; }
+.cell { --press: 1; border-radius: 0; font-size: max(14px, calc(var(--tile) * .375)); font-weight: 700; }
 .cell, .drag-flag { --cell-icon-size: calc(var(--tile) * .375); }
 .cell .icon { width: min(80%, var(--cell-icon-size)); height: min(80%, var(--cell-icon-size)); }
 .cell.covered { background: var(--tile-covered); border: 0; }

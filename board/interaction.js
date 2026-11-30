@@ -1,8 +1,12 @@
 'use strict';
 
 function bindBoardInteraction({$,getGame,allowFlagKey,isAuto,gameRequests,input,ready,selection,viewport,element,icon,feedback,dismissSearchResult,activateCell,play,clearHint,recordManual,boardView}) {
-  const board = $('board');
+  const board = $('board'), scroller=board.parentElement;
   const touchFlagHold=320;
+  const canPan=()=>scroller.scrollWidth>scroller.clientWidth || scroller.scrollHeight>scroller.clientHeight;
+  const syncPan=new ResizeObserver(()=>board.classList.toggle('pannable',canPan()));
+  syncPan.observe(scroller);
+  syncPan.observe(board);
   let flagDrag, inkDrag, skipDragClick=false;
   document.addEventListener('click',event=>{
     if(!event.detail || !skipDragClick || !board.contains(event.target)) return;
@@ -10,11 +14,18 @@ function bindBoardInteraction({$,getGame,allowFlagKey,isAuto,gameRequests,input,
     event.preventDefault();
     event.stopPropagation();
   },true);
+  scroller.addEventListener('wheel',e=>{
+    if(!e.shiftKey || e.ctrlKey || e.deltaX || !e.deltaY || !e.cancelable ||
+      scroller.scrollWidth<=scroller.clientWidth) return;
+    const unit=e.deltaMode===1?16:e.deltaMode===2?scroller.clientWidth:1;
+    e.preventDefault();
+    scroller.scrollLeft+=e.deltaY*unit;
+  },{passive:false});
   board.addEventListener('touchstart',e=>{
     if(input.writing && e.target.closest('[data-cell]')) e.preventDefault();
   },{passive:false});
   board.addEventListener('touchmove',e=>{
-    // On the split board, a held touch on an open tile drags a flag; a swipe pans natively.
+    // A quick swipe scrolls the board. A held touch on an open or flagged tile drags a flag.
     if(e.touches.length===1 && flagDrag?.holdUntil && e.timeStamp>=flagDrag.holdUntil) e.preventDefault();
   },{passive:false});
   function cellAt(x,y) {
@@ -66,8 +77,9 @@ function bindBoardInteraction({$,getGame,allowFlagKey,isAuto,gameRequests,input,
     if(!ready() || gameRequests.busy || isAuto() || !$('markFlower').inert) return;
     const from=getGame().flags.has(i)?i:undefined;
     if(getGame().visible[i]<0 && from===undefined) return;
-    const holdUntil=e.pointerType==='touch' && from===undefined && viewport.classList.contains('mobile-proof-split')
-      ? e.timeStamp+touchFlagHold : 0;
+    const holdToDrag=e.pointerType==='touch' &&
+      (canPan() || (from===undefined && viewport.classList.contains('mobile-proof-split')));
+    const holdUntil=holdToDrag ? e.timeStamp+touchFlagHold : 0;
     flagDrag={id:e.pointerId,x:e.clientX,y:e.clientY,from,source:cell,game:getGame(),holdUntil};
   });
   board.addEventListener('pointermove',e=>{

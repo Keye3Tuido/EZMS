@@ -7,7 +7,7 @@ files:
 - name: fullscreen.css
   purpose: 定义全屏和超窄窗口的布局
 - name: game.css
-  purpose: 管理常规与响应式游戏布局、控件和棋盘覆盖层
+  purpose: 管理响应式游戏布局、棋盘尺寸与滚动区域、控件和覆盖层
 - name: guide.css
   purpose: 玩法指南的桌面和窄屏排版、标记示意与可读性样式
 - name: motion.css

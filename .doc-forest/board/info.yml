@@ -5,7 +5,7 @@ files:
 - name: dimensions-input.js
   purpose: 为生成和编辑器读取并校验棋盘尺寸
 - name: interaction.js
-  purpose: 棋盘指针、触屏和键盘路由
+  purpose: 处理棋盘滚轮、指针、触屏手势和键盘输入
 - name: overlays.js
   purpose: 绘制笔迹和公式及选区的区域覆盖层
 - name: position-model.js

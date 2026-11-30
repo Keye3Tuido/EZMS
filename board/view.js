@@ -16,6 +16,8 @@ function makeBoardView({$,format,icon,element,feedback,overlays,inkGlyph,selectB
     showSize(game);
     root.style.setProperty('--cols',board.w);
     root.style.setProperty('--rows',board.h);
+    root.style.setProperty('--row-digits',String(board.h).length);
+    root.style.setProperty('--column-letters',format.column(board.w-1).length);
     buttons = Array.from({length:board.w*board.h}, (_,i) => {
       const b = document.createElement('button'); b.type = 'button'; b.dataset.cell = i;
       return b;
@@ -35,13 +37,27 @@ function makeBoardView({$,format,icon,element,feedback,overlays,inkGlyph,selectB
     grid.append(corner);
     for(let x=0;x<board.w;x++) {
       const column=format.column(x);
-      grid.append(axis(column,`选择 ${column} 列`,x,0,x+1,board.h));
+      const heading=axis('',`选择 ${column} 列`,x,0,x+1,board.h);
+      heading.append(element('span','column-label',column));
+      grid.append(heading);
     }
     for(let y=0;y<board.h;y++) {
       grid.append(axis(y+1,`选择第 ${y+1} 行`,0,y,board.w,y+1));
       for(let x=0;x<board.w;x++) grid.append(buttons[y*board.w+x]);
     }
     root.replaceChildren(grid,proofDrawing,inkDrawing);
+  }
+
+  function scrollToFocus(game) {
+    const scroller=$('board').parentElement;
+    const cell=buttons[game.focus ?? game.board.first];
+    if(!cell) {scroller.scrollTo(0,0);return;}
+    const bounds=scroller.getBoundingClientRect(), target=cell.getBoundingClientRect();
+    // Use content coordinates so the previous position's scroll offsets do not affect the new view.
+    const right=target.right-bounds.left-scroller.clientLeft+scroller.scrollLeft;
+    const bottom=target.bottom-bounds.top-scroller.clientTop+scroller.scrollTop;
+    scroller.scrollTo(Math.max(0,Math.ceil(right-scroller.clientWidth)),
+      Math.max(0,Math.ceil(bottom-scroller.clientHeight)));
   }
 
   function showSize(game) {
@@ -115,5 +131,5 @@ function makeBoardView({$,format,icon,element,feedback,overlays,inkGlyph,selectB
     }
   }
 
-  return {mount,render,showSize,time,updateAxes,get buttons() {return buttons;}};
+  return {mount,render,scrollToFocus,showSize,time,updateAxes,get buttons() {return buttons;}};
 }
