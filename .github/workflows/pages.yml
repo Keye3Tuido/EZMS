@@ -24,8 +24,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Install Android SDK packages
-        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      # The Ubuntu runner already includes Android Platform 35 and Build Tools 35.0.0.
       - name: Build signed APK and stage website
         env:
           APK_KEY_BASE64: ${{ secrets.EZMS_ANDROID_RELEASE_KEY_BASE64 }}
