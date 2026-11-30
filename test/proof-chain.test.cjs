@@ -31,9 +31,14 @@ test('两端线索约束两个交集，经中间线索收紧后反推两端',()=
 
 test('界传播只用公开线索，区分无法收紧的结论',()=>{
   assert.deepEqual(buildProofChain(rows.slice(0,2),conclusions),[null,null]);
-  // 该组需要奇偶性或分支证明，简单区间传播无法单独完成。
   const cyclic=[{vs:[1,2],rhs:1},{vs:[1,3],rhs:1},{vs:[0,2,3],rhs:2}];
-  assert.deepEqual(buildProofChain(cyclic,[{cell:0,cells:[0],value:0}]),[null]);
+  const [chain]=buildProofChain(cyclic,[{cell:0,cells:[0],value:0}]);
+  assert.equal(chain.kind,'propagated');
+  assert.equal(chain.fact.value,0);
+  assert.deepEqual(chain.fact.cells,[0]);
+  // 第三式减前两式，得到第 0 格的雷数是第 1 格的两倍。
+  assert.ok(dependencies(chain.fact).some(fact=>fact.kind==='linear' && fact.cells[0]===1 &&
+    fact.side==='high' && fact.value===0 && fact.rounded));
 });
 
 test('连续减法在共享区传递约束，并在上下界相遇时回代',()=>{

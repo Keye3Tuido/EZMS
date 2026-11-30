@@ -508,6 +508,40 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       assert.equal(await page("q('proofStyles').hidden"),true);
     });
 
+    await t.test('推导链在实盘中从公开式取整，保留结论与公式区域高亮',async()=>{
+      await loadGame('J:eVyiz!}');
+      await page("q('reasonMenu').click();q('hint').click()");
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短')"),'最短推导未就绪');
+      const targets="[...q('proof').querySelectorAll('.proof-top .proof-cell')].map(chip=>chip.textContent)";
+      const core=await page(targets);
+      assert.ok(core.length);
+      await page("q('proofChain').click()");
+      assert.deepEqual(await page(targets),core);
+      const result=await page(`(() => {
+        const proof=q('proof');
+        const row=[...proof.querySelectorAll('.proof-transfer')].find(row=>row.textContent.includes('上界向下取整'));
+        if(!row) return null;
+        const lines=[...row.querySelectorAll('.formula-chain-row')];
+        const term=lines[1].querySelector('.proof-cell');
+        term.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
+        const preview=q('board').querySelectorAll('.cell.proof-preview').length;
+        const exactRows=[...proof.querySelectorAll('.proof-line')]
+          .filter(row=>row.querySelector('.formula').textContent==='C1:C3 = 0');
+        const conclusion=exactRows[0];
+        conclusion?.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
+        return {ops:lines.map(line=>line.firstElementChild.textContent),preview,
+          exactCount:exactRows.length,isConclusion:conclusion?.classList.contains('conclusion-safe'),
+          highlighted:[...q('board').querySelectorAll('.cell.proof-preview')].map(cell=>Number(cell.dataset.cell)),
+          refuted:/若 |假设|反证|矛盾|排除/.test(proof.querySelector('.proof-steps').textContent)};
+      })()`);
+      assert.deepEqual(result?.ops,['','=','≤','=']);
+      assert.ok(result.preview>0);
+      assert.equal(result.exactCount,1);
+      assert.equal(result.isConclusion,true);
+      assert.deepEqual(result.highlighted,[2,8,14]);
+      assert.equal(result.refuted,false);
+    });
+
     await t.test('推导链重叠的黄色区域显示在完整的紫色轮廓内',async()=>{
       await loadGame('Bjjh`=e');
       await page("q('reasonMenu').click();q('hint').click();q('proofChain').click()");

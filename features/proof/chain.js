@@ -3,7 +3,7 @@ const compareSharedRegions=typeof module==='undefined'?sharedRegionConclusions:r
 // 区域界传递只读取证明中的公开等式。每个端点记录推导所实际引用的端点。
 function buildProofChain(rows,conclusions) {
   const regions=[], byCells=new Map(), equations=[];
-  const maxEquations=4096, maxUpdates=12000;
+  const maxEquations=4096, maxUpdates=12000, maxLinearEquations=64;
   function region(cells) {
     const ordered=cells.slice().sort((a,b)=>a-b), key=ordered.join(',');
     if(!byCells.has(key)) {
@@ -31,6 +31,8 @@ function buildProofChain(rows,conclusions) {
     const atom=region(cells);
     for(const cell of cells) atoms.set(cell,atom);
   }
+
+  const clueAtoms=clues.map(clue=>[...new Set(clue.cells.map(cell=>atoms.get(cell)))]);
 
   function sharedClues(area) {
     return area.shared??=(members.get(area.cells[0])??[]).filter(i=>
@@ -93,60 +95,201 @@ function buildProofChain(rows,conclusions) {
     limits[area.id]={low:fact,high:fact};
   }
   let remaining=maxUpdates;
-  function propagate(bounds,changed) {
-    const queued=new Set(changed?changed.links:equations.keys());
+  function propagate(start=equations.keys()) {
+    const queued=new Set(start);
+    function tighten(area,side,fact) {
+      const bound=limits[area.id];
+      const {value}=fact;
+      bound[side]=fact;
+      if(bound.low.value>bound.high.value) return true;
+      const shared=sharedClues(area);
+      if(bound.low.value===bound.high.value &&
+        (shared.length>1 || bound.low.kind==='linear' || bound.high.kind==='linear')) {
+        const settled={kind:'settled',cells:area.cells,value,shared,lower:bound.low,upper:bound.high};
+        bound.low=bound.high=settled;
+      }
+      for(const next of area.links) queued.add(next);
+      return false;
+    }
     for(const id of queued) {
       queued.delete(id);
-      if(--remaining<0) return;
+      if(remaining--<=0) break;
       const equation=equations[id];
+      if(equation.factors) {
+        if(linearBounds(equation,tighten)) return true;
+        continue;
+      }
       // 同一轮使用同一组端点。先求和，只在确定可收紧时保存依赖。
       const endpoints=equation.map(({area,sign})=>{
-        const {low,high}=bounds[area.id];
+        const {low,high}=limits[area.id];
         return sign>0?{min:low,max:high}:{min:high,max:low};
       });
       for(const extreme of ['min','max']) {
         const sum=equation.reduce((total,{sign},i)=>total+sign*endpoints[i][extreme].value,0);
         for(const [i,{area,sign}] of equation.entries()) {
           const side=(extreme==='min')===(sign>0)?'high':'low';
-          const bound=bounds[area.id];
+          const bound=limits[area.id];
           const value=endpoints[i][extreme].value-sign*sum;
           if(side==='low'?value<=bound.low.value:value>=bound.high.value) continue;
           const terms=equation.flatMap((term,j)=>j===i?[]:[{sign:-term.sign*sign,from:endpoints[j][extreme]}]);
           const shared=sharedClues(area);
-          bound[side]={kind:'bound',cells:area.cells,side,value,terms,shared};
-          if(bound.low.value>bound.high.value) return {low:bound.low,high:bound.high};
-          if(bound.low.value===bound.high.value && shared.length>1) {
-            const settled={kind:'settled',cells:area.cells,value,shared,lower:bound.low,upper:bound.high};
-            bound.low=bound.high=settled;
-          }
-          for(const next of area.links) queued.add(next);
+          if(tighten(area,side,{kind:'bound',cells:area.cells,side,value,terms,shared})) return true;
         }
       }
     }
+    return false;
   }
-  if(propagate(limits)) return conclusions.map(()=>null);
-  const needsComparison=new Map();
-  for(const {cell,value} of conclusions) {
-    const area=atoms.get(cell);
-    if(area && limits[area.id][value?'low':'high'].value!==(value?area.cells.length:0)) needsComparison.set(cell,value);
+
+  const linkedGroups=new Set(), linearSignatures=new Set();
+  function groupAtoms(parts) {
+    if(parts.length===1) return parts[0];
+    const area=region(parts.flatMap(part=>part.cells));
+    limits[area.id]??={low:capacity(area,'low'),high:capacity(area,'high')};
+    partition(area,parts);
+    return area;
   }
-  const related=needsComparison.size?compareSharedRegions(rows,overlapping,atoms,needsComparison):new Map();
-  return conclusions.map(({cell,value})=>{
+  function linkClues(area) {
+    if(linkedGroups.has(area)) return;
+    linkedGroups.add(area);
+    for(const i of members.get(area.cells[0])) {
+      if(clues[i]===area || !area.cells.every(cell=>clues[i].set.has(cell))) continue;
+      const rest=groupAtoms(clueAtoms[i].filter(atom=>!area.set.has(atom.cells[0])));
+      partition(clues[i],[area,rest]);
+    }
+  }
+  function addLinearEquation(input) {
+    const factors=input.slice().sort(([a],[b])=>a-b);
+    const key=factors.map(([i,k])=>`${i}:${factors[0][1]<0n?-k:k}`).join(',');
+    if(linearSignatures.has(key)) return false;
+    linearSignatures.add(key);
+    const coefficients=new Map();
+    let rhs=0n;
+    for(const [i,k] of factors) {
+      rhs+=k*BigInt(rows[i].rhs);
+      for(const atom of clueAtoms[i]) {
+        coefficients.set(atom,(coefficients.get(atom)??0n)+k);
+      }
+    }
+    // 同系数的格子先合为一个区域，再把收紧后的整数界传给子区域。
+    const byCoefficient=new Map();
+    for(const [atom,k] of coefficients) if(k) {
+      if(!byCoefficient.has(k)) byCoefficient.set(k,[]);
+      byCoefficient.get(k).push(atom);
+    }
+    const terms=[];
+    for(const [coefficient,parts] of byCoefficient) {
+      const area=groupAtoms(parts);
+      if(parts.length>1) linkClues(area);
+      terms.push({area,coefficient});
+    }
+    if(!terms.length || equations.length>=maxEquations) return false;
+    const id=equations.length;
+    equations.push({terms,rhs,factors});
+    for(const {area} of terms) area.links.push(id);
+    return true;
+  }
+
+  // 从核心证书只取公开等式的系数，不使用分支条件或假设后的常数。
+  function addCertificateEquations(trees) {
+    const pending=trees.slice(), visited=new Set();
+    let added=0;
+    while(pending.length && added<maxLinearEquations && equations.length<maxEquations) {
+      const node=pending.pop();
+      if(!node || visited.has(node)) continue;
+      visited.add(node);
+      if(!node.factors) {
+        pending.push(node.upper,node.lower);
+        continue;
+      }
+      if(node.factors.length>=2 && addLinearEquation(node.factors)) added++;
+    }
+  }
+
+  function* nearbyCombinations(pending) {
+    // 优先考虑覆盖待求格的线索，再补入与它们共享格子的线索。
+    const direct=new Set(pending.flatMap(({cell})=>members.get(cell)??[]));
+    const nearby=new Set(direct);
+    for(const i of direct) {
+      if(nearby.size>=8) break;
+      for(const cell of clues[i].cells) {
+        for(const j of members.get(cell)) nearby.add(j);
+        if(nearby.size>=8) break;
+      }
+    }
+    const indices=[...nearby].slice(0,8);
+    for(const [index,a] of indices.entries()) {
+      for(const b of indices.slice(index+1)) yield [[a,1n],[b,-1n]];
+    }
+    // 一条线索减去两条相邻线索，可能留下单靠共享区传界无法得到的加权式。
+    for(const [index,a] of indices.entries()) {
+      for(let j=index+1;j<indices.length;j++) for(const c of indices.slice(j+1)) {
+        const b=indices[j];
+        yield [[a,1n],[b,-1n],[c,-1n]];
+        yield [[a,-1n],[b,1n],[c,-1n]];
+        yield [[a,-1n],[b,-1n],[c,1n]];
+      }
+    }
+  }
+
+  function linearBounds({terms,rhs,factors},tighten) {
+    for(const extreme of ['low','high']) {
+      const endpoints=terms.map(({area,coefficient})=>
+        limits[area.id][coefficient>0n?extreme:extreme==='low'?'high':'low']);
+      const sum=terms.reduce((total,{coefficient},i)=>total+coefficient*BigInt(endpoints[i].value),0n);
+      for(const [i,{area,coefficient}] of terms.entries()) {
+        const direction=coefficient>0n?1n:-1n, divisor=direction*coefficient;
+        const side=(extreme==='low')===(direction>0n)?'high':'low';
+        const dividend=direction*(rhs-sum)+divisor*BigInt(endpoints[i].value);
+        const remainder=dividend%divisor;
+        const rounded=remainder!==0n;
+        const quotient=dividend/divisor;
+        const value=quotient+(side==='low' && remainder>0n?1n:side==='high' && remainder<0n?-1n:0n);
+        const bound=limits[area.id];
+        if(side==='low'?value<=BigInt(bound.low.value):value>=BigInt(bound.high.value)) continue;
+        if(side==='low'?value>BigInt(bound.high.value):value<BigInt(bound.low.value)) return true;
+        const inputs=terms.flatMap((term,j)=>j===i?[]:[{coefficient:-direction*term.coefficient,from:endpoints[j]}]);
+        const fact={kind:'linear',cells:area.cells,side,value:Number(value),terms:inputs,
+          factors,constant:direction*rhs,divisor,rounded,shared:sharedClues(area)};
+        if(tighten(area,side,fact)) return true;
+      }
+    }
+    return false;
+  }
+
+  if(propagate()) return conclusions.map(()=>null);
+  function goalFact({cell,value}) {
     const area=atoms.get(cell);
     if(!area) return null;
-    const {low,high}=limits[area.id];
-    const goal=value?area.cells.length:0;
-    const fact=value?low:high;
-    if(fact.value===goal) return {kind:'propagated',fact};
-    if(related.has(cell)) return related.get(cell);
-    if(remaining<=0) return null;
-    // 仍有空档时测试相反的整数界。若传播让上下界交叉，可沿依赖回溯排除该界。
-    const side=value?'high':'low';
-    const assumption={kind:'assumption',cells:area.cells,side,value:value?goal-1:1};
-    const branch=limits.map(bound=>({...bound}));
-    branch[area.id][side]=assumption;
-    const contradiction=propagate(branch,area);
-    return contradiction?{kind:'refuted',assumption,contradiction}:null;
+    const fact=limits[area.id][value?'low':'high'];
+    return fact.value===(value?area.cells.length:0)?fact:null;
+  }
+  function propagateNew(first) {
+    return propagate(Array.from({length:equations.length-first},(_,i)=>first+i));
+  }
+  const needsComparison=new Map();
+  for(const conclusion of conclusions) {
+    if(atoms.has(conclusion.cell) && !goalFact(conclusion)) needsComparison.set(conclusion.cell,conclusion.value);
+  }
+  const related=needsComparison.size?compareSharedRegions(rows,overlapping,atoms,needsComparison):new Map();
+  let pending=conclusions.filter(({cell})=>needsComparison.has(cell) && !related.has(cell));
+  if(pending.length && remaining>0) {
+    const first=equations.length;
+    addCertificateEquations(pending.map(({tree})=>tree));
+    if(propagateNew(first)) return conclusions.map(()=>null);
+    pending=pending.filter(conclusion=>!goalFact(conclusion));
+  }
+  if(pending.length) for(const factors of nearbyCombinations(pending)) {
+    if(remaining<=0 || equations.length>=maxEquations) break;
+    const first=equations.length;
+    addLinearEquation(factors);
+    if(propagateNew(first)) return conclusions.map(()=>null);
+    pending=pending.filter(conclusion=>!goalFact(conclusion));
+    if(!pending.length) break;
+  }
+  return conclusions.map(conclusion=>{
+    if(related.has(conclusion.cell)) return related.get(conclusion.cell);
+    const fact=goalFact(conclusion);
+    return fact?{kind:'propagated',fact}:null;
   });
 }
 

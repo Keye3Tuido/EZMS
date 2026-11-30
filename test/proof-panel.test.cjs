@@ -269,7 +269,7 @@ test('核心模式对线索等式相减后剩下的纯常数沿用等号',()=>{
   assert.deepEqual(fallback.chain,[['','A1'],['=','1/2 × (0)'],['=','0']]);
 });
 
-test('无法直接传递的推导链逐项展示分支放缩所用的界',()=>{
+test('推导链从公开等式取整数界再回代，核心仍可展示分类讨论',()=>{
   const {shortestTree}=require('../engine/shortest-proof')({});
   const rows=[{vs:[1,2],rhs:1,source:4},{vs:[1,3],rhs:1,source:5},{vs:[0,2,3],rhs:2,source:6}];
   const tree=shortestTree(rows,0,0);
@@ -277,26 +277,37 @@ test('无法直接传递的推导链逐项展示分支放缩所用的界',()=>{
   const move={shortest:{rows,conclusions:[{cell:0,value:0,cells:[0],tree}]}};
   const rendered=renderSteps(game,move,new WeakMap(),new WeakMap(),[],'chain').children;
   const bounds=rendered.filter(row=>row.classes.has('proof-transfer'));
-  assert.ok(bounds.some(row=>row.children[2].textContent.includes('按当前分支的区域界合并')));
-  assert.ok(rendered.at(-1).children[2].textContent.includes('放缩'));
+  assert.ok(bounds.some(row=>row.children[1].textContent.startsWith('B1=') && row.children[2].textContent.includes('向下取整')));
+  assert.match(rendered.at(-1).children[1].textContent,/^A1 = 0$/);
   assert.equal(rendered.at(-1).classes.has('conclusion-safe'),true);
   assert.deepEqual(rendered.map(row=>Number(row.children[0].textContent)),rendered.map((_,i)=>i+1));
+  assert.doesNotMatch(rendered.map(row=>row.textContent).join(' '),/若 |假设|反证|矛盾|排除|检验相反/);
+  const core=renderSteps(game,move,new WeakMap(),new WeakMap(),[],'core').children;
+  assert.match(core.map(row=>row.textContent).join(' '),/矛盾/);
 });
 
-test('真实种子的纯分数等式通过整数取整排除假设，公式本身保留等号',()=>{
+test('真实种子从公开分数等式取整，闭合区域界并回代到 C1',()=>{
   const game=seeds.decode(':*X2Y');
   const {move}=engine.shortestHint(game.board,game.visible,[],game.flags,{confirmed:[[10,'safe']]});
-  const previews=new WeakMap();
-  const rendered=renderSteps(game,move,new WeakMap(),previews,[],'chain').children;
-  const isolated=rendered.find(row=>row.children[1].textContent.startsWith('A1:B3=1/2 × (7)'));
+  const previews=new WeakMap(), targets=new WeakMap();
+  const rendered=renderSteps(game,move,targets,previews,[],'chain').children;
+  const isolated=rendered.find(row=>row.children[1].textContent.startsWith('A1:B3=1/2 × (7−C1)'));
   assert.ok(isolated);
-  assert.deepEqual([...previews.get(isolated).areas[3]].sort((a,b)=>a-b),[0,1,4,8,9]);
+  assert.deepEqual([...previews.get(isolated).areas[2]],[2]);
   assert.deepEqual(isolated.children[1].children.map(row=>row.children.map(part=>part.textContent)),
-    [['','A1:B3'],['=','1/2 × (7)']]);
-  assert.match(isolated.children[2].textContent,/向上取整.*A1:B3 ≥ 4.*A1:B3 ≤ 3.*矛盾/);
-  assert.doesNotMatch(isolated.children[2].textContent,/放缩/);
+    [['','A1:B3'],['=','1/2 × (7−C1)'],['≤','⌊1/2 × (7 − 0)⌋'],['=','3']]);
+  assert.match(isolated.children[2].textContent,/上界向下取整/);
   assert.deepEqual(isolated.querySelectorAll('.proof-note [data-equation]').map(ref=>Number(ref.textContent)),[1,4,2,3]);
-  assert.ok(rendered.some(row=>row.classes.has('conclusion-mine') && row.children[1].textContent.startsWith('C1=')));
+  const fixed=rendered.find(row=>row.children[1].textContent==='A1:B3 = 3');
+  const substituted=rendered.find(row=>row.children[1].textContent.startsWith('C1=7−2·A1:B3'));
+  assert.ok(fixed && substituted);
+  assert.ok(substituted.querySelectorAll('.proof-note [data-equation]').some(ref=>ref.textContent===fixed.children[0].textContent));
+  assert.deepEqual(substituted.children[1].children.map(row=>row.children[0].textContent),['','=','=','=']);
+  assert.deepEqual([...previews.get(substituted).areas[2]].sort((a,b)=>a-b),[0,1,4,8,9]);
+  const term=substituted.children[1].children[1].children[1].children[0].children.at(-1);
+  assert.deepEqual([...targets.get(term).cells].sort((a,b)=>a-b),[0,1,4,8,9]);
+  assert.ok(rendered.some(row=>row.classes.has('conclusion-mine') && row.children[1].textContent==='C1 = 1'));
+  assert.doesNotMatch(rendered.map(row=>row.textContent).join(' '),/若 |假设|反证|矛盾|排除/);
 });
 
 test('推导链移项后只引用实际代入的区域界',()=>{
@@ -307,14 +318,69 @@ test('推导链移项后只引用实际代入的区域界',()=>{
   const tree=shortestTree(rows,0,0);
   const move={shortest:{rows,conclusions:[{cell:0,value:0,cells:[0],tree}]}};
   const rendered=renderSteps(game,move,new WeakMap(),new WeakMap(),[],'chain').children;
-  const isolated=rendered.find(row=>row.children[1].textContent.startsWith('D1=1/2 × (2−B2)'));
+  const isolated=rendered.find(row=>row.children[1].textContent.startsWith('D1=1/2 × (1+A1−B2)'));
   assert.ok(isolated);
   const referencedBounds=isolated.querySelectorAll('.proof-note [data-equation]')
     .map(ref=>rendered[Number(ref.textContent)-1]).filter(row=>row.classes.has('proof-transfer'));
-  assert.deepEqual(referencedBounds.map(row=>row.children[1].textContent),['B2 ≤ 1']);
+  assert.deepEqual(referencedBounds.map(row=>row.children[1].textContent),['B2 = 1']);
   assert.doesNotMatch(referencedBounds[0].children[2].textContent,/D1 ≤ 0/);
-  assert.match(isolated.children[2].textContent,/D1 ≥ 1.*D1 ≤ 0.*矛盾/);
-  assert.deepEqual(isolated.children[1].children.map(row=>row.children[0].textContent),['','=','≥','=']);
+  assert.match(isolated.children[2].textContent,/代入.*其余项按格数取界.*向下取整/);
+  assert.deepEqual(isolated.children[1].children.map(row=>row.children[0].textContent),['','=','≤','=']);
+});
+
+test('公开线索组合不在核心证书里时仍能正向回代',()=>{
+  const {shortestTree}=require('../engine/shortest-proof')({});
+  const rows=[[[1,3,5,6,7,8],2],[[0,1,4,7],3],[[1,2,4,5,6],2],
+    [[1,2,3,6,7,8],2],[[0,2,7,8],2],[[1,3,5,6,7],2]].map(([vs,rhs],i)=>({vs,rhs,source:9+i}));
+  const game={board:{w:5,h:3},visible:[...Array(9).fill(-1),...rows.map(row=>row.rhs)]};
+  const tree=shortestTree(rows,1,0);
+  assert.ok(tree.cells);
+  const move={shortest:{rows,conclusions:[{cell:1,value:0,cells:[1],tree}]}};
+  const previews=new WeakMap();
+  const rendered=renderSteps(game,move,new WeakMap(),previews,[],'chain').children;
+  const last=rendered.at(-1);
+  assert.equal(last.children[1].textContent,'B1 = 0');
+  assert.doesNotMatch(last.children[2].textContent,/未找到正向推导链/);
+  assert.ok(rendered.some(row=>row.children[2]?.textContent.includes('上界向下取整')));
+  assert.deepEqual([...previews.get(last).areas[1]],[1]);
+  assert.doesNotMatch(rendered.map(row=>row.textContent).join(' '),/若 |假设|反证|矛盾|排除/);
+});
+
+test('已定雷数的等式直接作为结论，保留依据和答案高亮',()=>{
+  const game=seeds.decode('J:eVyiz!}');
+  const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
+  const previews=new WeakMap();
+  const rendered=renderSteps(game,move,new WeakMap(),previews,[],'chain').children;
+  const rows=rendered.filter(row=>row.children[1].textContent==='C1:C3 = 0');
+  assert.equal(rows.length,1);
+  const [result]=rows;
+  assert.ok(result.classes.has('conclusion-safe'));
+  const refs=result.querySelectorAll('.proof-note [data-equation]').map(ref=>Number(ref.textContent));
+  assert.ok(refs.length && refs.every(ref=>ref<Number(result.children[0].textContent)));
+  assert.deepEqual([...previews.get(result).areas[1]],[2,8,14]);
+});
+
+test('共享区已有精确加权等式时只展示一次，并直接引用它回代',()=>{
+  const {shortestTree}=require('../engine/shortest-proof')({});
+  const rows=[[[2,4,6,7,8,9],3],[[0,2,3,4,6,7,9],3],[[0,1,3,8],1],
+    [[2,3,7,8],2],[[0,2,5,6,8,9],2],[[0,1,2,3,5,9],2]].map(([vs,rhs],i)=>({vs,rhs,source:10+i}));
+  const values=[0,1,1,0,0,0,1,1,0,0];
+  const conclusions=values.map((value,cell)=>({cell,cells:[cell],value,tree:shortestTree(rows,cell,value)}));
+  const game={board:{w:4,h:4},visible:[...Array(10).fill(-1),...rows.map(row=>row.rhs)]};
+  const previews=new WeakMap();
+  const rendered=renderSteps(game,{shortest:{rows,conclusions}},new WeakMap(),previews,[],'chain').children;
+  const formula=row=>row.children[1].textContent;
+  const refs=row=>row.querySelectorAll('.proof-note [data-equation]').map(ref=>Number(ref.textContent));
+  const equations=rendered.filter(row=>formula(row).startsWith('A1B1C2=1/2 × (4'));
+  assert.equal(equations.length,1);
+  const [exact]=equations;
+  assert.deepEqual(exact.children[1].children.map(row=>row.children[0].textContent),['','=','=','=']);
+  assert.deepEqual([...previews.get(exact).areas[2]].sort((a,b)=>a-b),[4,8,9]);
+  assert.ok(!rendered.some(row=>formula(row)==='A1B1C2 = 2'));
+  const substitution=rendered.find(row=>formula(row).startsWith('C2=A1B1C2 − A1 − B1'));
+  assert.ok(refs(substitution).includes(Number(exact.children[0].textContent)));
+  const closure=rendered.find(row=>formula(row)==='A1:B1 = 1');
+  assert.deepEqual(refs(closure).map(id=>rendered[id-1].children[1].children[2].children[0].textContent),['≥','≤']);
 });
 
 test('a circled clue focuses the number cell and previews its unknown neighbors', () => {

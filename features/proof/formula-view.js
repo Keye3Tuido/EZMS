@@ -110,6 +110,43 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
         proofPreview([[],vs],source<0));
     });
     const references=ids=>ids.flatMap((id,i)=>[i?'、':'',equationNumber(id)]);
+    function weightedReferences(factors) {
+      return factors.slice().sort(([,a],[,b])=>Number(b>0n)-Number(a>0n)).flatMap(([i,k],index)=>{
+        const term=element('span','equation-ref');
+        const magnitude=k<0n?-k:k;
+        term.append(magnitude===1n?'':`${magnitude}·`,equationNumber(i+1));
+        return [k<0n?' − ':index?' + ':'',term];
+      });
+    }
+    function writeLinearBound(fact) {
+      const {cells,divisor,constant,rounded,side,factors}=fact;
+      const terms=fact.terms.slice().sort((a,b)=>Number(b.coefficient>0n)-Number(a.coefficient>0n));
+      const inputs=terms.map(({from})=>writeFact(from));
+      const exact=!rounded && inputs.every(input=>input.exact);
+      const refs=[...new Set(inputs.map(input=>input.number).filter(Boolean))];
+      const preview=signedProofPreview(terms.map(({coefficient,from})=>({
+        cells:from.cells,coefficient:coefficient>16n?16:coefficient< -16n?-16:Number(coefficient),
+      })));
+      const expression=terms.map(({coefficient,from},i)=>formulaTerm(game,coefficient,from.cells,preview.weights,i>0 || constant!==0n));
+      const values=terms.map(({coefficient,from})=>`${coefficient<0n?'−':'+'} ${(coefficient<0n?-coefficient:coefficient)*BigInt(from.value)}`);
+      const factor=divisor===1n?'':`1/${divisor} × (`;
+      const close=divisor===1n?'':')';
+      const upper=side==='high';
+      const formula=[chainRow('',chip(game,cells)),
+        chainRow('=',factor,constant || !terms.length?String(constant):'',...expression,close)];
+      if(terms.length) {
+        formula.push(chainRow(exact?'=':relation(fact),rounded?(upper?'⌊':'⌈'):'',factor,
+          [constant,...values].join(' '),close,rounded?(upper?'⌋':'⌉'):''));
+      }
+      if(terms.length || divisor!==1n) formula.push(chainRow('=',String(fact.value)));
+      const note=['线索式 ',...weightedReferences(factors),'，合并同类项并移项。'];
+      if(refs.length) note.push(' 代入 ',...references(refs),'。');
+      if(inputs.some(({number})=>number===null)) note.push(refs.length?' 其余项按格数取界。':' 各项按格数取界。');
+      if(rounded) note.push(` 雷数为整数，${upper?'上界向下':'下界向上'}取整。`);
+      const number=line(formula,note,preview.cells.size?preview:proofPreview([[],[],[],cells]));
+      list.children[number-1].classList.add('proof-transfer');
+      return {number,exact};
+    }
     const writtenFacts=new Map();
     const relation=fact=>fact.side==='low'?'≥':'≤';
     function writeFact(fact) {
@@ -118,16 +155,35 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
       if(fact.kind==='capacity') return {number:null,exact:false};
       const area=chip(game,fact.cells);
       let number, exact=false;
-      if(fact.kind==='assumption') {
-        number=line([area,` ${relation(fact)} ${fact.value}`],'检验相反的整数界。',proofPreview([[],[],[],fact.cells]));
-      } else if(fact.kind==='settled') {
-        const bounds=[fact.lower,fact.upper];
+      if(fact.kind==='linear') {
+        const result=writeLinearBound(fact);
+        writtenFacts.set(fact,result);
+        return result;
+      }
+      if(fact.kind==='settled') {
+        const {lower,upper}=fact;
+        // 同一加权式代入同一组已定值时，上下界共用一条等式。
+        const sameEquation=lower.kind==='linear' && upper.kind==='linear' &&
+          lower.factors===upper.factors && !lower.rounded && !upper.rounded;
+        const sameInputs=sameEquation && lower.terms.length===upper.terms.length &&
+          lower.terms.every(({from,coefficient},i)=>{
+            const input=upper.terms[i];
+            return from===input.from && coefficient===input.coefficient;
+          });
+        if(sameInputs) {
+          const result=writtenFacts.get(upper)??writeFact(lower);
+          if(result.exact) {
+            for(const entry of [lower,upper,fact]) writtenFacts.set(entry,result);
+            return result;
+          }
+        }
+        const bounds=[lower,upper];
         const refs=bounds.map(bound=>writeFact(bound).number).filter(Boolean);
         const natural=bounds.find(bound=>bound.kind==='capacity');
         const basis=natural?['由 ',...references(refs),` 与格数给出的${natural.side==='high'?'上界':'下界'} ${natural.value}，`]
           : ['由 ',...references(refs),'，'];
         number=line([area,` = ${fact.value}`],
-          [...basis,'共享区的上下界相同，可以沿相邻线索回代。'],proofPreview([[],[],[],fact.cells]));
+          [...basis,fact.shared.length>1?'共享区的上下界相同，可以沿相邻线索回代。':'区域的上下界相同，得到确切雷数。'],proofPreview([[],[],[],fact.cells]));
         list.children[number-1].classList.add('proof-transfer');
         exact=true;
       } else {
@@ -226,21 +282,28 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
       });
     }
     function renderTransfer({cells,value},trace) {
+      const kind=value?'mine':'safe';
+      const preview=proofPreview([[],value?[]:cells,value?cells:[]]);
+      const result=`其中每格${value?'都有雷':'都安全'}。`;
       let note;
       if(trace.kind==='related') {
         const remainder=writeRemainder(trace);
-        note=['由 ',equationNumber(remainder),' 达到区域雷数的取值边界，',`其中每格${value?'都有雷':'都安全'}。`];
-      } else if(trace.kind==='refuted') {
-        const {number:assumed}=writeFact(trace.assumption);
-        const {low,high}=trace.contradiction;
-        const refs=[writeFact(low).number,writeFact(high).number].filter(Boolean);
-        note=['由 ',...references(refs),` 得同一区域的下界 ${low.value} 大于上界 ${high.value}，排除 `,equationNumber(assumed),'。'];
+        note=['由 ',equationNumber(remainder),' 达到区域雷数的取值边界，',result];
       } else {
-        const {number,exact}=writeFact(trace.fact);
-        const reason=exact?`算得区域雷数等于 ${trace.fact.value}`:value?'达到区域的格数':'把区域上界压到 0';
-        note=[equationNumber(number),`${reason}，其中每格${value?'都有雷':'都安全'}。`];
+        const {fact}=trace;
+        const {number,exact}=writeFact(fact);
+        if(exact && fact.kind!=='clue' && fact.cells.length===cells.length && cells.every(cell=>fact.cells.includes(cell))) {
+          const item=list.children[number-1];
+          item.classList.add(`conclusion-${kind}`);
+          item.children[2].append(' ',result);
+          const [,positive,negative]=proofRows.get(item).areas;
+          if(!positive.size && !negative.size) proofRows.set(item,preview);
+          return;
+        }
+        const reason=exact?`算得区域雷数等于 ${fact.value}`:value?'达到区域的格数':'把区域上界压到 0';
+        note=['由 ',equationNumber(number),`，${reason}，`,result];
       }
-      line([chip(game,cells),` = ${value*cells.length}`],note,proofPreview([[],value?[]:cells,value?cells:[]]),value?'mine':'safe');
+      line([chip(game,cells),` = ${value*cells.length}`],note,preview,kind);
     }
     function renderConclusion({cell,cells,value,tree}) {
       const conclusion=()=>[chip(game,cell),` = ${value}`];
@@ -273,11 +336,7 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
           coefficients.set(v,(coefficients.get(v)??0n)+k);
         }
         const terms=groupTerms([...coefficients].filter(([v])=>v!==cell));
-        const refs=factors.flatMap(([i,k],index)=>{
-          const term=element('span','equation-ref');
-          term.append(k===1n || k===-1n?'':`${k<0n?-k:k}·`,equationNumber(i+1));
-          return [k<0n?' − ':index?' + ':'',term];
-        });
+        const refs=weightedReferences(factors);
         const preview=signedPreview(terms);
         const parts=terms.length?expression(terms,preview.weights):['0'];
         return {coefficients,terms,refs,formula:[...parts,` ${node.relation} ${node.bound}`],preview};
@@ -292,24 +351,13 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
         }
         let value=side==='low'?0:cells.length;
         for(const bound of bounds.values()) value+=bound.value-(side==='low'?0:bound.cells.length);
-        return {value,hasConditions:bounds.size>0};
+        return value;
       }
       function boundInputs(terms,resultSide,conditions) {
         return terms.map(([coefficient,cells])=>{
           const side=(resultSide==='low')===(coefficient>0n)?'low':'high';
-          return {coefficient,cells,side,...regionBound(cells,side,conditions)};
+          return {coefficient,value:regionBound(cells,side,conditions)};
         });
-      }
-      function expandBounds(bounds,conditions) {
-        if(style!=='chain' || !bounds.length) return [];
-        const context=describe(conditions);
-        const refs=bounds.map(({cells,side,value,hasConditions})=>{
-          const detail=hasConditions?'按当前分支的区域界合并。':'取格数给出的自然界。';
-          const id=line([chip(game,cells),` ${relation({side})} ${value}`],`若 ${context}，${detail}`,proofPreview([[],[],[],cells]));
-          list.children[id-1].classList.add('proof-transfer');
-          return id;
-        });
-        return ['由 ',...references(refs),' 放缩，'];
       }
       function isolate(cert,rhs,target,conditions,side,excludeAssumedCell=false) {
         const coefficient=cert.coefficients.get(target[0])??0n;
@@ -332,14 +380,14 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
         const result=rounded && (upper?limit<0n:limit>0n)?quotient+(upper?-1n:1n):quotient;
         if(!bounds.length) {
           // 分数等式中的常数不参与放缩。整数取整在排除假设时单独说明。
-          if(rounded) return {formula,preview,bounds,roundedResult:result};
+          if(rounded) return {formula,preview,roundedResult:result};
           if(divisor!==1n) formula.push(chainRow('=',String(result)));
-          return {formula,preview,bounds,exact:true};
+          return {formula,preview,exact:true};
         }
         const values=bounds.map(({coefficient:k,value})=>`${k<0n?'−':'+'} ${(k<0n?-k:k)*BigInt(value)}`);
         formula.push(chainRow(relation({side}),rounded?(upper?'⌊':'⌈'):'',factor,[constant,...values].join(' '),close,rounded?(upper?'⌋':'⌉'):''));
         formula.push(chainRow('=',String(result)));
-        return {formula,preview,bounds};
+        return {formula,preview};
       }
       function emit(node,conditions,root=false) {
         if(!node.cells) {
@@ -350,7 +398,7 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
             const rhs=node.rhs+coefficient*BigInt(1-value);
             const upper=(node.relation==='≥')===(coefficient>0n);
             // 直接证明中的等价格系数相同，可整体移项；分支条件仍按原反证变量解释。
-            const target=style==='chain' || conditions.length ? [cell] : cells;
+            const target=conditions.length ? [cell] : cells;
             const isolated=isolate(cert,rhs,target,conditions,upper?'high':'low');
             if(isolated) {
               const subject=target.length===1?'目标格':'目标区域';
@@ -358,13 +406,11 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
               if(isolated.exact) contextNote=`化简得${subject}的雷数。`;
               else if(conditions.length) contextNote=`若 ${context}，沿用已收紧的区域界，得出的界与假设矛盾，故 ${label([cell])} = ${value}。`;
               const comparison=isolated.preview.cells.size ? isolated.preview : preview;
-              const basis=expandBounds(isolated.bounds,conditions);
-              return line(isolated.formula,['由 ',...cert.refs,' 得等式。',...basis,contextNote],comparison,kind);
+              return line(isolated.formula,['由 ',...cert.refs,' 得等式。',contextNote],comparison,kind);
             }
           }
-          const basis=expandBounds(boundInputs(cert.terms,node.relation==='≥'?'low':'high',conditions),conditions);
           return line(root?conclusion():cert.formula,
-            [`若 ${context}，`,...basis,...cert.refs,` 要求等于 ${node.rhs}，与`,...(root?cert.formula:['上式']),'矛盾。'],
+            [`若 ${context}，`,...cert.refs,` 要求等于 ${node.rhs}，与`,...(root?cert.formula:['上式']),'矛盾。'],
             root?preview:cert.preview,root?kind:undefined);
         }
         const region=label(node.cells);
@@ -378,18 +424,14 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
           const cert=certificate(witness);
           const isolated=isolate(cert,witness.rhs,node.cells,conditions,kept.side,true);
           if(isolated) {
-            const basis=expandBounds(isolated.bounds,conditions);
             let inference='雷数是整数，因此';
             if(isolated.exact) inference='化简可得';
             if(isolated.roundedResult!==undefined) inference=`雷数是整数，按${rejectsLower?'下界向上':'上界向下'}取整得`;
-            const comparison=style==='chain' && !isolated.preview.cells.size
-              ? proofPreview([[],[],[],node.cells]) : isolated.preview;
-            line(isolated.formula,[`若 ${describe(conditions)}，由 `,...cert.refs,' 得等式。',...basis,
-              `${inference} ${region} ${relation(kept)} ${isolated.roundedResult??kept.value}，与待排除的 ${region} ${relation(rejected)} ${rejected.value} 矛盾。`],comparison);
+            line(isolated.formula,[`若 ${describe(conditions)}，由 `,...cert.refs,' 得等式。',
+              `${inference} ${region} ${relation(kept)} ${isolated.roundedResult??kept.value}，与待排除的 ${region} ${relation(rejected)} ${rejected.value} 矛盾。`],isolated.preview);
           } else {
             const branch=[...conditions,rejected];
-            const basis=expandBounds(boundInputs(cert.terms,witness.relation==='≥'?'low':'high',branch),branch);
-            line(cert.formula,[`若 ${describe(branch)}，`,...basis,...cert.refs,` 要求等于 ${witness.rhs}，与上式矛盾。雷数是整数，因此 ${region} ${relation(kept)} ${kept.value}。`],cert.preview);
+            line(cert.formula,[`若 ${describe(branch)}，`,...cert.refs,` 要求等于 ${witness.rhs}，与上式矛盾。雷数是整数，因此 ${region} ${relation(kept)} ${kept.value}。`],cert.preview);
           }
           return emit(rest,[...conditions,kept],root);
         }
@@ -405,7 +447,12 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
     const traces=style==='chain'?proofChains.get(proof):[];
     for(const [i,conclusion] of proof.conclusions.entries()) {
       if(traces[i]) renderTransfer(conclusion,traces[i]);
-      else renderConclusion(conclusion);
+      else if(style==='chain') {
+        const {cells,value}=conclusion;
+        line([chip(game,cells),` = ${value*cells.length}`],
+          '未找到正向推导链。可切换到「核心」查看证明。',
+          proofPreview([[],value?[]:cells,value?cells:[]]),value?'mine':'safe');
+      } else renderConclusion(conclusion);
     }
     return list;
   }
