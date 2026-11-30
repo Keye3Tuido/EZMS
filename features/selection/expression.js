@@ -231,11 +231,20 @@ function makeSelectionExpression() {
     return {weights,terms:best};
   }
 
+  function makeCompactor(visible,neighbors,known,width,format) {
+    const height=visible.length/width;
+    const regionVisible=visible.map((value,cell)=>known.has(cell)?0:value);
+    const partition=cells=>format.regions(cells,width,height,regionVisible);
+    const fitRegions=weights=>regionTerms(weights,width,known,partition);
+    return (weights,clueWeights=new Map(),rectangleWeights=[])=>
+      readout(weights,clueWeights,visible,neighbors,known,fitRegions,width,rectangleWeights);
+  }
+
   function unknown(cells, known) {
     return cells.filter(cell=>!known.has(cell));
   }
 
-  return {addWeight,unknown,regionTerms,singleClue,readout};
+  return {addWeight,unknown,regionTerms,singleClue,readout,makeCompactor};
 }
 
 if(typeof module!=='undefined') module.exports=makeSelectionExpression;

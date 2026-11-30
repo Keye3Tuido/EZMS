@@ -11,23 +11,40 @@ function makeProofFormat() {
     return first===last?first:`${first}:${last}`;
   }
 
+  function cellBounds(cells,w) {
+    let left=w,right=0,top=Infinity,bottom=0;
+    for(const v of cells) {
+      const x=v%w, y=Math.floor(v/w);
+      left=Math.min(left,x); right=Math.max(right,x);
+      top=Math.min(top,y); bottom=Math.max(bottom,y);
+    }
+    return [left,top,right+1,bottom+1];
+  }
+
+  function rectangleBounds(cells,w,visible) {
+    if(!cells.length) return;
+    const bounds=cellBounds(cells,w);
+    const [left,top,right,bottom]=bounds;
+    const targets=new Set(cells);
+    for(let y=top;y<bottom;y++) for(let x=left;x<right;x++) {
+      const cell=y*w+x;
+      if(!targets.has(cell) && !(visible?.[cell]>=0)) return;
+    }
+    return bounds;
+  }
+
   function label(cells,w,h,visible,{namedRegions=true}={}) {
-    const vs = [...cells].sort((a,b) => a-b);
-    if (vs.length <= 1) return vs.length ? coordinate(vs[0],w) : '';
-    let left=w,right=0;
-    const top=Math.floor(vs[0]/w), bottom=Math.floor(vs.at(-1)/w);
-    for(const v of vs) {left=Math.min(left,v%w);right=Math.max(right,v%w);}
-    const targets = new Set(vs);
-    for (let r=top; r<=bottom; r++) for (let c=left; c<=right; c++) {
-      const v=r*w+c;
-      if (!targets.has(v) && !(visible?.[v]>=0)) return vs.map(v => coordinate(v,w)).join('');
-    }
+    if(!Array.isArray(cells)) cells=[...cells];
+    if(cells.length<=1) return cells.length?coordinate(cells[0],w):'';
+    const bounds=rectangleBounds(cells,w,visible);
+    if(!bounds) return [...cells].sort((a,b)=>a-b).map(v=>coordinate(v,w)).join('');
+    const [left,top,right,bottom]=bounds;
     if(namedRegions) {
-      if (left === 0 && right === w-1 && top === 0 && bottom === h-1) return '全盘';
-      if (left === 0 && right === w-1 && top === bottom) return `第${top+1}行`;
-      if (top === 0 && bottom === h-1 && left === right) return `${column(left)}列`;
+      if(left===0 && right===w && top===0 && bottom===h) return '全盘';
+      if(left===0 && right===w && bottom===top+1) return `第${top+1}行`;
+      if(top===0 && bottom===h && right===left+1) return `${column(left)}列`;
     }
-    return rectangleLabel([left,top,right+1,bottom+1],w);
+    return rectangleLabel(bounds,w);
   }
 
   function regions(cells,w,h,visible) {
@@ -36,27 +53,35 @@ function makeProofFormat() {
     const result=[];
     while (remaining.size>1) {
       let best;
-      // For each row span, find runs of columns containing only targets or open gaps.
-      for (let top=0; top<h; top++) {
-        const counts=Array(w).fill(0);
-        for (let bottom=top; bottom<h; bottom++) {
+      const [firstCol,,lastCol,lastRow]=cellBounds(remaining,w);
+      const width=lastCol-firstCol, rowEnd=Math.min(lastRow,h);
+      // Open padding above the first target in a rectangle only increases its area.
+      const startRows=[...new Set(Array.from(remaining,v=>Math.floor(v/w)))].sort((a,b)=>a-b);
+      search: for (const top of startRows) {
+        const counts=Array(width).fill(0);
+        let availableColumns=width;
+        for (let bottom=top; bottom<rowEnd && availableColumns; bottom++) {
           let left=-1, right=-1, count=0;
-          for (let c=0; c<=w; c++) {
-            if (c<w && counts[c]>=0) {
-              const v=bottom*w+c;
+          for (let c=0; c<=width; c++) {
+            if (c<width && counts[c]>=0) {
+              const v=bottom*w+firstCol+c;
               if (remaining.has(v)) counts[c]++;
-              else if (!(visible?.[v]>=0) || targets.has(v)) counts[c]=-1;
+              else if (!(visible?.[v]>=0) || targets.has(v)) {
+                counts[c]=-1;
+                availableColumns--;
+              }
             }
-            if (c<w && counts[c]>=0) {
+            if (c<width && counts[c]>=0) {
               if (counts[c]) {
-                if (left<0) left=c;
-                right=c;
+                if (left<0) left=firstCol+c;
+                right=firstCol+c;
                 count+=counts[c];
               }
             } else {
               const area=(bottom-top+1)*(right-left+1);
               if (count>1 && (!best || count>best.count || (count===best.count && area<best.area))) {
                 best={top,bottom,left,right,count,area};
+                if (count===remaining.size) break search;
               }
               left=right=-1;
               count=0;
@@ -87,13 +112,6 @@ function makeProofFormat() {
     }
     for (const [v,c] of weights) if (c) result.push({coefficient:c,cells:[v]});
     return result.sort((a,b)=>Number(b.coefficient>0)-Number(a.coefficient>0) || a.cells[0]-b.cells[0]);
-  }
-
-  function conclusionGroups(raw,groups,w,h,visible) {
-    if (!raw.length || !raw.every(([,c])=>c===raw[0][1])) return groups;
-    const rectangles=regions(raw.map(([v])=>v),w,h,visible).filter(group=>group.length>1);
-    const merged=new Set(rectangles.flat());
-    return [...rectangles,...groups.map(group=>group.filter(v=>!merged.has(v))).filter(group=>group.length>1)];
   }
 
   const relation = (sign,rhs) => ({sign,constant:Math.abs(rhs),constantFirst:rhs<0});
@@ -197,7 +215,7 @@ function makeProofFormat() {
     return [...needed].sort((a,b)=>a-b);
   }
 
-  return {column,coordinate,rectangleLabel,label,regions,terms,relation,comparison,conclusionGroups,referenceTerms,summands,cancellation,fixedCells,isolateConclusion,rounding,simplifyInequality,lineIdentity,usedLines};
+  return {column,coordinate,rectangleBounds,rectangleLabel,label,regions,terms,relation,comparison,referenceTerms,summands,cancellation,fixedCells,isolateConclusion,rounding,simplifyInequality,lineIdentity,usedLines};
 }
 
 if (typeof module !== 'undefined') module.exports = makeProofFormat();

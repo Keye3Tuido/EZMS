@@ -7,7 +7,7 @@ files:
 - name: controller.js
   purpose: 管理面板、提示请求、进行中的核验与模式切换
 - name: formula-view.js
-  purpose: 渲染圆圈式号、连续公式、公式元素和悬停范围
+  purpose: 渲染连续公式，在同解等价组内复用选区表达式规则，并保留实际预览范围
 - name: hover-view.js
   purpose: 管理公式范围的悬停、焦点和触摸预览
 - name: launcher.js

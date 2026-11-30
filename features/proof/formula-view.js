@@ -1,7 +1,10 @@
 'use strict';
 
+const makeProofSelectionExpression=typeof module==='undefined'?makeSelectionExpression:require('../selection/expression');
+
 function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTargets,proofRows,focusBoardCell,scrollToTotal}) {
   const proofChains=new WeakMap();
+  const {makeCompactor}=makeProofSelectionExpression();
   function proofPreview(areas,total=false,weights) {
     return {areas:areas.map(vs=>new Set(vs)),cells:new Set(areas.flat()),total,weights};
   }
@@ -38,6 +41,75 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
     return button;
   }
 
+  function formulaRegions(game,rows) {
+    const {w,h,ns}=game.board, {visible}=game;
+    const key=cells=>cells.slice().sort((a,b)=>a-b).join(',');
+    const totalRow=rows.find(row=>row.source<0);
+    const totalKey=totalRow && key(totalRow.vs);
+    const totalCells=totalRow && new Set(totalRow.vs);
+    const clues=new Map();
+    for(const {source,vs} of rows) {
+      if(source<0 || vs.length<2) continue;
+      const id=key(vs);
+      if(!clues.has(id)) clues.set(id,source);
+    }
+    const opened=new Map(), known=new Map();
+    for(const [cell,value] of visible.entries()) {
+      if(value>=0) opened.set(cell,0);
+      if(value>=0 || (totalCells && !totalCells.has(cell))) known.set(cell,0);
+    }
+    const regionVisible=visible.map((value,cell)=>known.has(cell)?0:value);
+    const compact=makeCompactor(visible,ns,known,w,format);
+    const compactOpened=totalCells?makeCompactor(visible,ns,opened,w,format):compact;
+    function describe(cells) {
+      if(cells.length<=1) return {label:format.label(cells,w,h,visible)};
+      const id=key(cells);
+      if(id===totalKey && !format.rectangleBounds(cells,w,visible)) return {label:'全盘',total:true};
+      const inTotal=!totalCells || cells.every(cell=>totalCells.has(cell));
+      const fit=inTotal?compact:compactOpened;
+      const geometry=inTotal?regionVisible:visible;
+      const {terms}=fit(new Map(cells.map(cell=>[cell,1])));
+      if(terms.length===1) {
+        const {clue,rectangle}=terms[0];
+        if(clue!==undefined) return {label:format.coordinate(clue,w),clueRegion:true,focusCell:clue};
+        return {label:rectangle?format.rectangleLabel(rectangle,w):format.label(cells,w,h,geometry)};
+      }
+      // 已扣除的格子可能只在原始线索式中有依据。
+      const source=clues.get(id);
+      if(source!==undefined) return {label:format.coordinate(source,w),clueRegion:true,focusCell:source};
+      const parts=terms.map(({cells,coefficient,clue,rectangle})=>({
+        cells,coefficient,clueRegion:clue!==undefined,
+        label:clue!==undefined?format.coordinate(clue,w):rectangle?format.rectangleLabel(rectangle,w)
+          :format.label(cells,w,h,geometry,{namedRegions:false}),
+      }));
+      const text=parts.map(({label,clueRegion},i)=>`${operator(parts[i],i)}${clueRegion?`${label} 邻域`:label}`).join('');
+      return {label:`(${text})`,parts};
+    }
+    function operator({coefficient},index) {
+      const sign=coefficient<0?(index?' − ':'−'):index?' + ':'';
+      const magnitude=Math.abs(coefficient);
+      return magnitude===1?sign:`${sign}${magnitude}·`;
+    }
+    function areaChip(cells,weights,{region=describe(cells),standalone=false}={}) {
+      const {label,parts,clueRegion,focusCell,total}=region;
+      const button=chip(game,cells,parts?'':label,{clueRegion,focusCell,total,weights});
+      if(parts) {
+        button.setAttribute('aria-label',standalone?label.slice(1,-1):label);
+        if(!standalone) button.append('(');
+        button.append(...parts.flatMap((part,i)=>[
+          operator(part,i),part.clueRegion?element('span','clue-coordinate',part.label):part.label,
+        ]));
+        if(!standalone) button.append(')');
+      }
+      return button;
+    }
+    function matchesTerms(region,terms) {
+      return region.parts?.length===terms.length && region.parts.every(({coefficient,cells},i)=>
+        coefficient===terms[i].sign && key(cells)===key(terms[i].from.cells));
+    }
+    return {areaChip,describe,matchesTerms,label:cells=>describe(cells).label};
+  }
+
   function regionChips(game,vs,kind,weights) {
     const {w,h}=game.board;
     return format.regions(vs,w,h,game.visible).map(group=>{
@@ -71,13 +143,13 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
     return row;
   }
 
-  function formulaTerm(game,coefficient,cells,weights,showSign) {
+  function formulaTerm(areaChip,coefficient,cells,weights,showSign,standalone=false) {
     const term=element('span','formula-term');
     const negative=coefficient<0;
     const magnitude=negative?-coefficient:coefficient;
     if(showSign || negative) term.append(element('span','operator',negative?'−':'+'));
     if(magnitude!==1 && magnitude!==1n) term.append(element('span','operator',`${magnitude}·`));
-    term.append(chip(game,cells,undefined,{weights}));
+    term.append(areaChip(cells,weights,{standalone}));
     return term;
   }
 
@@ -85,6 +157,8 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
     const list=element('ol','proof-steps');
     list.setAttribute('role','list');
     const {rows}=proof;
+    const {areaChip,describe,matchesTerms,label}=formulaRegions(game,rows);
+    const groups=equivalentGroups(rows);
     function line(parts,note,preview,kind) {
       const item=element('li',`proof-line${kind?` conclusion-${kind}`:''}`);
       const id=list.children.length+1;
@@ -127,12 +201,12 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
       const preview=signedProofPreview(terms.map(({coefficient,from})=>({
         cells:from.cells,coefficient:coefficient>16n?16:coefficient< -16n?-16:Number(coefficient),
       })));
-      const expression=terms.map(({coefficient,from},i)=>formulaTerm(game,coefficient,from.cells,preview.weights,i>0 || constant!==0n));
+      const expression=terms.map(({coefficient,from},i)=>formulaTerm(areaChip,coefficient,from.cells,preview.weights,i>0 || constant!==0n));
       const values=terms.map(({coefficient,from})=>`${coefficient<0n?'−':'+'} ${(coefficient<0n?-coefficient:coefficient)*BigInt(from.value)}`);
       const factor=divisor===1n?'':`1/${divisor} × (`;
       const close=divisor===1n?'':')';
       const upper=side==='high';
-      const formula=[chainRow('',chip(game,cells)),
+      const formula=[chainRow('',areaChip(cells)),
         chainRow('=',factor,constant || !terms.length?String(constant):'',...expression,close)];
       if(terms.length) {
         formula.push(chainRow(exact?'=':relation(fact),rounded?(upper?'⌊':'⌈'):'',factor,
@@ -153,13 +227,14 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
       if(writtenFacts.has(fact)) return writtenFacts.get(fact);
       if(fact.kind==='clue') return {number:fact.row+1,exact:true};
       if(fact.kind==='capacity') return {number:null,exact:false};
-      const area=chip(game,fact.cells);
       let number, exact=false;
       if(fact.kind==='linear') {
         const result=writeLinearBound(fact);
         writtenFacts.set(fact,result);
         return result;
       }
+      const region=describe(fact.cells);
+      const area=areaChip(fact.cells,undefined,{region,standalone:true});
       if(fact.kind==='settled') {
         const {lower,upper}=fact;
         // 同一加权式代入同一组已定值时，上下界共用一条等式。
@@ -191,7 +266,6 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
         const inputs=terms.map(({from})=>writeFact(from));
         exact=inputs.every(input=>input.exact);
         const refs=[...new Set(inputs.map(input=>input.number).filter(Boolean))];
-        const expression=terms.flatMap(({sign,from},i)=>[sign<0?' − ':i?' + ':'',chip(game,from.cells)]);
         const values=terms.map(({sign,from},i)=>`${i?(sign<0?' − ':' + '):sign<0?'−':''}${from.value}`).join('');
         const from=refs.length?['由 ',...references(refs),'，']:['取格数给出的自然界，'];
         const note=[...from,exact?'代入等式中的已知雷数。':'按各项的符号取界。'];
@@ -199,15 +273,19 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
         for(const [i,{from}] of terms.entries()) {
           if(receivingClue===undefined || !from.shared?.includes(receivingClue) || from.shared.length<2) continue;
           const bound=inputs[i].exact?'已定雷数':from.side==='high'?'上界':'下界';
-          note.push(' 将共享区 ',chip(game,from.cells),` 的${bound} ${from.value} 代入 `,equationNumber(receivingClue+1),'。');
+          note.push(' 将共享区 ',areaChip(from.cells),` 的${bound} ${from.value} 代入 `,equationNumber(receivingClue+1),'。');
         }
         if(fact.shared?.length>1) note.push(' 该区域由 ',...references(fact.shared.map(index=>index+1)),' 共享。');
         // 差集公式保留两项的完整范围，由覆盖层绘制重叠的共享区。
         const positive=terms.filter(term=>term.sign>0).flatMap(({from})=>from.cells);
         const negative=terms.filter(term=>term.sign<0).flatMap(({from})=>from.cells);
         const preview=proofPreview([[],positive,negative]);
-        const formula=[chainRow('',area),chainRow('=',...expression),
-          chainRow(exact?'=':relation(fact),values),chainRow('=',String(fact.value))];
+        const formula=[chainRow('',area)];
+        if(!exact || !matchesTerms(region,terms)) {
+          const expression=terms.flatMap(({sign,from},i)=>[sign<0?' − ':i?' + ':'',areaChip(from.cells)]);
+          formula.push(chainRow('=',...expression));
+        }
+        formula.push(chainRow(exact?'=':relation(fact),values),chainRow('=',String(fact.value)));
         number=line(formula,note,preview);
         list.children[number-1].classList.add('proof-transfer');
       }
@@ -225,8 +303,8 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
     }
     function regionDifference(positive,negative) {
       const parts=[];
-      if(positive.length) parts.push(chip(game,positive));
-      if(negative.length) parts.push(' − ',chip(game,negative));
+      if(positive.length) parts.push(areaChip(positive));
+      if(negative.length) parts.push(' − ',areaChip(negative));
       return {parts:parts.length?parts:['0'],preview:proofPreview([[],positive,negative])};
     }
     const signedNumber=value=>String(value).replace(/^-/,'−');
@@ -245,7 +323,7 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
     function equalRegions(left,right,delta,note) {
       const {parts,preview}=regionDifference(left,right);
       return delta===0
-        ? line([chip(game,left),' = ',chip(game,right)],note,preview)
+        ? line([areaChip(left),' = ',areaChip(right)],note,preview)
         : line([...parts,` = ${signedNumber(delta)}`],note,preview);
     }
     function writeComparison(edge) {
@@ -303,22 +381,18 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
         const reason=exact?`算得区域雷数等于 ${fact.value}`:value?'达到区域的格数':'把区域上界压到 0';
         note=['由 ',equationNumber(number),`，${reason}，`,result];
       }
-      line([chip(game,cells),` = ${value*cells.length}`],note,preview,kind);
+      line([areaChip(cells,undefined,{standalone:true}),` = ${value*cells.length}`],note,preview,kind);
     }
     function renderConclusion({cell,cells,value,tree}) {
-      const conclusion=()=>[chip(game,cell),` = ${value}`];
+      const conclusion=()=>[areaChip([cell]),` = ${value}`];
       const preview=proofPreview([[],value?[]:cells,value?cells:[]]);
       const kind=value?'mine':'safe';
       const assumption=`${format.coordinate(cell,game.board.w)} = ${1-value}`;
-      const label=cells=>format.label(cells,game.board.w,game.board.h,game.visible);
       const describe=conditions=>[assumption,...conditions.map(({cells,side,value})=>`${label(cells)} ${relation({side})} ${value}`)].join('，');
       function groupTerms(coefficients) {
-        const groups=new Map();
-        for(const [v,k] of coefficients) if(k!==0n) {
-          if(!groups.has(k)) groups.set(k,[]);
-          groups.get(k).push(v);
-        }
-        return [...groups].sort(([a],[b])=>Number(b>0n)-Number(a>0n));
+        const weights=new Map(coefficients);
+        const remainingGroups=groups.map(group=>group.filter(cell=>weights.has(cell)));
+        return format.terms(coefficients,remainingGroups).map(({coefficient,cells})=>[coefficient,cells]);
       }
       function signedPreview(terms) {
         // 精确系数用于公式，阴影只需要有限的明暗等级。
@@ -327,7 +401,7 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
         })));
       }
       function expression(terms,weights,leadingPlus=false) {
-        return terms.map(([k,vs],i)=>formulaTerm(game,k,vs,weights,i>0 || leadingPlus));
+        return terms.map(([k,vs],i)=>formulaTerm(areaChip,k,vs,weights,i>0 || leadingPlus));
       }
       function certificate(node) {
         const coefficients=new Map();
@@ -370,7 +444,7 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
         const preview=signedPreview(terms);
         const factor=divisor===1n?'':`1/${divisor} × (`;
         const close=divisor===1n?'':')';
-        const formula=[chainRow('',chip(game,target)),
+        const formula=[chainRow('',areaChip(target,undefined,{standalone:true})),
           chainRow('=',factor,String(constant),...expression(terms,preview.weights,true),close)];
         const bounds=boundInputs(terms,side,conditions);
         const limit=bounds.reduce((sum,{coefficient,value})=>sum+coefficient*BigInt(value),constant);
@@ -437,7 +511,7 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
         }
         const left=emit(node.lower,[...conditions,leftCondition]);
         const right=emit(node.upper,[...conditions,rightCondition]);
-        const parts=root?conclusion():[chip(game,node.cells,region),' 的两种取值范围均矛盾'];
+        const parts=root?conclusion():[areaChip(node.cells),' 的两种取值范围均矛盾'];
         return line(parts,[equationNumber(left),' 和 ',equationNumber(right),` 覆盖 ${region} ${lower} 和 ${upper}。`],
           root?preview:proofPreview([[],[],[],node.cells]),root?kind:undefined);
       }
@@ -449,7 +523,7 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
       if(traces[i]) renderTransfer(conclusion,traces[i]);
       else if(style==='chain') {
         const {cells,value}=conclusion;
-        line([chip(game,cells),` = ${value*cells.length}`],
+        line([areaChip(cells,undefined,{standalone:true}),` = ${value*cells.length}`],
           '未找到正向推导链。可切换到「核心」查看证明。',
           proofPreview([[],value?[]:cells,value?cells:[]]),value?'mine':'safe');
       } else renderConclusion(conclusion);
@@ -476,7 +550,9 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
       if (m.kind === 'resolution') for (const node of m.nodes) if (node.row) rows.set(node.row.source,node.row);
       if (m.inequality) gather(m.inequality);
     }
-    const groups = equivalentGroups([...rows.values()]);
+    const sources=[...rows.values()];
+    const groups=equivalentGroups(sources);
+    const {areaChip}=formulaRegions(game,sources);
     const ones = vs => vs.map(v => [v,1]);
     const rowNumbers = new Map();
     function arithmetic(refs, reflected=false) {
@@ -491,7 +567,8 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
       formula.append(chainRow(operator,...parts));
     }
     function termElements(terms,weights,leadingPlus=false) {
-      return terms.map(({coefficient,cells},i)=>formulaTerm(game,coefficient,cells,weights,i>0 || leadingPlus));
+      return terms.map(({coefficient,cells},i)=>formulaTerm(areaChip,coefficient,cells,weights,i>0 || leadingPlus,
+        !leadingPlus && terms.length===1 && coefficient===1));
     }
     function appendDerived(formula,kind,comparisonPreview,note,refs) {
       const line=element('li',`proof-line conclusion-${kind}`);
@@ -537,7 +614,7 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
       const factor=divisor===1?'':`1/${divisor} × `;
       const formula=element('div','formula formula-chain');
       const exactLimit=limit%divisor===0?String(limit/divisor):`${limit}/${divisor}`;
-      appendChainRow(formula,'',chip(game,cells,undefined,{weights:targetWeights}));
+      appendChainRow(formula,'',areaChip(cells,targetWeights,{standalone:true}));
       appendChainRow(formula,relation,`${factor}(${constant}`,...termElements(isolated,comparisonPreview.weights,true),')');
       if(isolated.length) {
         const substitutions=isolated.map(({coefficient,cells})=>{
@@ -560,9 +637,7 @@ function makeProofRenderer({element,format,equivalentGroups,buildChain,proofTarg
       }
       const fixed=format.fixedCells(raw,sign,rhs).filter(([v,value])=>targets.get(v)===value);
       const fresh=fixed.filter(([v])=>!covered.has(v));
-      const {w,h}=game.board;
-      const grouping=fresh.length ? format.conclusionGroups(raw,groups,w,h,game.visible) : groups;
-      const {terms,sign:comparison,constant,constantFirst}=format.comparison(raw,sign,rhs,grouping);
+      const {sign:comparison,constant,constantFirst,terms}=format.comparison(raw,sign,rhs,groups);
       const preview=signedProofPreview(terms), {weights}=preview;
       const mixed=sign==='=' && constant>0 && terms.some(t=>t.coefficient>0) && terms.some(t=>t.coefficient<0);
       const positiveCapacity=terms.reduce((sum,{coefficient,cells})=>sum+Math.max(0,coefficient)*cells.length,0);

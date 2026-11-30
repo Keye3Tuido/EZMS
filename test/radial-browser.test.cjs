@@ -455,6 +455,27 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       assert.equal(await page(geometry),before);
     });
 
+    await t.test('F\'!.; 的选区和推导共用矩形减法，推导只高亮等价安全格',async()=>{
+      await loadGame("F'!.;");
+      const expected=Array.from({length:30},(_,cell)=>cell)
+        .filter(cell=>![6,7,8,11,12,13,16,17,18].includes(cell));
+      await page(`q('selectionMenu').click();q('selectionAdd').click();
+        for(const cell of ${JSON.stringify(expected)}) q('board').querySelector('[data-cell="'+cell+'"]').click();`);
+      await until(()=>page("q('selectionTerms').textContent==='A1:E6 − B2:D4'"),'选区未整理为相同的矩形差');
+      await page("q('reasonMenu').click();q('hint').click()");
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短')"),'最短推导未就绪');
+      const area="q('proof').querySelector('.conclusion-safe .formula .proof-cell')";
+      for(const style of ['proofCore','proofChain']) {
+        await page(`q('${style}').click()`);
+        assert.deepEqual(await page(`(() => {
+          const area=${area};
+          area.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
+          return {text:area.textContent,
+            cells:[...q('board').querySelectorAll('.cell.proof-preview')].map(cell=>Number(cell.dataset.cell))};
+        })()`),{text:'A1:E6 − B2:D4',cells:expected});
+      }
+    });
+
     await t.test('推导异步核验最少线索和步数，关闭后忽略迟到结果',async()=>{
       await loadGame();
       await page(`window.ezmsSend=Worker.prototype.postMessage;
@@ -596,7 +617,7 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短')"),'最短推导未就绪');
       const preview=await page(`(() => {
         const row=[...q('proof').querySelectorAll('.proof-transfer .formula-chain')]
-          .find(formula=>formula.children[1]?.textContent==='=A1:C2 − A1:B2');
+          .find(formula=>formula.children[1]?.textContent==='=B1 − A1:B2');
         row.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
         const board=q('board'), overlay=board.querySelector('.board-proof');
         const purplePath=overlay.querySelector('.positive.boundary');
@@ -613,7 +634,7 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       })()`);
       assert.deepEqual(preview,{
         nested:true,purpleContours:1,fills:['rgb(169, 117, 233)','rgb(241, 206, 70)'],
-        formula:['C1:C2','=A1:C2 − A1:B2','=1 − 1','=0'],cells:[0,2,6,7]
+        formula:['C1:C2','=B1 − A1:B2','=1 − 1','=0'],cells:[0,2,6,7]
       });
     });
 
@@ -763,9 +784,11 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
         window.areas=[];
         const post=Worker.prototype.postMessage;
         Worker.prototype.postMessage=function(data,...args) {
-          if(data.p && data.weights instanceof Map) areas.push([...data.weights].sort((a,b)=>a[0]-b[0]));
+          if(data.rectangleWeights instanceof Map && data.weights instanceof Map) areas.push([...data.weights].sort((a,b)=>a[0]-b[0]));
           return post.call(this,data,...args);
         };`);
+      const expectArea=weights=>until(()=>page(`JSON.stringify(areas.at(-1))===${JSON.stringify(JSON.stringify(weights))}`),
+        `选区未更新为 ${JSON.stringify(weights)}`);
       const corner='选择全盘', row='选择第 1 行', column='选择 B 列';
       const names=[corner,row,column];
       assert.equal(await page(`${JSON.stringify(names)}.every(name=>axis(name)?.disabled)`),true);
@@ -788,7 +811,7 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       await page('pitches.length=0');
       await clickAxis(row);
       assert.deepEqual(await page('pitches'),[520],'坐标轴添加选区不应叠加普通点击音');
-      assert.deepEqual(await page('areas.at(-1)'),[[1,1],[2,1],[3,1],[4,1]]);
+      await expectArea([[1,1],[2,1],[3,1],[4,1]]);
       await until(()=>page("q('selectionTerms').textContent==='A1:E1'"),'整行没有按首尾坐标显示');
       await page("q('selectionUndo').click()");
       assert.equal(await page("q('selectionReadout').hidden"),true);
@@ -797,13 +820,13 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       await clickAxis(column);
       assert.deepEqual(await page('pitches'),[680],'减去选区有独立反馈');
       const subtracted=[[2,1],[3,1],[4,1],[11,-1],[16,-1],[21,-1]];
-      assert.deepEqual(await page('areas.at(-1)'),subtracted);
+      await expectArea(subtracted);
       await page("pitches.length=0;q('selectionUndo').click()");
       assert.deepEqual(await page('pitches'),[520],'撤销减去选区时播放上滑音');
-      assert.deepEqual(await page('areas.at(-1)'),[[1,1],[2,1],[3,1],[4,1]]);
+      await expectArea([[1,1],[2,1],[3,1],[4,1]]);
       await page("pitches.length=0;q('selectionRedo').click()");
       assert.deepEqual(await page('pitches'),[680],'重做减去选区时播放下滑音');
-      assert.deepEqual(await page('areas.at(-1)'),subtracted);
+      await expectArea(subtracted);
       await page("q('selectionUndo').click();q('selectionUndo').click();q('selectionAdd').click()");
       await size(375,720);
       await page('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))',true);
@@ -817,7 +840,7 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       assert.ok(alignment.every(delta=>Math.abs(delta)<.5),`坐标轴未对齐：${alignment}`);
       await clickAxis(corner);
       const covered=[1,2,3,4,5,8,9,11,13,15,16,17,18,20,21,23,24];
-      assert.deepEqual(await page('areas.at(-1)'),covered.map(cell=>[cell,1]));
+      await expectArea(covered.map(cell=>[cell,1]));
       await until(()=>page("q('selectionBounds').textContent==='6'"),'全盘雷数未正确显示');
       await until(()=>page("q('selectionTerms').textContent==='A1:E5'"),'全盘没有合并为一个矩形');
       await page("q('selectionUndo').click()");

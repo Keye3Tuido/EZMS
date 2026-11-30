@@ -39,6 +39,8 @@ class Node {
 
 // Use the same renderer interface as the browser, with a minimal DOM and board focus adapter.
 function renderSteps(game,move,proofTargets,proofRows,buttons=[],style) {
+  const {w,h}=game.board;
+  if(!game.board.ns) game={...game,board:{...game.board,ns:engine.adj(w,h)}};
   return makeProofRenderer({
     element(tag,className,text) {
       const node=new Node();
@@ -58,11 +60,11 @@ function render(seed, confirmed=[], target) {
   return {move,rows:renderMove(game,move,confirmed)};
 }
 
-function renderMove(game,move,confirmed=[]) {
+function renderMove(game,move,confirmed=[],style) {
   const {board}=game;
   const proofTargets=new WeakMap(), proofRows=new WeakMap();
   const descendants=node=>node.children.flatMap(child=>[child,...descendants(child)]);
-  const rows=renderSteps({...game,manual:{marked:new Map(confirmed)}},move,proofTargets,proofRows).children.map(row=>({
+  const rows=renderSteps({...game,manual:{marked:new Map(confirmed)}},move,proofTargets,proofRows,[],style).children.map(row=>({
     formula:row.children[1].textContent,
     chain:row.children[1].children.filter(node=>node.classes.has('formula-chain-row'))
       .map(node=>node.children.map(part=>part.textContent)),
@@ -75,7 +77,7 @@ function renderMove(game,move,confirmed=[]) {
       })))),
     refs:row.querySelectorAll('.proof-note [data-equation]').map(ref=>Number(ref.textContent)),
     signedAreas:proofRows.has(row)?[...proofRows.get(row).areas.slice(1,3)].map(area=>[...area].sort((a,b)=>a-b)):undefined,
-    weights:proofRows.has(row)?[...proofRows.get(row).weights].map(([v,c])=>[v,c]).sort(([a],[b])=>a-b):undefined,
+    weights:proofRows.get(row)?.weights?[...proofRows.get(row).weights].map(([v,c])=>[v,c]).sort(([a],[b])=>a-b):undefined,
     totalTargets:descendants(row.children[1]).filter(node=>proofTargets.get(node)?.total).map(node=>node.textContent),
     formulaTargets:descendants(row.children[1]).filter(node=>proofTargets.has(node)).map(node=>({
         label:node.textContent,cells:[...proofTargets.get(node).cells].sort((a,b)=>a-b)
@@ -84,6 +86,73 @@ function renderMove(game,move,confirmed=[]) {
   }));
   return rows;
 }
+
+test("局面 F'!.; 用全盘矩形减去 C3 邻域矩形表示 21 个等价安全格",()=>{
+  const seed="F'!.;", game=seeds.decode(seed);
+  const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
+  const safe=Array.from({length:30},(_,cell)=>cell)
+    .filter(cell=>![6,7,8,11,12,13,16,17,18].includes(cell));
+  const area={label:'A1:E6 − B2:D4',cells:safe};
+  const cases=[render(seed).rows,renderMove(game,move,[],'core'),renderMove(game,move,[],'chain')];
+  for(const rows of cases) {
+    const conclusion=rows.find(row=>row.safe);
+    assert.deepEqual(conclusion.formulaTargets[0],area);
+    assert.match(conclusion.formula,/=\s*0$/);
+  }
+  assert.deepEqual(cases[2].find(row=>row.safe).chain,[['','A1:E6 − B2:D4'],['=','1 − 1'],['=','0']]);
+});
+
+test('核心推导用全盘表示同解等价的全盘元素，悬停仅预览计入本式的格',()=>{
+  const {shortestTree}=require('../engine/shortest-proof')({});
+  const cells=[0,2,3,5], rows=[{vs:cells,rhs:0,source:-1}];
+  const game={board:{w:3,h:2,mines:1},visible:[-1,-1,-1,-1,1,-1]};
+  const move={shortest:{rows,conclusions:[{cell:0,cells,value:0,tree:shortestTree(rows,0,0)}]}};
+  const conclusion=renderMove(game,move,[[1,'mine']]).at(-1);
+  assert.equal(conclusion.chain[0][1],'全盘');
+  assert.deepEqual(conclusion.formulaTargets[0],{label:'全盘',cells});
+});
+
+test('核心推导用确切的线索邻域缩写同类项',()=>{
+  const {shortestTree}=require('../engine/shortest-proof')({});
+  const cells=[0,2,4,5], rows=[{vs:cells,rhs:0,source:1}];
+  const game={board:{w:4,h:2,mines:1},visible:[-1,1,-1,-1,-1,-1,-1,-1]};
+  const move={shortest:{rows,conclusions:[{cell:0,cells,value:0,tree:shortestTree(rows,0,0)}]}};
+  const conclusion=renderMove(game,move,[[6,'mine']]).at(-1);
+  assert.equal(conclusion.chain[0][1],'B1');
+  assert.deepEqual(conclusion.formulaTargets[0],{label:'B1',cells});
+});
+
+test('常规推导保留系数相同但不等价的单格',()=>{
+  const visible=[-1,2,-1,0,-1,2,-1,0,1,2,1,0];
+  const game={board:{w:4,h:3},visible};
+  const leaf=(vs,rhs,source,k=1)=>({row:{vs,rhs,source},k,terms:vs.map(cell=>[cell,k]),rhs:rhs*k});
+  const left=leaf([0,4],1,1), right=leaf([2,6],1,5), subtract=leaf([4,6],2,9,-1);
+  const ab={kind:'sum',a:left,b:right,terms:[...left.terms,...right.terms],rhs:2};
+  const inequality={kind:'sum',a:ab,b:subtract,terms:[[0,1],[2,1]],rhs:0};
+  const move={safe:[0,2],mines:[],proofs:[{kind:'linear',inequality,vs:[0,2],symmetric:[0,2]}]};
+  const conclusion=renderMove(game,move).at(-1);
+  assert.equal(conclusion.formula,'A1+C1= 0');
+  assert.deepEqual(conclusion.formulaTargets,[{label:'A1',cells:[0]},{label:'C1',cells:[2]}]);
+  assert.deepEqual(conclusion.weights,[[0,1],[2,1]]);
+});
+
+test('核心推导在两种取值分支汇合后渲染单格结论',()=>{
+  const {shortestTree}=require('../engine/shortest-proof')({});
+  const rows=[
+    {vs:[0,1,2,3,4],rhs:1,source:18},{vs:[1,5,6,7],rhs:1,source:19},
+    {vs:[2,5,8,9],rhs:1,source:20},{vs:[3,6,8,10],rhs:1,source:21},
+    {vs:[4,7,9,10],rhs:1,source:22}
+  ];
+  const tree=shortestTree(rows,0,1,15);
+  assert.ok(tree.cells && !tree.cut);
+  const game={board:{w:6,h:4,mines:3},visible:Array(24).fill(-1)};
+  for(const {source,rhs} of rows) game.visible[source]=rhs;
+  const move={shortest:{rows,conclusions:[{cell:0,cells:[0],value:1,tree}]}};
+  const conclusion=renderMove(game,move,[],'core').at(-1);
+  assert.equal(conclusion.formula,'A1 = 1');
+  assert.equal(conclusion.mine,true);
+  assert.deepEqual(conclusion.formulaTargets,[{label:'A1',cells:[0]}]);
+});
 
 test('最短推导独立渲染整数界和结论，共用线索前提',()=>{
   const {shortestTree}=require('../engine/shortest-proof')({});
@@ -166,7 +235,7 @@ test('推导链整行保留完整正项与重叠的减项，公式项仍可单�
   const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
   const targets=new WeakMap(), previews=new WeakMap();
   const rendered=renderSteps(game,move,targets,previews,[],'chain').children;
-  const row=rendered.find(row=>row.children[1].children[1]?.textContent==='=A1:C2 − A1:B2');
+  const row=rendered.find(row=>row.children[1].children[1]?.textContent==='=B1 − A1:B2');
   assert.ok(row);
   const preview=previews.get(row);
   const [,positive,negative]=preview.areas;
@@ -188,7 +257,7 @@ test('推导链逐行代入数值，精确代入用等号，按界代入用不�
     return row.children[1].children.map(part=>part.children.map(cell=>cell.textContent));
   }
   const [exact]=transfers([{vs:[0,1],rhs:1,source:4},{vs:[1],rhs:1,source:5}]);
-  assert.deepEqual(formula(exact),[['','A1'],['=','A1:B1 − B1'],['=','1 − 1'],['=','0']]);
+  assert.deepEqual(formula(exact),[['','A1'],['=','A2 − B1'],['=','1 − 1'],['=','0']]);
   assert.match(exact.children[2].textContent,/代入等式/);
   assert.deepEqual(exact.querySelectorAll('.proof-note [data-equation]').map(ref=>Number(ref.textContent)),[1,2]);
 
@@ -235,7 +304,7 @@ test('共享区回代把两个方向的雷数差分别代入原方程',()=>{
   assert.deepEqual(arithmetic('回代到'),[['=0 − (−1)','=1'],['=1 − 1','=0']]);
   assert.deepEqual(arithmetic('对剩余格取界'),[['≥0 − 1 + 0','=−1'],['≥1 + 0','=1']]);
   const reversed=rendered.find(row=>row.children[2]?.textContent.includes('雷数差取相反数'));
-  assert.equal(reversed?.children[1].textContent,'C2:D2 − E2A3 = 1');
+  assert.equal(reversed?.children[1].textContent,'C2:D2 − (E2 + A3) = 1');
   assert.deepEqual(previews.get(reversed).areas.slice(1,3).map(cells=>[...cells]),[[7,8],[9,10]]);
   const back=rendered.find(row=>row.children[1].textContent.endsWith('=1 − 1=0'));
   const [reverseRef]=back.querySelectorAll('.proof-note [data-equation]');
@@ -371,13 +440,13 @@ test('共享区已有精确加权等式时只展示一次，并直接引用它�
   const rendered=renderSteps(game,{shortest:{rows,conclusions}},new WeakMap(),previews,[],'chain').children;
   const formula=row=>row.children[1].textContent;
   const refs=row=>row.querySelectorAll('.proof-note [data-equation]').map(ref=>Number(ref.textContent));
-  const equations=rendered.filter(row=>formula(row).startsWith('A1B1C2=1/2 × (4'));
+  const equations=rendered.filter(row=>formula(row).startsWith('(A1:B1 + C2)=1/2 × (4'));
   assert.equal(equations.length,1);
   const [exact]=equations;
   assert.deepEqual(exact.children[1].children.map(row=>row.children[0].textContent),['','=','=','=']);
   assert.deepEqual([...previews.get(exact).areas[2]].sort((a,b)=>a-b),[4,8,9]);
-  assert.ok(!rendered.some(row=>formula(row)==='A1B1C2 = 2'));
-  const substitution=rendered.find(row=>formula(row).startsWith('C2=A1B1C2 − A1 − B1'));
+  assert.ok(!rendered.some(row=>formula(row)==='(A1:B1 + C2) = 2'));
+  const substitution=rendered.find(row=>formula(row).startsWith('C2=(A1:B1 + C2) − A1 − B1'));
   assert.ok(refs(substitution).includes(Number(exact.children[0].textContent)));
   const closure=rendered.find(row=>formula(row)==='A1:B1 = 1');
   assert.deepEqual(refs(closure).map(id=>rendered[id-1].children[1].children[2].children[0].textContent),['≥','≤']);

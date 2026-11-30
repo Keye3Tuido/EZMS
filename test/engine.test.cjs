@@ -1164,7 +1164,7 @@ test('interchangeable variables require identical clue memberships and coefficie
     {coefficient:-1,cells:[3]},{coefficient:-1,cells:[5]},
   ]);
   assert.equal(format.label([0,4,5],4,3),'A1A2B2');
-  assert.equal(format.label([0,1,4,5],4,3),'A1:B2');
+  assert.equal(format.label(new Set([0,1,4,5]),4,3),'A1:B2');
   assert.equal(format.label([4,5,6,7],4,3),'第2行');
   assert.equal(format.label([1,5,9],4,3),'B列');
 });
@@ -1180,6 +1180,34 @@ test('rectangles span only targets and already-open gaps', () => {
   assert.deepEqual(format.regions(safe,4,3,visible),[[0,4,8],[1],[9]]);
 });
 
+test('small rectangle searches only read gaps within their target bounds', () => {
+  const w=16, h=2000, first=1500*w+7;
+  const cells=[first,first+2,first+w,first+w+2];
+  const reads=new Set();
+  const visible=new Proxy({[first+1]:0,[first+w+1]:0},{
+    get(target,key) {
+      reads.add(Number(key));
+      return target[key];
+    }
+  });
+  assert.deepEqual(format.regions(cells,w,h,visible),[cells]);
+  assert.deepEqual([...reads].sort((a,b)=>a-b),[first+1,first+w+1]);
+});
+
+test('tall rectangle searches skip empty starting rows and stop when all targets fit', () => {
+  const w=2, h=500, size=w*h, gap=Math.floor(size/2);
+  const all=Array.from({length:size},(_,cell)=>cell).filter(cell=>cell!==gap);
+  for(const [cells,blocked,groups,maxReads] of [
+    [[0,size-1],gap,[[0],[size-1]],size],
+    [all,-1,[all],1]
+  ]) {
+    let reads=0;
+    const visible=new Proxy({}, {get(_,key) { reads++; return Number(key)===blocked?-1:0; }});
+    assert.deepEqual(format.regions(cells,w,h,visible),groups);
+    assert.ok(reads<=maxReads,`expected at most ${maxReads} reads, got ${reads}`);
+  }
+});
+
 test('opening conclusions cover two safe rectangles and one mine rectangle without overlap', () => {
   const p=settings(12,12,31), visible=Array(144).fill(-1);
   for(const [v,c] of [[63,2],[87,2],[65,4],[89,6],[67,4],[91,2],[69,2]]) visible[v]=c;
@@ -1189,19 +1217,6 @@ test('opening conclusions cover two safe rectangles and one mine rectangle witho
     assert.deepEqual(groups.map(g=>format.label(g,p.w,p.h,visible)),expected);
     assert.deepEqual(groups.flat().sort((a,b)=>a-b),targets);
   }
-});
-
-test('conclusion rectangles preserve coefficients and count each real cell once', () => {
-  const visible=Array(12).fill(-1);
-  visible[1]=2;
-  const groups=[[0],[2],[3,7]];
-  const uniform=[[0,2],[2,2],[3,2],[7,2]];
-  const mixed=[[0,2],[2,2],[3,-2],[7,-2]];
-  const show=raw=>format.comparison(raw,'≤',-2,format.conclusionGroups(raw,groups,4,3,visible));
-  const u=show(uniform), m=show(mixed);
-  assert.deepEqual(u.terms,[{coefficient:-2,cells:[0,2,3]},{coefficient:-2,cells:[7]}]);
-  assert.deepEqual(m.terms,[{coefficient:2,cells:[3,7]},{coefficient:-2,cells:[0]},{coefficient:-2,cells:[2]}]);
-  assert.deepEqual(u.terms.flatMap(t=>t.cells.map(v=>[v,-t.coefficient])),uniform);
 });
 
 test('proof references separate subtraction signs from unsigned coefficients', () => {
