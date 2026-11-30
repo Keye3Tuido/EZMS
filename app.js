@@ -157,19 +157,20 @@
     document,makePool:makeGenerationController,logicalCores:()=>navigator.hardwareConcurrency,
     randomSeed:()=>crypto.getRandomValues(new Uint32Array(1))[0],
     stopAuto:()=>round.stopAuto(),clearHint:()=>proof.clearHint(),render,positionGame,verificationSummary,mount});
-  const {prepareGame}=makePositionLoader({ask,format,checkPositionMarks,positionGame,restoreManualMarks,confirmationTargets:engine.confirmationTargets});
+  const {prepareGame,verifyDraftExport}=makePositionLoader({ask,format,checkPositionMarks,positionGame,restoreManualMarks,confirmationTargets:engine.confirmationTargets});
+  const waitForDraftCheck=bindDraftCheck({$,controls,say,gameRequests,cancelPlayRequest});
   const editor=makeEditorController({$,element,icon,editorModel,gameModel,view:editorView,seeds,getGame,isEditing,isAuto,
     isProofVisible,generation,gameRequests,say,feedback,boardView,positionGame,copyPosition,readDimensions,mount,
     setMode,render,controls,clearHint:()=>proof.clearHint(),discardOpenedMarks,scheduleVerification,
     openWorker:openGameWorker,totalsCode:draftTotalsWorkerCode,closeProof:()=>proof.closeProof(),
-    requestHint:(...args)=>proof.requestHint(...args),prepareGame});
+    requestHint:(...args)=>proof.requestHint(...args),prepareGame,waitForDraftCheck});
   const {mountDraft,editCell,canUseDraftTotal,resetDraftTotals}=editor;
   const selection=makeSelectionController({$,element,proofPreview,makeView:makeSelectionView,openWorker:openGameWorker,
     totalsWorkerCode:selectionTotalsWorkerCode,expressionWorkerCode:makeSelectionExpressionWorkerCode(makeSelectionExpression,makeProofFormat),
     regionSelection,format,getGame,isEditing,ready,updateAxes:boardView.updateAxes,boardButtons:()=>boardView.buttons,
     sound:feedback.sound,onPreview:()=>proof.updateProofPreview(),dismissSearchResult,toggleMenu:()=>setRadial('selection',$('selectionFlower').inert)});
   const {updateSelectionReadout,clearSelection,selectBoardRectangle}=selection;
-  bindSeedDialog({$,seeds,getGame,isEditing,controls,prepareGame,positionGame,mount,mountDraft,say,gameRequests,cancelPlayRequest});
+  bindSeedDialog({$,seeds,getGame,isEditing,controls,prepareGame,verifyDraftExport,positionGame,mount,mountDraft,say,gameRequests,cancelPlayRequest,waitForDraftCheck});
   bindEditorShortcuts({$,document,getGame,isEditing,isBusy:()=>gameRequests.busy,isWriting:()=>input.writing,dismissSearchResult,editCell});
   bindBoardInteraction({$,getGame,allowFlagKey:()=>!editing || game?.numbers,isAuto,gameRequests,input,ready,selection,
     viewport,element,icon,feedback,dismissSearchResult,

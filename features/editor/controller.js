@@ -1,6 +1,6 @@
 'use strict';
 
-function makeEditorController({$,element,icon,editorModel,gameModel,view,seeds,getGame,isEditing,isAuto,isProofVisible,generation,gameRequests,say,feedback,boardView,positionGame,copyPosition,readDimensions,mount,setMode,render,controls,clearHint,discardOpenedMarks,scheduleVerification,openWorker,totalsCode,closeProof,requestHint,prepareGame}) {
+function makeEditorController({$,element,icon,editorModel,gameModel,view,seeds,getGame,isEditing,isAuto,isProofVisible,generation,gameRequests,say,feedback,boardView,positionGame,copyPosition,readDimensions,mount,setMode,render,controls,clearHint,discardOpenedMarks,scheduleVerification,openWorker,totalsCode,closeProof,requestHint,prepareGame,waitForDraftCheck}) {
   let editTool='mine',digit=1,draftTotals,draftTotalsJob;
   function mountDraft(position) {
     editorModel.draft=position;
@@ -100,7 +100,7 @@ function makeEditorController({$,element,icon,editorModel,gameModel,view,seeds,g
   $('editTools').onclick=e=>{
     const mode=e.target.closest('[data-draft]')?.dataset.draft;
     if(mode) {
-      if((mode==='numbers')===getGame().numbers) return;
+      if(gameRequests.busy || (mode==='numbers')===getGame().numbers) return;
       const {w,h,mines}=getGame().board;
       if(mode==='numbers') {
         const position=seeds.numbers(w,h,mines,getGame().visible.map(n=>n<0?'.':n).join(''),[...getGame().flags]);
@@ -147,14 +147,18 @@ function makeEditorController({$,element,icon,editorModel,gameModel,view,seeds,g
     else void requestHint($('draftProof'),'hint');
   };
   $('playPosition').onclick=async()=>{
-    if(!isEditing() || gameRequests.busy || $('playPosition').disabled) return;
+    const button=$('playPosition');
+    if(!isEditing() || gameRequests.busy || button.disabled) return;
     try {
-      const g=await prepareGame(copyPosition(getGame()),undefined,getGame().witness);
+      const draft=getGame();
+      const check=prepareGame(copyPosition(draft),undefined,draft.witness);
+      const g=await waitForDraftCheck(button,check,'载入','已取消载入游戏。');
+      if(!g) return;
       setMode(false);
       editorModel.parkedGame=undefined;
       mount(g);
       say('已将编辑局面载入游戏。','success');
-    } catch(error) {say(error.message,'error');}
+    } catch(error) {say(error.message,'error',{reveal:true});}
   };
   return {mountDraft,activateCell,editCell,canUseDraftTotal,resetDraftTotals,calculateDraftTotals,get totals(){return draftTotals;}};
 }

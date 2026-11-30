@@ -158,6 +158,7 @@ h1 .game-emblem { display: block; flex: none; width: 27px; height: 27px; color: 
 }
 input, select { background: #fcfcfe; }
 .position-tools { margin: 0; }
+.position-tools .status { margin: 0; align-self: center; }
 .position-tools button { background: transparent; border-color: transparent; color: var(--action-hover); }
 .position-tools button:hover:not(:disabled) { background: var(--paper); }
 .layout {
