@@ -117,10 +117,16 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       await until(()=>page("!q('seedDialog').open && !q('reasonMenu').disabled"),'测试棋局未载入');
     };
     await t.test('工具长按动作生效时才震动，松手或滑动取消时不震动',async()=>{
-      await loadGame(undefined,()=>size(420,780));
-      await send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
       const touch=(type,points=[])=>send('Input.dispatchTouchEvent',{type,touchPoints:points});
       try {
+        await send('Network.setUserAgentOverride',{userAgent:'Mozilla/5.0 (Linux; Android 15) Mobile'});
+        await send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
+        await loadGame(undefined,()=>size(320,780));
+        await waitForHits(['soundToggle','vibrationToggle'],'手机反馈开关可点击');
+        assert.equal(await page(`(() => {
+          const sound=q('soundToggle'), vibration=q('vibrationToggle');
+          return sound.nextElementSibling===vibration && sound.offsetTop===vibration.offsetTop;
+        })()`),true);
         await page(`window.holdFeedback=[];
           window.holdState=()=>({selectionCleared:q('selectionReadout').hidden,
             reasonClosed:q('reasonFlower').inert,
@@ -188,7 +194,33 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
         await holdMark('markMenu','!holdState().archived');
         assert.deepEqual(await page('holdFeedback.slice(2).map(({blue,archived})=>[blue,archived])'),
           [[false,false],[false,true],[false,false]]);
+
+        await touch('touchStart',[await point('vibrationToggle')]);
+        await touch('touchEnd');
+        await until(()=>page("q('vibrationToggle').ariaPressed==='false'"),'震动开关没有关闭');
+        assert.equal(await page("q('soundToggle').ariaPressed"),'true');
+        await page("q('reasonMenu').click()");
+        await touch('touchStart',[await point('reasonMenu')]);
+        await until(()=>page('holdState().reasonClosed'),'关闭震动后长按未生效');
+        await touch('touchEnd');
+        assert.equal(await page('holdFeedback.length'),5);
+
+        await loadGame(undefined,()=>size(320,780));
+        assert.equal(await page("q('vibrationToggle').ariaPressed"),'false','手机刷新后应保留震动偏好');
+        await click('vibrationToggle');
+        assert.equal(await page("q('vibrationToggle').ariaPressed"),'true');
+
+        await send('Network.setUserAgentOverride',{userAgent:''});
+        await loadGame(undefined,()=>size(320,780));
+        assert.equal(await page("q('vibrationToggle').hidden"),true,'窄屏触屏电脑不显示震动开关');
+        await page(`window.vibrations=0;navigator.vibrate=()=>vibrations++;q('reasonMenu').click()`);
+        await touch('touchStart',[await point('reasonMenu')]);
+        await until(()=>page("q('reasonFlower').inert"),'电脑触屏长按未生效');
+        await touch('touchEnd');
+        assert.equal(await page('vibrations'),0);
       } finally {
+        await send('Network.setUserAgentOverride',{userAgent:''});
+        await page("localStorage.removeItem('ms-vibration-mode')");
         await send('Emulation.setTouchEmulationEnabled',{enabled:false});
       }
     });

@@ -3,7 +3,7 @@ purpose: 游戏页面外壳及共用浏览器功能
 contents_summary: 装配功能区块，协调浮动工具互斥、全屏和操作反馈。
 files:
 - name: feedback.js
-  purpose: 播放操作音效和动画，保存静音设置，并在触屏工具长按动作生效后请求震动
+  purpose: 播放操作音效和动画，在手机工具长按动作生效后请求震动，独立保存音效和震动设置
 - name: fullscreen.js
   purpose: 处理浏览器全屏和网页内全屏
 - name: page.js

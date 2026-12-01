@@ -18,7 +18,7 @@ files:
   - target: features/generation/worker-pool.js
     reason: 核验并行补位、原目标保留和采用候选
 - name: game-feedback.test.cjs
-  purpose: 核验音效默认状态、首次交互、静音偏好和快速连画调度
+  purpose: 核验音效和手机震动的独立偏好、首次交互与快速连画调度
   depends_on:
   - target: shell/feedback.js
     reason: 核验音频启用和反馈播放条件
