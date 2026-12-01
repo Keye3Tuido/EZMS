@@ -116,6 +116,82 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
         q('confirmImport').click()`);
       await until(()=>page("!q('seedDialog').open && !q('reasonMenu').disabled"),'测试棋局未载入');
     };
+    await t.test('工具长按动作生效时才震动，松手或滑动取消时不震动',async()=>{
+      await loadGame(undefined,()=>size(420,780));
+      await send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
+      const touch=(type,points=[])=>send('Input.dispatchTouchEvent',{type,touchPoints:points});
+      try {
+        await page(`window.holdFeedback=[];
+          window.holdState=()=>({selectionCleared:q('selectionReadout').hidden,
+            reasonClosed:q('reasonFlower').inert,
+            blue:q('board').querySelector('[data-cell="1"]').ariaLabel.includes('蓝色'),
+            archived:!!q('board').querySelector('.archived-note')});
+          navigator.vibrate=()=>holdFeedback.push(holdState());
+          q('selectionMenu').click();q('selectionAdd').click();
+          q('board').querySelector('[data-cell="1"]').click();
+          q('selectionMenu').click()`);
+        assert.deepEqual(await page(`['touch','mouse'].map(pointerType=>q('selectionMenu').dispatchEvent(
+          new PointerEvent('contextmenu',{bubbles:true,cancelable:true,pointerType})))`),[true,false]);
+        const point=async id=>{
+          const [x,y,hit]=await page(`center('${id}')`);
+          assert.equal(hit,id);
+          return {x,y};
+        };
+        const selection=await point('selectionMenu');
+        assert.equal(await page('holdState().selectionCleared'),false);
+        await touch('touchStart',[selection]);
+        await touch('touchEnd');
+        await wait(700);
+        assert.equal(await page('holdState().selectionCleared'),false);
+        assert.deepEqual(await page('holdFeedback'),[]);
+        await page("if(!q('selectionFlower').inert) q('selectionMenu').click()");
+        await touch('touchStart',[selection]);
+        await touch('touchMove',[{x:selection.x-18,y:selection.y}]);
+        await wait(700);
+        await touch('touchEnd');
+        assert.equal(await page('holdState().selectionCleared'),false);
+        assert.deepEqual(await page('holdFeedback'),[]);
+
+        await touch('touchStart',[selection]);
+        await until(()=>page('holdState().selectionCleared'),'长按未清空选区');
+        await touch('touchEnd');
+        assert.deepEqual(await page('holdFeedback.map(state=>state.selectionCleared)'),[true]);
+
+        await touch('touchStart',[selection]);
+        await until(()=>page("!q('selectionMenu').classList.contains('holding')"),'空选区长按未完成');
+        await touch('touchEnd');
+        assert.equal(await page('holdFeedback.length'),1);
+        await page("q('reasonMenu').click()");
+        await touch('touchStart',[await point('reasonMenu')]);
+        await until(()=>page('holdState().reasonClosed'),'长按未收起推理工具');
+        await touch('touchEnd');
+        assert.deepEqual(await page('holdFeedback.map(state=>state.reasonClosed)'),[true,true]);
+
+        await page(`q('markMenu').click();
+          for(const [symbol,id] of [['+','archiveMark'],['−','eraseDeduction']]) {
+            q('markFlower').querySelector('[data-ink="'+symbol+'"]').id=id;
+          }
+          q('markFlower').querySelector('[data-ink="ʌ"]').click();
+          q('board').querySelector('[data-cell="1"]').click()`);
+        await waitForHits(['eraseDeduction','archiveMark','markMenu'],'画笔长按按钮可点击');
+        async function holdMark(id,applied) {
+          assert.equal(await page(`q('${id}').dispatchEvent(new PointerEvent('contextmenu',
+            {bubbles:true,cancelable:true,pointerType:'touch'}))`),true);
+          await touch('touchStart',[await point(id)]);
+          await until(()=>page(applied),'长按记号按钮未生效');
+          await touch('touchEnd');
+        }
+        assert.equal(await page('holdState().blue'),true);
+        await holdMark('eraseDeduction','!holdState().blue');
+        await page(`q('board').querySelector('[data-cell="1"]').click()`);
+        await holdMark('archiveMark','holdState().archived');
+        await holdMark('markMenu','!holdState().archived');
+        assert.deepEqual(await page('holdFeedback.slice(2).map(({blue,archived})=>[blue,archived])'),
+          [[false,false],[false,true],[false,false]]);
+      } finally {
+        await send('Emulation.setTouchEmulationEnabled',{enabled:false});
+      }
+    });
     await t.test('完整显示的普通棋盘支持触屏直接拖旗',async()=>{
       await loadGame();
       const seed=await page(`(() => {

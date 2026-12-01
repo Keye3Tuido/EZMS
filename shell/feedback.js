@@ -1,4 +1,18 @@
+function isDirectPointer(event) {
+  return event.pointerType==='touch' || event.pointerType==='pen' || event.sourceCapabilities?.firesTouchEvents;
+}
+
+function suppressToolContextMenu(event) {
+  // Canceling a touch context menu makes Android Chromium vibrate at its own long-press threshold.
+  // These non-selectable buttons have no native touch menu to suppress.
+  if(!isDirectPointer(event)) event.preventDefault();
+}
+
 function makeGameFeedback(toggle) {
+  function longPress(event) {
+    if(event.isTrusted && isDirectPointer(event)) navigator.vibrate?.(20);
+  }
+
   const playing = new WeakMap();
   const ease = 'cubic-bezier(.24,.85,.27,1)';
   const frames = {
@@ -201,5 +215,5 @@ function makeGameFeedback(toggle) {
     sound('enabled');
   });
   reflect();
-  return {visual,tile,clearRejection,handoff,sound};
+  return {visual,tile,clearRejection,handoff,sound,longPress};
 }

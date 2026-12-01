@@ -1,5 +1,5 @@
 // 将画笔的指针和按键交互转成标记操作，并同步工具状态。
-function makeBoardInput({$,icon,inkGlyph,say,canAct,getGame,changed,confirmationChanged,sound,menu,closeReason}) {
+function makeBoardInput({$,icon,inkGlyph,say,canAct,getGame,changed,confirmationChanged,sound,longPress,menu,closeReason}) {
   const flower=$('markFlower'), launcher=$('markMenu');
   const rows=[[['x','拟定为雷'],['o','拟推为雷'],['v','拟定为雷'],['ʌ','拟推为雷'],['+','提高层级']],
     [['s','拟定安全'],['/','拟推安全'],['e','拟定安全'],['//','拟推安全'],['−','降低层级']]];
@@ -48,7 +48,9 @@ function makeBoardInput({$,icon,inkGlyph,say,canAct,getGame,changed,confirmation
       if(e.button!==0 || !e.isPrimary || !canAct()) return;
       suppress=undefined;
       const timer=setTimeout(()=>{
-        suppress=button; button.classList.remove('holding'); if(canAct()) action();
+        suppress=button;
+        cancel();
+        if(canAct() && action()) longPress(e);
       },650);
       hold={button,timer,id:e.pointerId,x:e.clientX,y:e.clientY};
       button.classList.add('holding');button.setPointerCapture(e.pointerId);
@@ -57,7 +59,7 @@ function makeBoardInput({$,icon,inkGlyph,say,canAct,getGame,changed,confirmation
       if(hold?.button===button && hold.id===e.pointerId && Math.hypot(e.clientX-hold.x,e.clientY-hold.y)>9) {suppress=button;cancel();}
     };
     button.onpointerup=button.onpointercancel=button.onlostpointercapture=cancel;
-    button.oncontextmenu=e=>e.preventDefault();
+    button.oncontextmenu=suppressToolContextMenu;
     button.onclick=e=>{
       const blocked=e.detail!==0 && suppress===button;
       suppress=undefined;
@@ -86,6 +88,7 @@ function makeBoardInput({$,icon,inkGlyph,say,canAct,getGame,changed,confirmation
       if(result) {changed([],result==='archived'?'ink':'erase');say(result==='archived'?'已取交集，普通蓝标已清空。':'交集未变，普通蓝标已清空。');}
       else sound('click');
       history();
+      return result;
     },activate);
     else if(symbol==='−') bindHold(button,()=>{
       endStroke();
@@ -94,6 +97,7 @@ function makeBoardInput({$,icon,inkGlyph,say,canAct,getGame,changed,confirmation
       const rank=level===2?'第二层':'最高层';
       say(cleared?`已清除${rank}拟推标记。`:`没有可清除的${rank}拟推标记。`);
       history();
+      return cleared;
     },activate);
     else button.onclick=activate;
   }
@@ -105,6 +109,7 @@ function makeBoardInput({$,icon,inkGlyph,say,canAct,getGame,changed,confirmation
     if(cleared) {changed([],markSound(color(),false));say(red?'已清空红色标记。':ordinary?'已清空蓝标。':'已清空绿色持久标。');}
     else {sound('click');if(red) say('没有可清空的红色标记。');}
     history();
+    return cleared;
   },()=>{
     if(!canAct()) return;
     if(!flower.inert) {close();return;}

@@ -1,6 +1,6 @@
 'use strict';
 
-function bindProofLauncher({$,showReason,onReset}) {
+function bindProofLauncher({$,showReason,onReset,longPress}) {
   const reasonLauncher=$('reasonMenu');
   let reasonHold, suppressReasonClick=false;
   function stopReasonHold(e) {
@@ -16,7 +16,7 @@ function bindProofLauncher({$,showReason,onReset}) {
       suppressReasonClick=true;
       stopReasonHold();
       if(reasonLauncher.disabled) return;
-      onReset();
+      if(onReset()) longPress(e);
     },650);
     reasonHold={timer,id:e.pointerId,x:e.clientX,y:e.clientY};
     reasonLauncher.classList.add('holding');

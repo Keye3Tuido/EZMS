@@ -49,7 +49,7 @@ files:
   - target: features/game/controller.js
     reason: 验证回合提交和停止求解
 - name: radial-browser.test.cjs
-  purpose: 在 Chromium 内验证按钮命中、全屏缩放、手机分屏的实际触屏手势、推导窗焦点和请求错误恢复
+  purpose: 在 Chromium 内验证按钮命中、全屏缩放、触屏手势与长按反馈、推导窗焦点和请求错误恢复
 - name: radial-layout.test.cjs
   purpose: 核验圆弧菜单中心、边缘适配和双列按钮布局
   depends_on:
