@@ -163,6 +163,9 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
     return row;
   }
 
+  const reflectComparison=(constant,count,first)=>constant<0 || (!constant && count===1 && first<0);
+  const reverseSign=sign=>({'≤':'≥','≥':'≤','<':'>','>':'<','=':'='})[sign];
+
   function formulaTerm(areaChip,coefficient,cells,weights,showSign,standalone=false) {
     const term=element('span','formula-term');
     const negative=coefficient<0;
@@ -246,15 +249,18 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
         if(!byCoefficient.has(k)) byCoefficient.set(k,[]);
         byCoefficient.get(k).push(cell);
       }
-      const terms=[...byCoefficient].map(([k,cells])=>[k,cells.sort((a,b)=>a-b)])
+      const reversed=reflectComparison(rhs,byCoefficient.size,byCoefficient.keys().next().value);
+      const terms=[...byCoefficient].map(([k,cells])=>[reversed?-k:k,cells.sort((a,b)=>a-b)])
         .sort(([a,cellsA],[b,cellsB])=>Number(b>0n)-Number(a>0n) || cellsA[0]-cellsB[0]);
       const preview=signedPreview(terms);
       const singleArea=terms.length===1 && terms[0][0]===1n;
       const parts=singleArea?[areaChip(terms[0][1],preview.weights,{standalone:true})]
         :terms.length?expression(terms,preview.weights):['0'];
-      const number=line([...parts,` = ${rhs}`],['线索式 ',...weightedReferences(factors),'，合并同类项。'],preview);
-      combinedEquations.set(key,{number,direction});
-      return {number,reversed:false};
+      const displayedFactors=reversed?factors.map(([i,k])=>[i,-k]):factors;
+      const number=line([...parts,` = ${reversed?-rhs:rhs}`],
+        ['线索式 ',...weightedReferences(displayedFactors),'，合并同类项。'],preview);
+      combinedEquations.set(key,{number,direction:reversed?-direction:direction});
+      return {number,reversed};
     }
     const signedNumber=value=>String(value).replace(/^-/,'−');
     function equationOperation({number,reversed},operation) {
@@ -275,7 +281,7 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
           : combineClues(factors.map(([i,k])=>[i,-k]));
         const {number}=writeCombinedEquation(equation);
         list.children[number-1].classList.add('proof-transfer');
-        return {number,exact:true,direct:true};
+        return {number,exact:true};
       }
       const terms=fact.terms.slice().sort((a,b)=>Number(b.coefficient>0n)-Number(a.coefficient>0n));
       const inputs=terms.map(({from})=>writeFact(from));
@@ -305,7 +311,7 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
       if(rounded) note.push(` 雷数为整数，${upper?'上界向下':'下界向上'}取整。`);
       const number=line(formula,note,preview.cells.size?preview:proofPreview([[],[],[],cells]));
       list.children[number-1].classList.add('proof-transfer');
-      return {number,exact,direct};
+      return {number,exact};
     }
     const writtenFacts=new Map();
     const relation=fact=>fact.side==='low'?'≥':'≤';
@@ -393,29 +399,36 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
       }
       return writtenFacts.get(item).number;
     }
-    function regionDifference(positive,negative) {
+    function reflectDifference({positive,negative,rhs}) {
+      return reflectComparison(rhs,Number(!!positive.length)+Number(!!negative.length),positive.length?1:-1);
+    }
+    function regionDifference(positive,negative,reversed=false) {
+      if(reversed) [positive,negative]=[negative,positive];
       const parts=[];
       if(positive.length) parts.push(areaChip(positive));
-      if(negative.length) parts.push(' − ',areaChip(negative));
+      if(negative.length) parts.push(positive.length?' − ':'−',areaChip(negative));
       return {parts:parts.length?parts:['0'],preview:proofPreview([[],positive,negative])};
     }
     function differenceFormula(parts,left,right,result) {
+      if(left<0 && right<0) [left,right]=[-right,-left];
       const subtrahend=right<0?`(${signedNumber(right)})`:signedNumber(right);
       return [chainRow('',...parts),chainRow('=',`${signedNumber(left)} − ${subtrahend}`),chainRow('=',signedNumber(result))];
     }
     function writeDifference(equation) {
       return writeSharedRelation(equation,()=>{
-        const {parts,preview}=regionDifference(equation.positive,equation.negative);
-        const [left,right]=equation.rows;
-        return line(differenceFormula(parts,rows[left].rhs,rows[right].rhs,equation.rhs),
+        const {positive,negative,rhs,rows:indices}=equation;
+        const reversed=reflectDifference(equation);
+        const {parts,preview}=regionDifference(positive,negative,reversed);
+        const [left,right]=reversed?indices.slice().reverse():indices;
+        return line(differenceFormula(parts,rows[left].rhs,rows[right].rhs,reversed?-rhs:rhs),
           ['式 ',equationNumber(left+1),' 减去 ',equationNumber(right+1),'，消去两条线索的公共区。'],preview);
       });
     }
     function equalRegions(left,right,delta,note) {
-      const {parts,preview}=regionDifference(left,right);
+      const {parts,preview}=regionDifference(left,right,delta<0);
       return delta===0
         ? line([areaChip(left),' = ',areaChip(right)],note,preview)
-        : line([...parts,` = ${signedNumber(delta)}`],note,preview);
+        : line([...parts,` = ${Math.abs(delta)}`],note,preview);
     }
     function writeComparison(edge) {
       return writeSharedRelation(edge,()=>{
@@ -423,12 +436,14 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
         const difference=writeDifference(equation);
         const hasNegativeRest=equation.negative.length>right.length;
         if(!positiveRestMax && !hasNegativeRest) return difference;
-        const values=[signedNumber(equation.rhs)];
-        if(positiveRestMax) values.push(`− ${positiveRestMax}`);
-        if(hasNegativeRest) values.push('+ 0');
-        const {parts,preview}=regionDifference(left,right);
-        return line([chainRow('',...parts),chainRow('≥',values.join(' ')),chainRow('=',signedNumber(minimum))],
-          ['由 ',equationNumber(difference),'，移项并对剩余格取界。'],preview);
+        const reversed=minimum<0;
+        const values=[signedNumber(reversed?-equation.rhs:equation.rhs)];
+        if(positiveRestMax) values.push(`${reversed?'+':'−'} ${positiveRestMax}`);
+        if(hasNegativeRest) values.push(reversed?'− 0':'+ 0');
+        const {parts,preview}=regionDifference(left,right,reversed);
+        const original={number:difference,reversed:reversed!==reflectDifference(equation)};
+        return line([chainRow('',...parts),chainRow(reversed?'≤':'≥',values.join(' ')),chainRow('=',String(Math.abs(minimum)))],
+          ['由 ',...equationOperation(original,'移项并对剩余格取界。')],preview);
       });
     }
     function writeRemainder({remainder,equality}) {
@@ -438,16 +453,14 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
           ['由 ',...references(refs),'，两个方向的约束闭合，得到共享区的雷数关系。']);
       });
       return writeSharedRelation(remainder,()=>{
-        const original=writeDifference(remainder.equation);
-        let source=relation;
-        if(remainder.sharedDifference!==equality.delta) {
-          source=equalRegions(equality.upper.left,equality.upper.right,remainder.sharedDifference,
-            ['由 ',equationNumber(relation),'，交换两个共享区的相减顺序，雷数差取相反数。']);
-          list.children[source-1].classList.add('proof-transfer');
-        }
-        const {parts,preview}=regionDifference(remainder.positive,remainder.negative);
-        return line(differenceFormula(parts,remainder.equation.rhs,remainder.sharedDifference,remainder.rhs),
-          ['将共享区关系 ',equationNumber(source),' 回代到 ',equationNumber(original),'。'],preview);
+        const {positive,negative,rhs,equation,sharedDifference}=remainder;
+        const original=writeDifference(equation), reversed=reflectDifference(remainder);
+        const {parts,preview}=regionDifference(positive,negative,reversed);
+        const direction=reversed?-1:1, substituted=direction*sharedDifference;
+        const from=reversed!==reflectDifference(equation)?' 两边同乘 −1 后的式子。':'。';
+        return line(differenceFormula(parts,direction*equation.rhs,substituted,direction*rhs),
+          ['将共享区关系 ',equationNumber(relation),substituted<0?' 取相反数后回代到 ':' 回代到 ',
+            equationNumber(original),from],preview);
       });
     }
     function renderTransfer({cells,value},trace) {
@@ -460,13 +473,13 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
         note=['由 ',equationNumber(remainder),' 达到区域雷数的取值边界，',result];
       } else {
         const {fact}=trace;
-        const {number,exact,direct}=writeFact(fact);
+        const {number,exact}=writeFact(fact);
         if(exact && fact.kind!=='clue' && fact.cells.length===cells.length && cells.every(cell=>fact.cells.includes(cell))) {
           const item=list.children[number-1];
           item.classList.add(`conclusion-${kind}`);
           item.children[2].append(' ',result);
           const [,positive,negative]=proofRows.get(item).areas;
-          if(direct || !positive.size && !negative.size) proofRows.set(item,preview);
+          if(!positive.size && !negative.size) proofRows.set(item,preview);
           return;
         }
         const reason=exact?`算得区域雷数等于 ${fact.value}`:value?'达到区域的格数':'把区域上界压到 0';
@@ -487,10 +500,18 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
       }
       function certificate(node) {
         const combined=combineClues(node.factors);
-        const terms=groupTerms([...combined.coefficients].filter(([v])=>v!==cell));
+        const remaining=[...combined.coefficients].filter(([v])=>v!==cell);
+        let terms=groupTerms(remaining);
+        const reflected=reflectComparison(node.bound,terms.length,terms[0]?.[0]);
+        if(reflected) terms=groupTerms(remaining.map(([v,k])=>[v,-k]));
+        const sign=reflected?reverseSign(node.relation):node.relation;
         const preview=signedPreview(terms);
         const parts=terms.length?expression(terms,preview.weights):['0'];
-        return {...combined,formula:[...parts,` ${node.relation} ${node.bound}`],preview};
+        return {...combined,formula:[...parts,` ${sign} ${reflected?-node.bound:node.bound}`],preview,reflected};
+      }
+      function contradiction(original,cert,rhs) {
+        const reference={...original,reversed:original.reversed!==cert.reflected};
+        return equationOperation(reference,`代入假设后要求等于 ${cert.reflected?-rhs:rhs}，与`);
       }
       function regionBound(cells,side,conditions) {
         const region=new Set(cells), bounds=new Map();
@@ -556,7 +577,6 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
                 [...cert.coefficients].every(([v,k])=>!k || targets.has(v))) {
                 const item=list.children[original.number-1];
                 item.classList.add(`conclusion-${kind}`);
-                proofRows.set(item,preview);
                 return original.number;
               }
             }
@@ -580,7 +600,7 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
             }
           }
           return line(root?conclusion():cert.formula,
-            [`若 ${context}，式 `,...equationOperation(original,`代入假设后要求等于 ${node.rhs}，与`),
+            [`若 ${context}，式 `,...contradiction(original,cert,node.rhs),
               ...(root?cert.formula:['上式']),'矛盾。'],
             root?preview:cert.preview,root?kind:undefined);
         }
@@ -603,7 +623,7 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
               `${inference} ${region} ${relation(kept)} ${isolated.roundedResult??kept.value}，与待排除的 ${region} ${relation(rejected)} ${rejected.value} 矛盾。`],isolated.preview);
           } else {
             const branch=[...conditions,rejected];
-            line(cert.formula,[`若 ${describe(branch)}，式 `,...equationOperation(original,`代入假设后要求等于 ${witness.rhs}，与上式矛盾。`),
+            line(cert.formula,[`若 ${describe(branch)}，式 `,...contradiction(original,cert,witness.rhs),'上式矛盾。',
               `雷数是整数，因此 ${region} ${relation(kept)} ${kept.value}。`],cert.preview);
           }
           return yield* emit(rest,[...conditions,kept],root);
@@ -732,7 +752,16 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
       appendDerived(formula,value?'mine':'safe',comparisonPreview,
         ['由 ',equationNumber(sourceId),`，雷数为 0 至 ${cells.length} 的整数`],[sourceId]);
     }
-    function add(raw, sign, rhs, note, sourceRow) {
+    function displayComparison(raw,sign,rhs) {
+      const shown=format.comparison(raw,sign,rhs,groups);
+      const reflected=reflectComparison(rhs,shown.terms.length,shown.terms[0]?.coefficient);
+      if(reflected && !shown.constantFirst) {
+        const [{coefficient,cells}]=shown.terms;
+        return {...shown,sign:reverseSign(sign),terms:[{coefficient:-coefficient,cells}],reflected};
+      }
+      return {...shown,reflected};
+    }
+    function add(raw, sign, rhs, note, sourceRow, shown=displayComparison(raw,sign,rhs)) {
       const {key,flipped}=format.lineIdentity(raw,sign,rhs);
       if(emitted.has(key)) {
         const ref=emitted.get(key);
@@ -740,7 +769,7 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
       }
       const fixed=format.fixedCells(raw,sign,rhs).filter(([v,value])=>targets.get(v)===value);
       const fresh=fixed.filter(([v])=>!covered.has(v));
-      const {sign:comparison,constant,constantFirst,terms}=format.comparison(raw,sign,rhs,groups);
+      const {sign:comparison,constant,constantFirst,terms,reflected}=shown;
       const preview=signedProofPreview(terms), {weights}=preview;
       const mixed=sign==='=' && constant>0 && terms.some(t=>t.coefficient>0) && terms.some(t=>t.coefficient<0);
       const positiveCapacity=terms.reduce((sum,{coefficient,cells})=>sum+Math.max(0,coefficient)*cells.length,0);
@@ -791,7 +820,7 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
           }
         }
       }
-      const ref={id,reflected:constantFirst,exact:comparison==='=',flipped};
+      const ref={id,reflected,exact:comparison==='=',flipped};
       emitted.set(key,ref);
       return ref;
     }
@@ -853,13 +882,13 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
         } else if (r.kind==='sum') {
           const parts=format.summands(r), refs=parts.map(visit);
           const sign=refs.every(ref=>ref.exact)?'=':'≤';
-          const reflected=format.relation(sign,r.rhs).constantFirst;
-          const note=[...arithmetic(refs,reflected),' ',cancellationChip(parts.map(part=>part.terms),reflected)];
-          ref={...add(r.terms,sign,r.rhs,note),k:1};
+          const shown=displayComparison(r.terms,sign,r.rhs);
+          const note=[...arithmetic(refs,shown.reflected),' ',cancellationChip(parts.map(part=>part.terms),shown.reflected)];
+          ref={...add(r.terms,sign,r.rhs,note,undefined,shown),k:1};
         } else {
-          const a=visit(r.a), reflected=format.relation('≤',r.rhs).constantFirst;
-          const note=[...arithmetic([a],reflected),` ÷ 2，系数与常数${format.rounding(reflected)}`];
-          ref={...add(r.terms,'≤',r.rhs,note),k:1};
+          const a=visit(r.a), shown=displayComparison(r.terms,'≤',r.rhs);
+          const note=[...arithmetic([a],shown.reflected),` ÷ 2，系数与常数${format.rounding(shown.reflected)}`];
+          ref={...add(r.terms,'≤',r.rhs,note,undefined,shown),k:1};
         }
         labels.set(r,ref);
         return ref;

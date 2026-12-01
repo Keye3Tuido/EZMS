@@ -1221,6 +1221,11 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
         const originalRefs=[...original.querySelectorAll('.proof-note .equation-number')];
         const hover=target=>target.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
         const cells=()=>[...q('board').querySelectorAll('.cell.proof-preview')].map(cell=>Number(cell.dataset.cell));
+        hover(original);
+        const board=q('board');
+        const positive=board.querySelector('.board-proof .positive:not(.boundary)');
+        const originalHighlight={cells:cells(),fill:positive && getComputedStyle(positive).fill,
+          negative:!!board.querySelector('.board-proof .negative')};
         hover(lines[0]);
         const whole=cells();
         hover(lines[0].querySelector('.proof-cell'));
@@ -1229,16 +1234,17 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
           final:lines.at(-1).lastElementChild.textContent,
           refs:references.map(el=>Number(el.textContent)),
           originalRefs:originalRefs.map(el=>Number(el.textContent)),
-          originalFormula:original.querySelector('.formula').textContent,
+          originalFormula:original.querySelector('.formula').textContent,originalHighlight,
           circled:references.every(el=>getComputedStyle(el).borderTopWidth==='1px' && parseFloat(getComputedStyle(el).borderTopLeftRadius)>0),
           markers:[...q('proof').querySelectorAll('.proof-line')].map(el=>el.querySelectorAll('.equation-marker').length),
           whole, answer:cells(),
         };
       })()`);
-      assert.match(proof.originalFormula,/ = -?\d+$/);
+      assert.match(proof.originalFormula,/^[^−]+ = 1$/);
       delete proof.originalFormula;
       assert.deepEqual(proof,{
-        operators:['','=','≤','='],final:'0',refs:[6],originalRefs:[1,2,4,3,5],circled:true,markers:[1,1,1,1,1,1,1],
+        operators:['','=','≤','='],final:'0',refs:[6],originalRefs:[3,5,1,2,4],circled:true,markers:[1,1,1,1,1,1,1],
+        originalHighlight:{cells:[2,3,4,8,9,15,20,21],fill:'rgb(169, 117, 233)',negative:false},
         whole:[2,3,4,8,15,20,21],answer:[9],
       });
     });

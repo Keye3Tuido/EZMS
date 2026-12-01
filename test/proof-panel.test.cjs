@@ -178,7 +178,7 @@ test('最短推导独立渲染整数界和结论，共用线索前提',()=>{
   assert.equal(conclusion[3].children[1].textContent,'2');
 });
 
-test('核心反证复用反号原式时说明两边同乘 −1',()=>{
+test('核心反证在原式和比较式都已转正时直接引用原式',()=>{
   const {shortestTree}=require('../engine/shortest-proof')({});
   const rows=[{vs:[0,4,5,6,7],rhs:3,source:9},{vs:[0,2],rhs:1,source:11},
     {vs:[0,2,3,5,6,7,8],rhs:4,source:12},{vs:[1,2,4,6,7,8],rhs:2,source:13},
@@ -191,7 +191,7 @@ test('核心反证复用反号原式时说明两边同乘 −1',()=>{
   assert.equal(result.formula,'D2 = 0');
   assert.deepEqual(result.refs,[6]);
   assert.equal(rendered[result.refs[0]-1].formula,'B1+2·E1 = 1');
-  assert.match(result.note,/式 6 两边同乘 −1 并代入假设后要求等于 -1.*−B1−2·E1 ≤ -2/);
+  assert.match(result.note,/式 6 代入假设后要求等于 1.*B1\+2·E1 ≥ 2/);
 });
 
 test('核心整理原式直接得出结论时只列一次，并保留来源和答案高亮',()=>{
@@ -205,6 +205,17 @@ test('核心整理原式直接得出结论时只列一次，并保留来源和�
   assert.match(result.note,/合并同类项/);
   assert.deepEqual(result.signedAreas,[[10],[]]);
   assert.deepEqual(result.formulaTargets,[{label:'C3',cells:[10]}]);
+});
+
+test('转正的合并等式直接标为有雷结论时仍按正系数高亮',()=>{
+  const game=seeds.decode(':Q96o');
+  const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
+  const matches=renderMove(game,move,[],'core').filter(row=>row.formula==='B3 = 1');
+  assert.equal(matches.length,1);
+  const [result]=matches;
+  assert.equal(result.mine,true);
+  assert.match(result.note,/合并同类项/);
+  assert.deepEqual(result.signedAreas,[[9],[]]);
 });
 
 test('最短结论持续使用圆圈式号和分行连等式，整行悬停取第一个比较式',()=>{
@@ -223,9 +234,10 @@ test('最短结论持续使用圆圈式号和分行连等式，整行悬停取�
   assert.equal(chain[3].children[1].textContent,'0');
   const refs=conclusion.querySelectorAll('.proof-note [data-equation]');
   const combined=rendered.at(-2);
-  assert.equal(combined.children[1].textContent,'−2·A1−D1 = -1');
-  assert.deepEqual(combined.querySelectorAll('.proof-note [data-equation]').map(ref=>Number(ref.textContent)),[2,1,3]);
-  assert.deepEqual([...previews.get(combined).weights],[[0,-2],[3,-1]]);
+  assert.equal(combined.children[1].textContent,'2·A1+D1 = 1');
+  assert.deepEqual(combined.querySelectorAll('.proof-note [data-equation]').map(ref=>Number(ref.textContent)),[1,3,2]);
+  assert.deepEqual([...previews.get(combined).weights],[[0,2],[3,1]]);
+  assert.match(conclusion.children[2].textContent,/两边同乘 −1 并移项/);
   assert.deepEqual(refs.map(ref=>Number(ref.textContent)),[4]);
   assert.ok(refs.every(ref=>ref.classes.has('equation-number')));
   assert.deepEqual([...previews.get(conclusion).weights],[[3,-1]]);
@@ -348,13 +360,14 @@ test('共享区回代把两个方向的雷数差分别代入原方程',()=>{
     .map(row=>row.children[1].children.slice(1).map(line=>line.textContent));
   assert.deepEqual(arithmetic('消去两条线索的公共区'),[['=3 − 3','=0'],['=2 − 1','=1']]);
   assert.deepEqual(arithmetic('回代到'),[['=0 − (−1)','=1'],['=1 − 1','=0']]);
-  assert.deepEqual(arithmetic('对剩余格取界'),[['≥0 − 1 + 0','=−1'],['≥1 + 0','=1']]);
-  const reversed=rendered.find(row=>row.children[2]?.textContent.includes('雷数差取相反数'));
-  assert.equal(reversed?.children[1].textContent,'C2:D2 − (E2 + A3) = 1');
-  assert.deepEqual(previews.get(reversed).areas.slice(1,3).map(cells=>[...cells]),[[7,8],[9,10]]);
-  const back=rendered.find(row=>row.children[1].textContent.endsWith('=1 − 1=0'));
-  const [reverseRef]=back.querySelectorAll('.proof-note [data-equation]');
-  assert.equal(rendered[Number(reverseRef.textContent)-1],reversed);
+  assert.deepEqual(arithmetic('对剩余格取界'),[['≤0 + 1 − 0','=1'],['≥1 + 0','=1']]);
+  const relation=rendered.find(row=>row.children[2]?.textContent.includes('约束闭合'));
+  assert.equal(relation?.children[1].textContent,'C2:D2 − (E2 + A3) = 1');
+  assert.deepEqual(previews.get(relation).areas.slice(1,3).map(cells=>[...cells]),[[7,8],[9,10]]);
+  const back=rendered.find(row=>row.children[1].textContent.endsWith('=0 − (−1)=1'));
+  assert.match(back.children[2].textContent,/取相反数后回代/);
+  const [ref]=back.querySelectorAll('.proof-note [data-equation]');
+  assert.equal(rendered[Number(ref.textContent)-1],relation);
 });
 
 test('两种模式先展示合并等式，再将纯除法的结果作为结论',()=>{
@@ -366,8 +379,9 @@ test('两种模式先展示合并等式，再将纯除法的结果作为结论',
   const move={shortest:{rows,conclusions:[{cell:0,value:0,cells:[0],tree}]}};
   for(const style of ['core','chain']) {
     const [original,result,...extra]=renderMove(game,move,[],style).slice(rows.length);
-    assert.equal(original.formula,'−2·A1 = 0',style);
-    assert.match(result.note,/两边同除以 −2/,style);
+    assert.equal(original.formula,'2·A1 = 0',style);
+    assert.deepEqual(original.signedAreas,[[0],[]],style);
+    assert.match(result.note,/两边同除以 2/,style);
     assert.deepEqual(result.refs,[rows.length+1],style);
     assert.deepEqual(result.chain,[['','A1'],['=','1/2 × (0)'],['=','0']],style);
     assert.equal(result.safe,true,style);
@@ -387,7 +401,10 @@ test('两种模式先展示合并等式，再将纯除法的结果作为结论',
     return {kind:'sum',a,b,terms:[...terms].filter(([,k])=>k),rhs:a.rhs+b.rhs};
   });
   const provisional={safe:[0],mines:[],proofs:[{kind:'linear',inequality,vs:[0],symmetric:[0]}]};
-  const fallback=renderMove(game,provisional).at(-1);
+  const fallbackRows=renderMove(game,provisional);
+  const [original,fallback]=fallbackRows.slice(-2);
+  assert.equal(original.formula,'2·A1= 0');
+  assert.deepEqual(original.signedAreas,[[0],[]]);
   assert.deepEqual(fallback.chain,[['','A1'],['=','1/2 × (0)'],['=','0']]);
 });
 
@@ -484,6 +501,21 @@ test('已定雷数的等式直接作为结论，保留依据和答案高亮',()=
   const refs=result.querySelectorAll('.proof-note [data-equation]').map(ref=>Number(ref.textContent));
   assert.ok(refs.length && refs.every(ref=>ref<Number(result.children[0].textContent)));
   assert.deepEqual([...previews.get(result).areas[1]],[2,8,14]);
+});
+
+test('推导链将合并等式直接标为有雷结论时仍按正系数高亮',()=>{
+  const {shortestTree}=require('../engine/shortest-proof')({});
+  const rows=[[[0,1,4,5,6,7],3],[[4,5,8,9,10],3],[[2,3,6,7,8,9,10],4],
+    [[0,1,2,3,10],3],[[4,5,6,7,8,9,10],4]].map(([vs,rhs],i)=>({vs,rhs,source:i+11}));
+  const game={board:{w:16,h:1},visible:[...Array(11).fill(-1),...rows.map(row=>row.rhs)]};
+  const tree=shortestTree(rows,10,1);
+  const move={shortest:{rows,conclusions:[{cell:10,value:1,cells:[10],tree}]}};
+  const matches=renderMove(game,move,[],'chain').filter(row=>row.formula==='K1 = 1');
+  assert.equal(matches.length,1);
+  const [result]=matches;
+  assert.equal(result.mine,true);
+  assert.match(result.note,/合并同类项/);
+  assert.deepEqual(result.signedAreas,[[10],[]]);
 });
 
 test('推导链直接引用合并后已确定雷数的共享区等式',()=>{
