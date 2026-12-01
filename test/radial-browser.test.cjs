@@ -1209,7 +1209,7 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       await page("q('closeProof').click();Worker.prototype.postMessage=sendLegacyTest");
     });
 
-    await t.test('最短推导替换后保留圆圈式号、逐行放缩和第二行悬停',async()=>{
+    await t.test('最短推导先展示整理后的原式，再逐行移项、放缩和高亮',async()=>{
       await loadGame();
       await page("q('reasonMenu').click();q('hint').click()");
       await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短')"),'最短推导未就绪');
@@ -1217,6 +1217,8 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
         const row=q('proof').querySelector('.conclusion-safe');
         const lines=[...row.querySelectorAll('.formula-chain-row')];
         const references=[...row.querySelectorAll('.proof-note .equation-number')];
+        const original=row.previousElementSibling;
+        const originalRefs=[...original.querySelectorAll('.proof-note .equation-number')];
         const hover=target=>target.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
         const cells=()=>[...q('board').querySelectorAll('.cell.proof-preview')].map(cell=>Number(cell.dataset.cell));
         hover(lines[0]);
@@ -1226,13 +1228,17 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
           operators:lines.map(line=>line.firstElementChild.textContent),
           final:lines.at(-1).lastElementChild.textContent,
           refs:references.map(el=>Number(el.textContent)),
+          originalRefs:originalRefs.map(el=>Number(el.textContent)),
+          originalFormula:original.querySelector('.formula').textContent,
           circled:references.every(el=>getComputedStyle(el).borderTopWidth==='1px' && parseFloat(getComputedStyle(el).borderTopLeftRadius)>0),
           markers:[...q('proof').querySelectorAll('.proof-line')].map(el=>el.querySelectorAll('.equation-marker').length),
           whole, answer:cells(),
         };
       })()`);
+      assert.match(proof.originalFormula,/ = -?\d+$/);
+      delete proof.originalFormula;
       assert.deepEqual(proof,{
-        operators:['','=','≤','='],final:'0',refs:[1,2,4,3,5],circled:true,markers:[1,1,1,1,1,1],
+        operators:['','=','≤','='],final:'0',refs:[6],originalRefs:[1,2,4,3,5],circled:true,markers:[1,1,1,1,1,1,1],
         whole:[2,3,4,8,15,20,21],answer:[9],
       });
     });

@@ -214,8 +214,69 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
         return [k<0n?' − ':index?' + ':'',term];
       });
     }
+    function combineClues(factors) {
+      const coefficients=new Map();
+      let rhs=0n;
+      for(const [i,k] of factors) {
+        rhs+=k*BigInt(rows[i].rhs);
+        for(const cell of rows[i].vs) coefficients.set(cell,(coefficients.get(cell)??0n)+k);
+      }
+      return {coefficients,rhs,factors};
+    }
+    function signedPreview(terms) {
+      // 精确系数用于公式，阴影只需要有限的明暗等级。
+      return signedProofPreview(terms.map(([k,cells])=>({
+        cells,coefficient:k>16n?16:k< -16n?-16:Number(k),
+      })));
+    }
+    function expression(terms,weights,leadingPlus=false) {
+      return terms.map(([k,vs],i)=>formulaTerm(areaChip,k,vs,weights,i>0 || leadingPlus));
+    }
+    const combinedEquations=new Map();
+    function writeCombinedEquation({coefficients,rhs,factors}) {
+      if(factors.length===1 && factors[0][1]===1n) return {number:factors[0][0]+1,reversed:false};
+      const ordered=factors.slice().sort(([a],[b])=>a-b);
+      const direction=ordered[0][1]<0n?-1n:1n;
+      const key=ordered.map(([i,k])=>`${i}:${direction*k}`).join(',');
+      const shown=combinedEquations.get(key);
+      if(shown) return {number:shown.number,reversed:shown.direction!==direction};
+      const byCoefficient=new Map();
+      for(const [cell,k] of coefficients) {
+        if(!k) continue;
+        if(!byCoefficient.has(k)) byCoefficient.set(k,[]);
+        byCoefficient.get(k).push(cell);
+      }
+      const terms=[...byCoefficient].map(([k,cells])=>[k,cells.sort((a,b)=>a-b)])
+        .sort(([a,cellsA],[b,cellsB])=>Number(b>0n)-Number(a>0n) || cellsA[0]-cellsB[0]);
+      const preview=signedPreview(terms);
+      const singleArea=terms.length===1 && terms[0][0]===1n;
+      const parts=singleArea?[areaChip(terms[0][1],preview.weights,{standalone:true})]
+        :terms.length?expression(terms,preview.weights):['0'];
+      const number=line([...parts,` = ${rhs}`],['线索式 ',...weightedReferences(factors),'，合并同类项。'],preview);
+      combinedEquations.set(key,{number,direction});
+      return {number,reversed:false};
+    }
+    const signedNumber=value=>String(value).replace(/^-/,'−');
+    function equationOperation({number,reversed},operation) {
+      return [equationNumber(number),reversed?` 两边同乘 −1 并${operation}`:` ${operation}`];
+    }
+    function equationDivision({number,reversed},coefficient) {
+      const divisor=reversed?-coefficient:coefficient;
+      return [equationNumber(number),` 两边同除以 ${signedNumber(divisor)}。`];
+    }
+    const isExactSingleTermLinear=fact=>fact.kind==='linear' && !fact.rounded && !fact.terms.length;
     function writeLinearBound(fact) {
       const {cells,divisor,constant,rounded,side,factors}=fact;
+      const combined=combineClues(factors);
+      const direct=isExactSingleTermLinear(fact);
+      if(direct && divisor===1n) {
+        // 单项等式统一写成区域雷数等于常数，供上下界和回代直接引用。
+        const equation=combined.coefficients.get(cells[0])>0n ? combined
+          : combineClues(factors.map(([i,k])=>[i,-k]));
+        const {number}=writeCombinedEquation(equation);
+        list.children[number-1].classList.add('proof-transfer');
+        return {number,exact:true,direct:true};
+      }
       const terms=fact.terms.slice().sort((a,b)=>Number(b.coefficient>0n)-Number(a.coefficient>0n));
       const inputs=terms.map(({from})=>writeFact(from));
       const exact=!rounded && inputs.every(input=>input.exact);
@@ -235,13 +296,16 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
           [constant,...values].join(' '),close,rounded?(upper?'⌋':'⌉'):''));
       }
       if(terms.length || divisor!==1n) formula.push(chainRow('=',String(fact.value)));
-      const note=['线索式 ',...weightedReferences(factors),'，合并同类项并移项。'];
+      const original=writeCombinedEquation(combined);
+      const operation=direct ? equationDivision(original,combined.coefficients.get(cells[0]))
+        : equationOperation(original,'移项。');
+      const note=['由 ',...operation];
       if(refs.length) note.push(' 代入 ',...references(refs),'。');
       if(inputs.some(({number})=>number===null)) note.push(refs.length?' 其余项按格数取界。':' 各项按格数取界。');
       if(rounded) note.push(` 雷数为整数，${upper?'上界向下':'下界向上'}取整。`);
       const number=line(formula,note,preview.cells.size?preview:proofPreview([[],[],[],cells]));
       list.children[number-1].classList.add('proof-transfer');
-      return {number,exact};
+      return {number,exact,direct};
     }
     const writtenFacts=new Map();
     const relation=fact=>fact.side==='low'?'≥':'≤';
@@ -259,6 +323,12 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
       const area=areaChip(fact.cells,undefined,{region,standalone:true});
       if(fact.kind==='settled') {
         const {lower,upper}=fact;
+        const direct=[lower,upper].find(isExactSingleTermLinear);
+        if(direct) {
+          const result=writeFact(direct);
+          writtenFacts.set(fact,result);
+          return result;
+        }
         // 同一加权式代入同一组已定值时，上下界共用一条等式。
         const sameEquation=lower.kind==='linear' && upper.kind==='linear' &&
           lower.factors===upper.factors && !lower.rounded && !upper.rounded;
@@ -329,7 +399,6 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
       if(negative.length) parts.push(' − ',areaChip(negative));
       return {parts:parts.length?parts:['0'],preview:proofPreview([[],positive,negative])};
     }
-    const signedNumber=value=>String(value).replace(/^-/,'−');
     function differenceFormula(parts,left,right,result) {
       const subtrahend=right<0?`(${signedNumber(right)})`:signedNumber(right);
       return [chainRow('',...parts),chainRow('=',`${signedNumber(left)} − ${subtrahend}`),chainRow('=',signedNumber(result))];
@@ -391,13 +460,13 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
         note=['由 ',equationNumber(remainder),' 达到区域雷数的取值边界，',result];
       } else {
         const {fact}=trace;
-        const {number,exact}=writeFact(fact);
+        const {number,exact,direct}=writeFact(fact);
         if(exact && fact.kind!=='clue' && fact.cells.length===cells.length && cells.every(cell=>fact.cells.includes(cell))) {
           const item=list.children[number-1];
           item.classList.add(`conclusion-${kind}`);
           item.children[2].append(' ',result);
           const [,positive,negative]=proofRows.get(item).areas;
-          if(!positive.size && !negative.size) proofRows.set(item,preview);
+          if(direct || !positive.size && !negative.size) proofRows.set(item,preview);
           return;
         }
         const reason=exact?`算得区域雷数等于 ${fact.value}`:value?'达到区域的格数':'把区域上界压到 0';
@@ -416,26 +485,12 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
         const remainingGroups=groups.map(group=>group.filter(cell=>weights.has(cell)));
         return format.terms(coefficients,remainingGroups).map(({coefficient,cells})=>[coefficient,cells]);
       }
-      function signedPreview(terms) {
-        // 精确系数用于公式，阴影只需要有限的明暗等级。
-        return signedProofPreview(terms.map(([k,cells])=>({
-          cells,coefficient:k>16n?16:k< -16n?-16:Number(k),
-        })));
-      }
-      function expression(terms,weights,leadingPlus=false) {
-        return terms.map(([k,vs],i)=>formulaTerm(areaChip,k,vs,weights,i>0 || leadingPlus));
-      }
       function certificate(node) {
-        const coefficients=new Map();
-        const factors=node.factors.slice().sort(([,a],[,b])=>Number(b>0n)-Number(a>0n));
-        for(const [i,k] of factors) for(const v of rows[i].vs) {
-          coefficients.set(v,(coefficients.get(v)??0n)+k);
-        }
-        const terms=groupTerms([...coefficients].filter(([v])=>v!==cell));
-        const refs=weightedReferences(factors);
+        const combined=combineClues(node.factors);
+        const terms=groupTerms([...combined.coefficients].filter(([v])=>v!==cell));
         const preview=signedPreview(terms);
         const parts=terms.length?expression(terms,preview.weights):['0'];
-        return {coefficients,terms,refs,formula:[...parts,` ${node.relation} ${node.bound}`],preview};
+        return {...combined,formula:[...parts,` ${node.relation} ${node.bound}`],preview};
       }
       function regionBound(cells,side,conditions) {
         const region=new Set(cells), bounds=new Map();
@@ -489,25 +544,44 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
         yield;
         if(!node.cells) {
           const cert=certificate(node);
+          const original=writeCombinedEquation(cert);
           const context=describe(conditions);
           if(root) {
             const coefficient=cert.coefficients.get(cell)??0n;
-            const rhs=node.rhs+coefficient*BigInt(1-value);
+            const shownUnit=original.reversed?-1n:1n;
+            if(!conditions.length && cert.factors.length>1 && coefficient===shownUnit &&
+              cert.rhs===shownUnit*BigInt(value*cells.length)) {
+              const targets=new Set(cells);
+              if(cells.every(v=>cert.coefficients.get(v)===shownUnit) &&
+                [...cert.coefficients].every(([v,k])=>!k || targets.has(v))) {
+                const item=list.children[original.number-1];
+                item.classList.add(`conclusion-${kind}`);
+                proofRows.set(item,preview);
+                return original.number;
+              }
+            }
             const upper=(node.relation==='≥')===(coefficient>0n);
             // 直接证明中的等价格系数相同，可整体移项；分支条件仍按原反证变量解释。
             const target=conditions.length ? [cell] : cells;
-            const isolated=isolate(cert,rhs,target,conditions,upper?'high':'low');
+            const isolated=isolate(cert,cert.rhs,target,conditions,upper?'high':'low');
             if(isolated) {
               const subject=target.length===1?'目标格':'目标区域';
-              let contextNote=`按格数放缩，${subject}只能取所示整数值。`;
-              if(isolated.exact) contextNote=`化简得${subject}的雷数。`;
-              else if(conditions.length) contextNote=`若 ${context}，沿用已收紧的区域界，得出的界与假设矛盾，故 ${label([cell])} = ${value}。`;
+              if(isolated.exact) {
+                const note=coefficient===shownUnit
+                  ? ['式 ',equationNumber(original.number),` 只涉及 ${label(target)}。`]
+                  : ['由 ',...equationDivision(original,coefficient),`化简得${subject}的雷数。`];
+                return line(isolated.formula,note,preview,kind);
+              }
+              const contextNote=conditions.length
+                ? `若 ${context}，沿用已收紧的区域界，得出的界与假设矛盾，故 ${label([cell])} = ${value}。`
+                : `按格数放缩，${subject}只能取所示整数值。`;
               const comparison=isolated.preview.cells.size ? isolated.preview : preview;
-              return line(isolated.formula,['由 ',...cert.refs,' 得等式。',contextNote],comparison,kind);
+              return line(isolated.formula,['由 ',...equationOperation(original,'移项。'),contextNote],comparison,kind);
             }
           }
           return line(root?conclusion():cert.formula,
-            [`若 ${context}，`,...cert.refs,` 要求等于 ${node.rhs}，与`,...(root?cert.formula:['上式']),'矛盾。'],
+            [`若 ${context}，式 `,...equationOperation(original,`代入假设后要求等于 ${node.rhs}，与`),
+              ...(root?cert.formula:['上式']),'矛盾。'],
             root?preview:cert.preview,root?kind:undefined);
         }
         const region=label(node.cells);
@@ -519,16 +593,18 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
           const [rejected,kept]=rejectsLower?[leftCondition,rightCondition]:[rightCondition,leftCondition];
           const [witness,rest]=rejectsLower?[node.lower,node.upper]:[node.upper,node.lower];
           const cert=certificate(witness);
+          const original=writeCombinedEquation(cert);
           const isolated=isolate(cert,witness.rhs,node.cells,conditions,kept.side,true);
           if(isolated) {
             let inference='雷数是整数，因此';
             if(isolated.exact) inference='化简可得';
             if(isolated.roundedResult!==undefined) inference=`雷数是整数，按${rejectsLower?'下界向上':'上界向下'}取整得`;
-            line(isolated.formula,[`若 ${describe(conditions)}，由 `,...cert.refs,' 得等式。',
+            line(isolated.formula,[`若 ${describe(conditions)}，由式 `,...equationOperation(original,'代入假设并移项。'),
               `${inference} ${region} ${relation(kept)} ${isolated.roundedResult??kept.value}，与待排除的 ${region} ${relation(rejected)} ${rejected.value} 矛盾。`],isolated.preview);
           } else {
             const branch=[...conditions,rejected];
-            line(cert.formula,[`若 ${describe(branch)}，`,...cert.refs,` 要求等于 ${witness.rhs}，与上式矛盾。雷数是整数，因此 ${region} ${relation(kept)} ${kept.value}。`],cert.preview);
+            line(cert.formula,[`若 ${describe(branch)}，式 `,...equationOperation(original,`代入假设后要求等于 ${witness.rhs}，与上式矛盾。`),
+              `雷数是整数，因此 ${region} ${relation(kept)} ${kept.value}。`],cert.preview);
           }
           return yield* emit(rest,[...conditions,kept],root);
         }

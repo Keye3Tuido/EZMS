@@ -164,14 +164,47 @@ test('最短推导独立渲染整数界和结论，共用线索前提',()=>{
   const game={board:{w:4,h:2},visible:[-1,-1,-1,-1,1,1,2,-1]};
   const move={shortest:{rows,conclusions:[{cell:0,value:0,cells:[0],tree}]}};
   const rendered=renderSteps(game,move,new WeakMap(),new WeakMap()).children;
-  assert.equal(rendered.length,rows.length+tree.steps);
-  assert.match(rendered[3].children[2].textContent,/雷数是整数/);
-  assert.ok(rendered[3].querySelectorAll('.proof-note [data-equation]').length>0);
-  assert.equal(rendered[3].children[1].children[1].children[0].textContent,'=');
-  assert.equal(rendered[4].classes.has('conclusion-safe'),true);
-  const conclusion=rendered[4].children[1].children;
+  const [original,bound,result]=rendered.slice(rows.length);
+  assert.equal(rendered.length,rows.length+tree.steps+1);
+  assert.equal(original.children[1].textContent,'2·B1−A1 = 0');
+  assert.match(bound.children[2].textContent,/代入假设并移项.*雷数是整数/);
+  for(const row of [bound,result]) {
+    assert.deepEqual(row.querySelectorAll('.proof-note [data-equation]').map(ref=>ref.textContent),['4']);
+  }
+  assert.equal(bound.children[1].children[1].children[0].textContent,'=');
+  assert.equal(result.classes.has('conclusion-safe'),true);
+  const conclusion=result.children[1].children;
   assert.equal(conclusion[2].children[0].textContent,'≥');
   assert.equal(conclusion[3].children[1].textContent,'2');
+});
+
+test('核心反证复用反号原式时说明两边同乘 −1',()=>{
+  const {shortestTree}=require('../engine/shortest-proof')({});
+  const rows=[{vs:[0,4,5,6,7],rhs:3,source:9},{vs:[0,2],rhs:1,source:11},
+    {vs:[0,2,3,5,6,7,8],rhs:4,source:12},{vs:[1,2,4,6,7,8],rhs:2,source:13},
+    {vs:[1,2,3,4,8],rhs:2,source:14}];
+  const game={board:{w:5,h:3},visible:Array(15).fill(-1)};
+  for(const {source,rhs} of rows) game.visible[source]=rhs;
+  const conclusions=[[1,1],[8,0]].map(([cell,value])=>({cell,cells:[cell],value,tree:shortestTree(rows,cell,value)}));
+  const rendered=renderMove(game,{shortest:{rows,conclusions}},[],'core');
+  const result=rendered.at(-1);
+  assert.equal(result.formula,'D2 = 0');
+  assert.deepEqual(result.refs,[6]);
+  assert.equal(rendered[result.refs[0]-1].formula,'B1+2·E1 = 1');
+  assert.match(result.note,/式 6 两边同乘 −1 并代入假设后要求等于 -1.*−B1−2·E1 ≤ -2/);
+});
+
+test('核心整理原式直接得出结论时只列一次，并保留来源和答案高亮',()=>{
+  const game=seeds.decode(':*X2Y');
+  const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
+  const matches=renderMove(game,move,[],'core').filter(row=>row.formula.replace(/\s/g,'')==='C3=0');
+  assert.equal(matches.length,1);
+  const [result]=matches;
+  assert.equal(result.safe,true);
+  assert.deepEqual(result.refs,[2,1]);
+  assert.match(result.note,/合并同类项/);
+  assert.deepEqual(result.signedAreas,[[10],[]]);
+  assert.deepEqual(result.formulaTargets,[{label:'C3',cells:[10]}]);
 });
 
 test('最短结论持续使用圆圈式号和分行连等式，整行悬停取第一个比较式',()=>{
@@ -189,7 +222,11 @@ test('最短结论持续使用圆圈式号和分行连等式，整行悬停取�
   assert.match(chain[1].children[1].textContent,/1\/2.*−.*D1/);
   assert.equal(chain[3].children[1].textContent,'0');
   const refs=conclusion.querySelectorAll('.proof-note [data-equation]');
-  assert.deepEqual(refs.map(ref=>Number(ref.textContent)),[2,1,3]);
+  const combined=rendered.at(-2);
+  assert.equal(combined.children[1].textContent,'−2·A1−D1 = -1');
+  assert.deepEqual(combined.querySelectorAll('.proof-note [data-equation]').map(ref=>Number(ref.textContent)),[2,1,3]);
+  assert.deepEqual([...previews.get(combined).weights],[[0,-2],[3,-1]]);
+  assert.deepEqual(refs.map(ref=>Number(ref.textContent)),[4]);
   assert.ok(refs.every(ref=>ref.classes.has('equation-number')));
   assert.deepEqual([...previews.get(conclusion).weights],[[3,-1]]);
   assert.deepEqual([...targets.get(chain[1].children[1].children[0].children.at(-1)).cells],[3]);
@@ -211,12 +248,18 @@ test('真实种子的核心推导将同系数的结论格一起移项',()=>{
   assert.equal(previews.get(safe).areas[2].size,0);
 });
 
-test('只有常数的最短结论整行保留答案格高亮',()=>{
+test('核心直接从单项线索读出结论并保留答案格高亮',()=>{
   const game=seeds.decode('6!7');
   const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
-  const previews=new WeakMap();
-  const conclusion=renderSteps(game,move,new WeakMap(),previews).children.at(-1);
-  assert.deepEqual([...previews.get(conclusion).cells],[1]);
+  const [clue,conclusion]=renderMove(game,move,[],'core');
+  assert.equal(clue.formula,'A1 = 1');
+  assert.deepEqual(clue.formulaTargets,[{label:'A1',cells:[1]}]);
+  assert.deepEqual(conclusion.chain,[['','B1'],['=','1']]);
+  assert.deepEqual(conclusion.refs,[1]);
+  assert.match(conclusion.note,/只涉及 B1/);
+  assert.doesNotMatch(conclusion.note,/同除|移项/);
+  assert.equal(conclusion.mine,true);
+  assert.deepEqual(conclusion.signedAreas,[[],[1]]);
 });
 
 test('推导链展示区域式、相依步骤及结论，区域标签可联动棋盘',()=>{
@@ -314,17 +357,24 @@ test('共享区回代把两个方向的雷数差分别代入原方程',()=>{
   assert.equal(rendered[Number(reverseRef.textContent)-1],reversed);
 });
 
-test('核心模式对线索等式相减后剩下的纯常数沿用等号',()=>{
+test('两种模式先展示合并等式，再将纯除法的结果作为结论',()=>{
   const {shortestTree}=require('../engine/shortest-proof')({});
   const rows=[{vs:[0,1,2,3],rhs:2,source:8},{vs:[0,1,4],rhs:1,source:9},{vs:[0,2,5],rhs:1,source:10},
     {vs:[0,3,6],rhs:1,source:11},{vs:[4,5,6],rhs:1,source:12}];
   const game={board:{w:4,h:4},visible:[...Array(8).fill(-1),2,1,1,1,1,-1,-1,-1]};
   const tree=shortestTree(rows,0,0);
   const move={shortest:{rows,conclusions:[{cell:0,value:0,cells:[0],tree}]}};
-  const result=renderSteps(game,move,new WeakMap(),new WeakMap()).children.at(-1);
-  const chain=result.children[1].children.map(row=>row.children.map(part=>part.textContent));
-  assert.deepEqual(chain,[['','A1'],['=','1/2 × (0)'],['=','0']]);
-  assert.match(result.children[2].textContent,/化简/);
+  for(const style of ['core','chain']) {
+    const [original,result,...extra]=renderMove(game,move,[],style).slice(rows.length);
+    assert.equal(original.formula,'−2·A1 = 0',style);
+    assert.match(result.note,/两边同除以 −2/,style);
+    assert.deepEqual(result.refs,[rows.length+1],style);
+    assert.deepEqual(result.chain,[['','A1'],['=','1/2 × (0)'],['=','0']],style);
+    assert.equal(result.safe,true,style);
+    assert.deepEqual(result.signedAreas,[[0],[]],style);
+    assert.equal(extra.length,0,style);
+    if(style==='core') assert.match(result.note,/化简/);
+  }
 
   // 搜索最短证明期间也可能先显示常规线性证明。
   const leaves=tree.factors.map(([index,factor])=>{
@@ -369,7 +419,11 @@ test('真实种子从公开分数等式取整，闭合区域界并回代到 C1',
   assert.deepEqual(isolated.children[1].children.map(row=>row.children.map(part=>part.textContent)),
     [['','A1:B3'],['=','1/2 × (7−C1)'],['≤','⌊1/2 × (7 − 0)⌋'],['=','3']]);
   assert.match(isolated.children[2].textContent,/上界向下取整/);
-  assert.deepEqual(isolated.querySelectorAll('.proof-note [data-equation]').map(ref=>Number(ref.textContent)),[1,4,2,3]);
+  const [originalRef]=isolated.querySelectorAll('.proof-note [data-equation]');
+  const combined=rendered[Number(originalRef.textContent)-1];
+  assert.ok(rendered.indexOf(combined)<rendered.indexOf(isolated));
+  assert.equal(combined.children[1].textContent,'2·A1:B3+C1 = 7');
+  assert.deepEqual(combined.querySelectorAll('.proof-note [data-equation]').map(ref=>Number(ref.textContent)),[1,4,2,3]);
   const fixed=rendered.find(row=>row.children[1].textContent==='A1:B3 = 3');
   const substituted=rendered.find(row=>row.children[1].textContent.startsWith('C1=7−2·A1:B3'));
   assert.ok(fixed && substituted);
@@ -430,6 +484,29 @@ test('已定雷数的等式直接作为结论，保留依据和答案高亮',()=
   const refs=result.querySelectorAll('.proof-note [data-equation]').map(ref=>Number(ref.textContent));
   assert.ok(refs.length && refs.every(ref=>ref<Number(result.children[0].textContent)));
   assert.deepEqual([...previews.get(result).areas[1]],[2,8,14]);
+});
+
+test('推导链直接引用合并后已确定雷数的共享区等式',()=>{
+  const {shortestTree}=require('../engine/shortest-proof')({});
+  const rows=[[[3,4,5,6],2,15],[[1,3,4],2,17],[[0,2,3,4,5],3,18],
+    [[0,2,3,5,6],3,20],[[0,1,2,3,6],3,21]].map(([vs,rhs,source])=>({vs,rhs,source}));
+  const game={board:{w:6,h:5},visible:Array(30).fill(-1)};
+  for(const {source,rhs} of rows) game.visible[source]=rhs;
+  const tree=shortestTree(rows,5,1);
+  const move={shortest:{rows,conclusions:[{cell:5,value:1,cells:[5],tree}]}};
+  const rendered=renderMove(game,move,[],'chain');
+  const shared=rendered.filter(row=>row.formula.replace(/[\s()]/g,'')==='D1+F1=2');
+  assert.equal(shared.length,1);
+  const [original]=shared;
+  assert.match(original.note,/合并同类项/);
+  assert.deepEqual(original.refs,[2,4,1,3,5]);
+  assert.deepEqual(original.formulaTargets,[{label:'D1 + F1',cells:[3,5]}]);
+  const substitution=rendered.find(row=>row.formula.startsWith('F1=(D1 + F1) − D1'));
+  assert.ok(substitution.refs.includes(rendered.indexOf(original)+1));
+  const result=rendered.at(-1);
+  assert.equal(result.formula,'F1 = 1');
+  assert.equal(result.mine,true);
+  assert.deepEqual(result.signedAreas,[[],[5]]);
 });
 
 test('共享区已有精确加权等式时只展示一次，并直接引用它回代',()=>{
