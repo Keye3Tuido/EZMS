@@ -5,21 +5,19 @@ const {runInNewContext} = require('node:vm');
 
 const source = readFileSync(`${__dirname}/../shell/feedback.js`, 'utf8');
 const key = 'ms-sound-mode';
-const vibrationKey = 'ms-vibration-mode';
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-function setup({settings = new Map(), resume, supported = true, storageBlocked = false, device = {}, vibrationSupported = true} = {}) {
-  const listeners = {}, starts = [], stops = [], glides = [], contexts = [], vibrations = [];
+function setup({settings = new Map(), resume, supported = true, storageBlocked = false} = {}) {
+  const listeners = {}, starts = [], stops = [], glides = [], contexts = [];
   function button() {
     return {
       attrs: {}, listeners: {},
       setAttribute(k,v) { this.attrs[k] = v; },
       querySelector() { return this; },
-      closest() { return null; },
       addEventListener(k,f) { this.listeners[k] = f; }
     };
   }
-  const toggle = button(), vibrationToggle = {...button(),hidden:true};
+  const toggle = button();
   class AudioContext {
     state = 'suspended';
     currentTime = 3;
@@ -41,9 +39,8 @@ function setup({settings = new Map(), resume, supported = true, storageBlocked =
       };
     }
   }
-  const feedback = runInNewContext(`${source}\nmakeGameFeedback(toggle, vibrationToggle)`, {
-    toggle, vibrationToggle, window:supported?{AudioContext}:{},
-    navigator:{...device, vibrate:vibrationSupported?duration=>vibrations.push(duration):undefined},
+  const feedback = runInNewContext(`${source}\nmakeGameFeedback(toggle)`, {
+    toggle, window:supported?{AudioContext}:{},
     document:{
       addEventListener(name, f){(listeners[name]??=[]).push(f);}
     },
@@ -56,57 +53,11 @@ function setup({settings = new Map(), resume, supported = true, storageBlocked =
   });
   function dispatch(name,{trusted=true, pointerType='mouse', target={disabled:false}}={}) {
     for(const fn of listeners[name]) fn({isTrusted:trusted,pointerType,target:{closest:selector=>selector.startsWith('button')?target:null}});
-    if(name==='click') target.listeners?.click?.();
+    if(name==='click' && target===toggle) toggle.listeners.click();
   }
   const click = ({handled=false,disabled=false}={}) => dispatch('click',{target:{disabled,closest:()=>handled}});
-  return {feedback,toggle,vibrationToggle,vibrations,contexts,starts,stops,glides,dispatch,click,
-    switchSound:()=>dispatch('click',{target:toggle}),switchVibration:()=>dispatch('click',{target:vibrationToggle})};
+  return {feedback,toggle,contexts,starts,stops,glides,dispatch,click,switchSound:()=>dispatch('click',{target:toggle})};
 }
-
-test('a phone keeps vibration and sound preferences independent across reloads', () => {
-  const options={device:{userAgent:'Mozilla/5.0 (Linux; Android 15) Mobile'},settings:new Map()};
-  const press={isTrusted:true,pointerType:'touch'};
-  const ui=setup(options);
-  assert.equal(ui.vibrationToggle.hidden,false);
-  assert.equal(ui.vibrationToggle.attrs['aria-pressed'],'true');
-  ui.switchSound();
-  ui.feedback.longPress(press);
-  assert.deepEqual(ui.vibrations,[20]);
-  ui.switchVibration();
-  assert.equal(ui.vibrationToggle.attrs['aria-pressed'],'false');
-  ui.feedback.longPress(press);
-  assert.deepEqual(ui.vibrations,[20]);
-  assert.equal(options.settings.get(key),'muted');
-  assert.equal(options.settings.get(vibrationKey),'off');
-
-  const reloaded=setup(options);
-  assert.equal(reloaded.toggle.attrs['aria-pressed'],'false');
-  assert.equal(reloaded.vibrationToggle.attrs['aria-pressed'],'false');
-  reloaded.feedback.longPress(press);
-  assert.deepEqual(reloaded.vibrations,[]);
-  reloaded.switchVibration();
-  reloaded.feedback.longPress(press);
-  assert.deepEqual(reloaded.vibrations,[20]);
-  assert.equal(options.settings.get(key),'muted');
-  assert.equal(options.settings.has(vibrationKey),false);
-});
-
-test('desktop and tablet touch input cannot request phone vibration', () => {
-  const devices=[
-    {userAgent:'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',maxTouchPoints:10},
-    {userAgent:'Mozilla/5.0 (Linux; Android 15) Safari/537.36',userAgentData:{mobile:false}},
-    {userAgent:'Mozilla/5.0 (iPad; CPU OS 18_0) Mobile'},
-  ];
-  for(const device of devices) {
-    const ui=setup({device});
-    assert.equal(ui.vibrationToggle.hidden,true);
-    ui.feedback.longPress({isTrusted:true,pointerType:'touch'});
-    assert.deepEqual(ui.vibrations,[]);
-  }
-  const noApi=setup({device:{userAgentData:{mobile:true}},vibrationSupported:false});
-  assert.equal(noApi.vibrationToggle.hidden,true);
-  assert.doesNotThrow(()=>noApi.feedback.longPress({isTrusted:true,pointerType:'touch'}));
-});
 
 test('sound starts enabled but the page is silent until interaction; the first click is retained', async () => {
   const ui=setup();

@@ -1,41 +1,4 @@
-function isDirectPointer(event) {
-  return event.pointerType==='touch' || event.pointerType==='pen' || event.sourceCapabilities?.firesTouchEvents;
-}
-
-function suppressToolContextMenu(event) {
-  // Canceling a touch context menu makes Android Chromium vibrate at its own long-press threshold.
-  // These non-selectable buttons have no native touch menu to suppress.
-  if(!isDirectPointer(event)) event.preventDefault();
-}
-
-function makeGameFeedback(toggle, vibrationToggle) {
-  const phone = navigator.userAgentData?.mobile === true ||
-    /\b(iPhone|iPod|Windows Phone)\b|\b(Android|HarmonyOS)\b.*\b(Mobile|Phone)\b/i.test(navigator.userAgent);
-  const canVibrate = phone && typeof navigator.vibrate === 'function';
-  const vibrationPreference = 'ms-vibration-mode';
-  let vibrationEnabled = canVibrate;
-  if(canVibrate) {
-    try { vibrationEnabled = localStorage.getItem(vibrationPreference)!=='off'; }
-    catch {}
-    const reflectVibration = ()=>{
-      vibrationToggle.setAttribute('aria-pressed',String(vibrationEnabled));
-      vibrationToggle.title=vibrationEnabled?'关闭长按震动':'开启长按震动';
-    };
-    reflectVibration();
-    vibrationToggle.hidden=false;
-    vibrationToggle.addEventListener('click',()=>{
-      vibrationEnabled=!vibrationEnabled;
-      reflectVibration();
-      try {
-        if(vibrationEnabled) localStorage.removeItem(vibrationPreference);
-        else localStorage.setItem(vibrationPreference,'off');
-      } catch {}
-    });
-  }
-  function longPress(event) {
-    if(vibrationEnabled && event.isTrusted && isDirectPointer(event)) navigator.vibrate(20);
-  }
-
+function makeGameFeedback(toggle) {
   const playing = new WeakMap();
   const ease = 'cubic-bezier(.24,.85,.27,1)';
   const frames = {
@@ -238,5 +201,5 @@ function makeGameFeedback(toggle, vibrationToggle) {
     sound('enabled');
   });
   reflect();
-  return {visual,tile,clearRejection,handoff,sound,longPress};
+  return {visual,tile,clearRejection,handoff,sound};
 }

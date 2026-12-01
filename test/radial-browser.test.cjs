@@ -116,111 +116,75 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
         q('confirmImport').click()`);
       await until(()=>page("!q('seedDialog').open && !q('reasonMenu').disabled"),'测试棋局未载入');
     };
-    await t.test('工具长按动作生效时才震动，松手或滑动取消时不震动',async()=>{
+    await t.test('触屏工具长按在 500 毫秒触发，短按和滑动保持原有行为',async()=>{
       const touch=(type,points=[])=>send('Input.dispatchTouchEvent',{type,touchPoints:points});
       try {
-        await send('Network.setUserAgentOverride',{userAgent:'Mozilla/5.0 (Linux; Android 15) Mobile'});
+        await send('Network.setUserAgentOverride',{userAgent:'Mozilla/5.0 (Linux; Android 14) Mobile'});
         await send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
         await loadGame(undefined,()=>size(320,780));
-        await waitForHits(['soundToggle','vibrationToggle'],'手机反馈开关可点击');
-        assert.equal(await page(`(() => {
-          const sound=q('soundToggle'), vibration=q('vibrationToggle');
-          return sound.nextElementSibling===vibration && sound.offsetTop===vibration.offsetTop;
-        })()`),true);
-        await page(`window.holdFeedback=[];
-          window.holdState=()=>({selectionCleared:q('selectionReadout').hidden,
-            reasonClosed:q('reasonFlower').inert,
-            blue:q('board').querySelector('[data-cell="1"]').ariaLabel.includes('蓝色'),
-            archived:!!q('board').querySelector('.archived-note')});
-          navigator.vibrate=()=>holdFeedback.push(holdState());
+        await waitForHits(['soundToggle'],'音效开关可点击');
+        await page(`window.selectionCleared=()=>q('selectionReadout').hidden;
           q('selectionMenu').click();q('selectionAdd').click();
           q('board').querySelector('[data-cell="1"]').click();
           q('selectionMenu').click()`);
-        assert.deepEqual(await page(`['touch','mouse'].map(pointerType=>q('selectionMenu').dispatchEvent(
-          new PointerEvent('contextmenu',{bubbles:true,cancelable:true,pointerType})))`),[true,false]);
         const point=async id=>{
           const [x,y,hit]=await page(`center('${id}')`);
           assert.equal(hit,id);
           return {x,y};
         };
         const selection=await point('selectionMenu');
-        assert.equal(await page('holdState().selectionCleared'),false);
+        assert.equal(await page('selectionCleared()'),false);
         await touch('touchStart',[selection]);
         await touch('touchEnd');
-        await wait(700);
-        assert.equal(await page('holdState().selectionCleared'),false);
-        assert.deepEqual(await page('holdFeedback'),[]);
-        await page("if(!q('selectionFlower').inert) q('selectionMenu').click()");
+        assert.equal(await page('selectionCleared()'),false);
+        assert.equal(await page("q('selectionFlower').inert"),false,'短按仍打开选区工具');
+        await page("q('selectionMenu').click()");
         await touch('touchStart',[selection]);
         await touch('touchMove',[{x:selection.x-18,y:selection.y}]);
         await wait(700);
         await touch('touchEnd');
-        assert.equal(await page('holdState().selectionCleared'),false);
-        assert.deepEqual(await page('holdFeedback'),[]);
+        assert.equal(await page('selectionCleared()'),false);
 
-        await touch('touchStart',[selection]);
-        await until(()=>page('holdState().selectionCleared'),'长按未清空选区');
-        await touch('touchEnd');
-        assert.deepEqual(await page('holdFeedback.map(state=>state.selectionCleared)'),[true]);
-
-        await touch('touchStart',[selection]);
-        await until(()=>page("!q('selectionMenu').classList.contains('holding')"),'空选区长按未完成');
-        await touch('touchEnd');
-        assert.equal(await page('holdFeedback.length'),1);
+        async function holdTool(id,applied) {
+          assert.equal(await page(`q('${id}').dispatchEvent(new PointerEvent('contextmenu',
+            {bubbles:true,cancelable:true,pointerType:'touch'}))`),false,'工具消化系统长按菜单');
+          await page(`window.toolHoldDelays=[];
+            q('${id}').addEventListener('pointerdown',()=>{
+              const setTimer=window.setTimeout;
+              window.setTimeout=(callback,delay,...args)=>{
+                toolHoldDelays.push(delay);
+                return setTimer(callback,delay,...args);
+              };
+              q('${id}').addEventListener('pointerdown',()=>{window.setTimeout=setTimer;},{once:true});
+            },{capture:true,once:true});`);
+          await touch('touchStart',[await point(id)]);
+          assert.deepEqual(await page('toolHoldDelays'),[500]);
+          assert.equal(await page(`getComputedStyle(q('${id}'),'::after').animationDuration`),'0.5s');
+          await until(()=>page(applied),'长按未生效');
+          await touch('touchEnd');
+        }
+        await holdTool('selectionMenu','selectionCleared()');
+        assert.equal(await page("q('selectionFlower').inert"),true,'长按后松手不应打开选区工具');
         await page("q('reasonMenu').click()");
-        await touch('touchStart',[await point('reasonMenu')]);
-        await until(()=>page('holdState().reasonClosed'),'长按未收起推理工具');
-        await touch('touchEnd');
-        assert.deepEqual(await page('holdFeedback.map(state=>state.reasonClosed)'),[true,true]);
+        await holdTool('reasonMenu',"q('reasonFlower').inert");
 
         await page(`q('markMenu').click();
+          window.inkState=()=>({blue:q('board').querySelector('[data-cell="1"]').ariaLabel.includes('蓝色'),
+            archived:!!q('board').querySelector('.archived-note')});
           for(const [symbol,id] of [['+','archiveMark'],['−','eraseDeduction']]) {
             q('markFlower').querySelector('[data-ink="'+symbol+'"]').id=id;
           }
           q('markFlower').querySelector('[data-ink="ʌ"]').click();
           q('board').querySelector('[data-cell="1"]').click()`);
         await waitForHits(['eraseDeduction','archiveMark','markMenu'],'画笔长按按钮可点击');
-        async function holdMark(id,applied) {
-          assert.equal(await page(`q('${id}').dispatchEvent(new PointerEvent('contextmenu',
-            {bubbles:true,cancelable:true,pointerType:'touch'}))`),true);
-          await touch('touchStart',[await point(id)]);
-          await until(()=>page(applied),'长按记号按钮未生效');
-          await touch('touchEnd');
-        }
-        assert.equal(await page('holdState().blue'),true);
-        await holdMark('eraseDeduction','!holdState().blue');
+        assert.equal(await page('inkState().blue'),true);
+        await holdTool('eraseDeduction','!inkState().blue');
         await page(`q('board').querySelector('[data-cell="1"]').click()`);
-        await holdMark('archiveMark','holdState().archived');
-        await holdMark('markMenu','!holdState().archived');
-        assert.deepEqual(await page('holdFeedback.slice(2).map(({blue,archived})=>[blue,archived])'),
-          [[false,false],[false,true],[false,false]]);
-
-        await touch('touchStart',[await point('vibrationToggle')]);
-        await touch('touchEnd');
-        await until(()=>page("q('vibrationToggle').ariaPressed==='false'"),'震动开关没有关闭');
-        assert.equal(await page("q('soundToggle').ariaPressed"),'true');
-        await page("q('reasonMenu').click()");
-        await touch('touchStart',[await point('reasonMenu')]);
-        await until(()=>page('holdState().reasonClosed'),'关闭震动后长按未生效');
-        await touch('touchEnd');
-        assert.equal(await page('holdFeedback.length'),5);
-
-        await loadGame(undefined,()=>size(320,780));
-        assert.equal(await page("q('vibrationToggle').ariaPressed"),'false','手机刷新后应保留震动偏好');
-        await click('vibrationToggle');
-        assert.equal(await page("q('vibrationToggle').ariaPressed"),'true');
-
-        await send('Network.setUserAgentOverride',{userAgent:''});
-        await loadGame(undefined,()=>size(320,780));
-        assert.equal(await page("q('vibrationToggle').hidden"),true,'窄屏触屏电脑不显示震动开关');
-        await page(`window.vibrations=0;navigator.vibrate=()=>vibrations++;q('reasonMenu').click()`);
-        await touch('touchStart',[await point('reasonMenu')]);
-        await until(()=>page("q('reasonFlower').inert"),'电脑触屏长按未生效');
-        await touch('touchEnd');
-        assert.equal(await page('vibrations'),0);
+        await holdTool('archiveMark','inkState().archived');
+        await holdTool('markMenu','!inkState().archived');
+        assert.equal(await page("q('vibrationToggle')===null"),true);
       } finally {
         await send('Network.setUserAgentOverride',{userAgent:''});
-        await page("localStorage.removeItem('ms-vibration-mode')");
         await send('Emulation.setTouchEmulationEnabled',{enabled:false});
       }
     });

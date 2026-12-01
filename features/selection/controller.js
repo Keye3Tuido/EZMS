@@ -1,6 +1,6 @@
 'use strict';
 
-function makeSelectionController({$,element,proofPreview,makeView,openWorker,totalsWorkerCode,expressionWorkerCode,regionSelection,format,getGame,isEditing,ready,updateAxes,boardButtons,sound,longPress,onPreview,dismissSearchResult,toggleMenu}) {
+function makeSelectionController({$,element,proofPreview,makeView,openWorker,totalsWorkerCode,expressionWorkerCode,regionSelection,format,getGame,isEditing,ready,updateAxes,boardButtons,sound,onPreview,dismissSearchResult,toggleMenu}) {
   const selectionReadout=$('selectionReadout');
   let selectionHistory=regionSelection.history();
   const selectionView=makeView({$,element,proofPreview});
@@ -241,9 +241,8 @@ function makeSelectionController({$,element,proofPreview,makeView,openWorker,tot
         dismissSearchResult();
         clearSelection(true);
         sound('selectionSubtract');
-        longPress(e);
       }
-    },650);
+    },500);
     selectionHold={timer,id:e.pointerId,x:e.clientX,y:e.clientY};
     selectionLauncher.classList.add('holding');
     selectionLauncher.setPointerCapture(e.pointerId);
@@ -255,7 +254,7 @@ function makeSelectionController({$,element,proofPreview,makeView,openWorker,tot
     }
   };
   selectionLauncher.onpointerup=selectionLauncher.onpointercancel=selectionLauncher.onlostpointercapture=stopSelectionHold;
-  selectionLauncher.oncontextmenu=suppressToolContextMenu;
+  selectionLauncher.oncontextmenu=e=>e.preventDefault();
   selectionLauncher.onclick=e=>{
     const blocked=e.detail!==0 && suppressSelectionClick;
     suppressSelectionClick=false;

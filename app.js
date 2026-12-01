@@ -9,7 +9,7 @@
   const readDimensions=makeDimensionsReader({$,dimensionsOk:seeds.dimensionsOk});
   const viewport = $('gameViewport');
   const fullscreen = makeGameFullscreen(viewport, $('fullscreenToggle'), $('fullscreenStatus'));
-  const feedback = makeGameFeedback($('soundToggle'), $('vibrationToggle'));
+  const feedback = makeGameFeedback($('soundToggle'));
   const fields = ['width', 'height', 'minAverage', 'minMultiPercent', 'minPeakClues'];
   let game;
   let editing=false;
@@ -123,7 +123,7 @@
     input.history();
   }
 
-  const input = makeBoardInput({$,icon,inkGlyph,say,sound:feedback.sound,longPress:feedback.longPress,canAct:()=>!!game && !generation.searching && !gameRequests.busy && !round.auto && (editing || ready()),getGame:()=>game,changed:(cells,kind)=>{
+  const input = makeBoardInput({$,icon,inkGlyph,say,sound:feedback.sound,canAct:()=>!!game && !generation.searching && !gameRequests.busy && !round.auto && (editing || ready()),getGame:()=>game,changed:(cells,kind)=>{
     if(game) {
       dismissSearchResult();
       render();
@@ -136,13 +136,11 @@
       showMarks(game,[],false);
       feedback.sound(effect);
     },menu:setRadial,closeReason:()=>showReason(false)});
-  bindProofLauncher({$,showReason,longPress:feedback.longPress,onReset:()=>{
-    const changed=game?.answers || proof.visible || proof.pending || !!proof.highlight || !$('reasonFlower').inert;
+  bindProofLauncher({$,showReason,onReset:()=>{
     if(game) game.answers=false;
     clearHint(false);
     showReason(false);
     controls(); render();
-    return changed;
   }});
   $('markHistory').addEventListener('click',e=>{
     if(e.target.closest('button:not(:disabled)')) dismissSearchResult();
@@ -178,7 +176,7 @@
   const selection=makeSelectionController({$,element,proofPreview,makeView:makeSelectionView,openWorker:openGameWorker,
     totalsWorkerCode:selectionTotalsWorkerCode,expressionWorkerCode:makeSelectionExpressionWorkerCode(makeSelectionExpression,makeProofFormat),
     regionSelection,format,getGame,isEditing,ready,updateAxes:boardView.updateAxes,boardButtons:()=>boardView.buttons,
-    sound:feedback.sound,longPress:feedback.longPress,onPreview:()=>proof.updateProofPreview(),dismissSearchResult,toggleMenu:()=>setRadial('selection',$('selectionFlower').inert)});
+    sound:feedback.sound,onPreview:()=>proof.updateProofPreview(),dismissSearchResult,toggleMenu:()=>setRadial('selection',$('selectionFlower').inert)});
   const {updateSelectionReadout,clearSelection,selectBoardRectangle}=selection;
   bindSeedDialog({$,seeds,getGame,isEditing,controls,prepareGame,verifyDraftExport,positionGame,mount,mountDraft,say,gameRequests,cancelPlayRequest,waitForDraftCheck});
   bindEditorShortcuts({$,document,getGame,isEditing,isBusy:()=>gameRequests.busy,isWriting:()=>input.writing,dismissSearchResult,editCell});

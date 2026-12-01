@@ -97,7 +97,7 @@ dialog[open].is-closing::backdrop { background-color: transparent; }
   dialog[open]::backdrop { background-color: transparent; }
 }
 
-/* The ring shows how long to keep holding. */
-.holding::after { animation: hold-ring 650ms linear forwards; }
+/* The ring shows how long to keep holding. Keep this duration in sync with the tool timers. */
+.holding::after { animation: hold-ring 500ms linear forwards; }
 @property --hold-progress { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
 @keyframes hold-ring { from { --hold-progress: 0deg; } to { --hold-progress: 360deg; } }

@@ -1,6 +1,6 @@
 'use strict';
 
-function bindProofLauncher({$,showReason,onReset,longPress}) {
+function bindProofLauncher({$,showReason,onReset}) {
   const reasonLauncher=$('reasonMenu');
   let reasonHold, suppressReasonClick=false;
   function stopReasonHold(e) {
@@ -16,8 +16,8 @@ function bindProofLauncher({$,showReason,onReset,longPress}) {
       suppressReasonClick=true;
       stopReasonHold();
       if(reasonLauncher.disabled) return;
-      if(onReset()) longPress(e);
-    },650);
+      onReset();
+    },500);
     reasonHold={timer,id:e.pointerId,x:e.clientX,y:e.clientY};
     reasonLauncher.classList.add('holding');
     reasonLauncher.setPointerCapture(e.pointerId);
@@ -32,6 +32,7 @@ function bindProofLauncher({$,showReason,onReset,longPress}) {
     }
   };
   reasonLauncher.onpointerup=reasonLauncher.onpointercancel=reasonLauncher.onlostpointercapture=stopReasonHold;
+  reasonLauncher.oncontextmenu=e=>e.preventDefault();
   reasonLauncher.onclick=e=>{
     const blocked=e.detail!==0 && suppressReasonClick;
     suppressReasonClick=false;
