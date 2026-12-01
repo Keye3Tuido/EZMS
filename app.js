@@ -187,7 +187,7 @@
   const proof=makeProofController({$,element,viewport,reasonView,proofTargets,proofRows,boardView,boardOverlays,feedback,
     getGame,isEditing,canUseDraftTotal,isAuto,getRun:()=>round.run,getSelectionPreview:()=>selection.preview,
     getDefaultSelection:()=>selection.hasWeights?selection.selectionPreview():null,
-    ready,gameRequests,shortestRequests,chainRequests,verification,next:()=>round.next(),
+    ready,gameRequests,shortestRequests,chainRequests,buildChain:buildProofChain,verification,next:()=>round.next(),
     previewNext:()=>round.next(false,shortestRequests.ask,true),stageStep:a=>round.stageStep(a),
     controls,render,renderProof,dismissSearchResult,clearSelection,closeReason:()=>showReason(false),closeInk:()=>input.close(),
     document,makeHoverView:makeProofHoverView,

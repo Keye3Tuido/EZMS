@@ -100,3 +100,15 @@ test('三条线索共同覆盖的区域保留全部共享来源',()=>{
   assert.deepEqual(chain.fact.shared,[0,1,2]);
   assert.deepEqual([...new Set(dependencies(chain.fact).filter(fact=>fact.kind==='clue').map(fact=>fact.row))].sort(),[0,1,2]);
 });
+
+test('回代依赖保留共享域两侧的实际界',()=>{
+  const [trace]=buildProofChain(rows,conclusions);
+  const {fact}=trace;
+  const shared=fact.terms.find(({from})=>from.kind==='settled').from;
+  assert.deepEqual(shared.cells,[2,3]);
+  assert.equal(shared.value,1);
+  assert.equal(shared.lower.side,'low');
+  assert.equal(shared.upper.side,'high');
+  assert.deepEqual([...new Set(dependencies(shared.lower).filter(fact=>fact.kind==='clue').map(fact=>fact.row))],[0]);
+  assert.deepEqual([...new Set(dependencies(shared.upper).filter(fact=>fact.kind==='clue').map(fact=>fact.row))].sort(),[0,1,2]);
+});

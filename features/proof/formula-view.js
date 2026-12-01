@@ -176,13 +176,20 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
     return term;
   }
 
-  function* prepareShortestSteps(game,proof,traces) {
+  function* prepareShortestSteps(game,proof,traces,stepTargets) {
     const list=element('ol','proof-steps');
     list.setAttribute('role','list');
     const {rows}=proof;
     if(rows.length+proof.steps>24) list.classList.add('proof-many-lines');
     const {areaChip,describe,matchesTerms,label}=formulaRegions(game,rows);
     const groups=equivalentGroups(rows);
+    const jointAreas=new Map();
+    const jointFacts=new Set();
+    const subject=(cells,weights,standalone=true)=>{
+      const areas=jointAreas.get(cells);
+      return areas ? areas.flatMap((area,i)=>[i?' + ':'',areaChip(area,weights)])
+        : [areaChip(cells,weights,{standalone})];
+    };
     function line(parts,note,preview,kind) {
       const item=element('li',`proof-line${kind?` conclusion-${kind}`:''}`);
       const id=list.children.length+1;
@@ -236,7 +243,7 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
       return terms.map(([k,vs],i)=>formulaTerm(areaChip,k,vs,weights,i>0 || leadingPlus));
     }
     const combinedEquations=new Map();
-    function writeCombinedEquation({coefficients,rhs,factors}) {
+    function writeCombinedEquation({coefficients,rhs,factors},target) {
       if(factors.length===1 && factors[0][1]===1n) return {number:factors[0][0]+1,reversed:false};
       const ordered=factors.slice().sort(([a],[b])=>a-b);
       const direction=ordered[0][1]<0n?-1n:1n;
@@ -254,7 +261,7 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
         .sort(([a,cellsA],[b,cellsB])=>Number(b>0n)-Number(a>0n) || cellsA[0]-cellsB[0]);
       const preview=signedPreview(terms);
       const singleArea=terms.length===1 && terms[0][0]===1n;
-      const parts=singleArea?[areaChip(terms[0][1],preview.weights,{standalone:true})]
+      const parts=singleArea?subject(jointAreas.has(target) && target.length===terms[0][1].length?target:terms[0][1],preview.weights)
         :terms.length?expression(terms,preview.weights):['0'];
       const displayedFactors=reversed?factors.map(([i,k])=>[i,-k]):factors;
       const number=line([...parts,` = ${reversed?-rhs:rhs}`],
@@ -279,7 +286,7 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
         // 单项等式统一写成区域雷数等于常数，供上下界和回代直接引用。
         const equation=combined.coefficients.get(cells[0])>0n ? combined
           : combineClues(factors.map(([i,k])=>[i,-k]));
-        const {number}=writeCombinedEquation(equation);
+        const {number}=writeCombinedEquation(equation,cells);
         list.children[number-1].classList.add('proof-transfer');
         return {number,exact:true};
       }
@@ -295,7 +302,7 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
       const factor=divisor===1n?'':`1/${divisor} × (`;
       const close=divisor===1n?'':')';
       const upper=side==='high';
-      const formula=[chainRow('',areaChip(cells)),
+      const formula=[chainRow('',...subject(cells,undefined,false)),
         chainRow('=',factor,constant || !terms.length?String(constant):'',...expression,close)];
       if(terms.length) {
         formula.push(chainRow(exact?'=':relation(fact),rounded?(upper?'⌊':'⌈'):'',factor,
@@ -322,26 +329,34 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
       let number, exact=false;
       if(fact.kind==='linear') {
         const result=writeLinearBound(fact);
+        if(jointFacts.has(fact)) result.exact=true;
         writtenFacts.set(fact,result);
         return result;
       }
       const region=describe(fact.cells);
-      const area=areaChip(fact.cells,undefined,{region,standalone:true});
+      const area=subject(fact.cells);
       if(fact.kind==='settled') {
         const {lower,upper}=fact;
+        if(jointFacts.has(fact) && (lower.kind==='capacity' || upper.kind==='capacity')) {
+          const bound=lower.kind==='capacity'?upper:lower;
+          jointAreas.set(bound.cells,jointAreas.get(fact.cells));
+          const result={...writeFact(bound),exact:true};
+          writtenFacts.set(fact,result);
+          return result;
+        }
         const direct=[lower,upper].find(isExactSingleTermLinear);
         if(direct) {
           const result=writeFact(direct);
           writtenFacts.set(fact,result);
           return result;
         }
-        // 同一加权式代入同一组已定值时，上下界共用一条等式。
-        const sameEquation=lower.kind==='linear' && upper.kind==='linear' &&
-          lower.factors===upper.factors && !lower.rounded && !upper.rounded;
+        // 同一式子代入同一组已定值时，上下限共用一条等式。
+        const sameEquation=lower.kind===upper.kind && (lower.kind==='bound' ||
+          lower.kind==='linear' && lower.factors===upper.factors && !lower.rounded && !upper.rounded);
         const sameInputs=sameEquation && lower.terms.length===upper.terms.length &&
-          lower.terms.every(({from,coefficient},i)=>{
+          lower.terms.every(({from,coefficient,sign},i)=>{
             const input=upper.terms[i];
-            return from===input.from && coefficient===input.coefficient;
+            return from===input.from && coefficient===input.coefficient && sign===input.sign;
           });
         if(sameInputs) {
           const result=writtenFacts.get(upper)??writeFact(lower);
@@ -355,7 +370,7 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
         const natural=bounds.find(bound=>bound.kind==='capacity');
         const basis=natural?['由 ',...references(refs),` 与格数给出的${natural.side==='high'?'上界':'下界'} ${natural.value}，`]
           : ['由 ',...references(refs),'，'];
-        number=line([area,` = ${fact.value}`],
+        number=line([...area,` = ${fact.value}`],
           [...basis,fact.shared.length>1?'共享区的上下界相同，可以沿相邻线索回代。':'区域的上下界相同，得到确切雷数。'],proofPreview([[],[],[],fact.cells]));
         list.children[number-1].classList.add('proof-transfer');
         exact=true;
@@ -378,7 +393,7 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
         const positive=terms.filter(term=>term.sign>0).flatMap(({from})=>from.cells);
         const negative=terms.filter(term=>term.sign<0).flatMap(({from})=>from.cells);
         const preview=proofPreview([[],positive,negative]);
-        const formula=[chainRow('',area)];
+        const formula=[chainRow('',...area)];
         if(!exact || !matchesTerms(region,terms)) {
           const expression=terms.flatMap(({sign,from},i)=>[sign<0?' − ':i?' + ':'',areaChip(from.cells)]);
           formula.push(chainRow('=',...expression));
@@ -387,7 +402,7 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
         number=line(formula,note,preview);
         list.children[number-1].classList.add('proof-transfer');
       }
-      const result={number,exact};
+      const result={number,exact:exact || jointFacts.has(fact)};
       writtenFacts.set(fact,result);
       return result;
     }
@@ -423,6 +438,50 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
         return line(differenceFormula(parts,rows[left].rhs,rows[right].rhs,reversed?-rhs:rhs),
           ['式 ',equationNumber(left+1),' 减去 ',equationNumber(right+1),'，消去两条线索的公共区。'],preview);
       });
+    }
+    let actionable;
+    function writeDirectDifference({positive,negative,rhs,rows:[left,right]}) {
+      actionable??=stepTargets
+        ? [new Set(stepTargets.safe),new Set(stepTargets.mines)]
+        : [0,1].map(value=>new Set(proof.conclusions.flatMap(goal=>goal.value===value?goal.cells:[])));
+      const mines=positive.filter(cell=>actionable[1].has(cell));
+      const safe=negative.filter(cell=>actionable[0].has(cell));
+      const full=mines.length===positive.length && safe.length===negative.length;
+      const both=positive.length && negative.length;
+      function operand(cells) {
+        const set=new Set(cells);
+        const areas=groups.filter(group=>set.has(group[0]));
+        if(areas.length===1) return [areaChip(cells,undefined,{standalone:!both})];
+        const terms=areas.flatMap((area,i)=>[i?' + ':'',areaChip(area)]);
+        return both?['(',...terms,')']:terms;
+      }
+      const parts=both?[...operand(positive),' − ',...operand(negative)]:operand(positive.length?positive:negative);
+      const boundary=both?'前项达到格数上界，后项达到下界 0':positive.length?'达到格数上界':'差为 0';
+      const note=[boundary];
+      if(full) note.push(both?'，故前项每格都有雷，后项每格都安全。':positive.length?'，其中每格都有雷。':'，其中每格都安全。');
+      else {
+        note.push('。');
+        if(mines.length) note.push(' 本步确认 ',areaChip(mines,undefined,{standalone:true}),' 有雷。');
+        if(safe.length) note.push(' 本步确认 ',areaChip(safe,undefined,{standalone:true}),' 安全。');
+      }
+      // 单侧全安全时写成非负区域本身等于 0。
+      if(!positive.length) [left,right]=[right,left];
+      const formula=differenceFormula(parts,rows[left].rhs,rows[right].rhs,rhs);
+      const terms=[{sign:1,from:{cells:rows[left].vs}},{sign:-1,from:{cells:rows[right].vs}}];
+      if(both || !matchesTerms(describe(positive.length?positive:negative),terms)) {
+        const clue=i=>{
+          const {vs,source}=rows[i];
+          return source<0 || vs.length===1?areaChip(vs)
+            : chip(game,vs,format.coordinate(source,game.board.w),{clueRegion:true,focusCell:source});
+        };
+        formula.splice(1,0,chainRow('=',clue(left),' − ',clue(right)));
+      }
+      const number=line(formula,['式 ',equationNumber(left+1),' 减去 ',equationNumber(right+1),
+        '，消去公共区。',...note],proofPreview([[],positive,negative]));
+      const item=list.children[number-1];
+      item.classList.add('proof-transfer');
+      if(mines.length) item.classList.add('conclusion-mine');
+      if(safe.length) item.classList.add('conclusion-safe');
     }
     function equalRegions(left,right,delta,note) {
       const {parts,preview}=regionDifference(left,right,delta<0);
@@ -474,10 +533,10 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
       } else {
         const {fact}=trace;
         const {number,exact}=writeFact(fact);
-        if(exact && fact.kind!=='clue' && fact.cells.length===cells.length && cells.every(cell=>fact.cells.includes(cell))) {
+        if(trace.joint || fact.kind!=='clue' && fact.cells.length===cells.length && cells.every(cell=>fact.cells.includes(cell))) {
           const item=list.children[number-1];
           item.classList.add(`conclusion-${kind}`);
-          item.children[2].append(' ',result);
+          item.children[2].append(exact?' ':' 与格数界相合，',result);
           const [,positive,negative]=proofRows.get(item).areas;
           if(!positive.size && !negative.size) proofRows.set(item,preview);
           return;
@@ -487,17 +546,70 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
       }
       line([areaChip(cells,undefined,{standalone:true}),` = ${value*cells.length}`],note,preview,kind);
     }
+    function groupTerms(coefficients) {
+      const weights=new Map(coefficients);
+      const remainingGroups=groups.map(group=>group.filter(cell=>weights.has(cell)));
+      return format.terms(coefficients,remainingGroups).map(({coefficient,cells})=>[coefficient,cells]);
+    }
+    function regionBound(cells,side,conditions) {
+      const region=new Set(cells), bounds=new Map();
+      // 分类条件来自互不相交的变量组。同组多次收紧时只取最强界。
+      for(const condition of conditions) {
+        if(condition.side!==side || !condition.cells.every(v=>region.has(v))) continue;
+        const key=condition.cells.join(','), old=bounds.get(key);
+        if(!old || (side==='low'?condition.value>old.value:condition.value<old.value)) bounds.set(key,condition);
+      }
+      let value=side==='low'?0:cells.length;
+      for(const bound of bounds.values()) value+=bound.value-(side==='low'?0:bound.cells.length);
+      return value;
+    }
+    function boundInputs(terms,resultSide,conditions) {
+      return terms.map(([coefficient,cells])=>{
+        const side=(resultSide==='low')===(coefficient>0n)?'low':'high';
+        return {coefficient,value:regionBound(cells,side,conditions)};
+      });
+    }
+    function isolate(cert,rhs,target,conditions,side,excludedCell) {
+      const coefficient=cert.coefficients.get(target[0])??0n;
+      if(!coefficient) return null;
+      const direction=coefficient>0n?1n:-1n;
+      const divisor=jointAreas.has(target)?target.reduce((smallest,v)=>{
+        const weight=direction*cert.coefficients.get(v);
+        return weight<smallest?weight:smallest;
+      },direction*coefficient):direction*coefficient;
+      const constant=direction*rhs;
+      const targetSet=new Set(target);
+      // 每个目标格在左侧保留同样的权重，多出的部分移到右侧取界。
+      const terms=groupTerms([...cert.coefficients].filter(([v])=>v!==excludedCell)
+        .map(([v,k])=>[v,(targetSet.has(v)?divisor:0n)-direction*k]).filter(([,k])=>k));
+      const preview=signedPreview(terms);
+      const factor=divisor===1n?'':`1/${divisor} × (`;
+      const close=divisor===1n?'':')';
+      const formula=[chainRow('',...subject(target)),
+        chainRow('=',factor,String(constant),...expression(terms,preview.weights,true),close)];
+      const bounds=boundInputs(terms,side,conditions);
+      const limit=bounds.reduce((sum,{coefficient,value})=>sum+coefficient*BigInt(value),constant);
+      const rounded=limit%divisor!==0n;
+      const upper=side==='high';
+      const quotient=limit/divisor;
+      const result=rounded && (upper?limit<0n:limit>0n)?quotient+(upper?-1n:1n):quotient;
+      if(!bounds.length) {
+        // 分数等式中的常数不参与放缩。整数取整在排除假设时单独说明。
+        if(rounded) return {formula,preview,roundedResult:result};
+        if(divisor!==1n) formula.push(chainRow('=',String(result)));
+        return {formula,preview,exact:true,terms};
+      }
+      const values=bounds.map(({coefficient:k,value})=>`${k<0n?'−':'+'} ${(k<0n?-k:k)*BigInt(value)}`);
+      formula.push(chainRow(relation({side}),rounded?(upper?'⌊':'⌈'):'',factor,[constant,...values].join(' '),close,rounded?(upper?'⌋':'⌉'):''));
+      formula.push(chainRow('=',String(result)));
+      return {formula,preview,terms};
+    }
     function* renderConclusion({cell,cells,value,tree}) {
       const conclusion=()=>[areaChip([cell]),` = ${value}`];
       const preview=proofPreview([[],value?[]:cells,value?cells:[]]);
       const kind=value?'mine':'safe';
       const assumption=`${format.coordinate(cell,game.board.w)} = ${1-value}`;
       const describe=conditions=>[assumption,...conditions.map(({cells,side,value})=>`${label(cells)} ${relation({side})} ${value}`)].join('，');
-      function groupTerms(coefficients) {
-        const weights=new Map(coefficients);
-        const remainingGroups=groups.map(group=>group.filter(cell=>weights.has(cell)));
-        return format.terms(coefficients,remainingGroups).map(({coefficient,cells})=>[coefficient,cells]);
-      }
       function certificate(node) {
         const combined=combineClues(node.factors);
         const remaining=[...combined.coefficients].filter(([v])=>v!==cell);
@@ -513,59 +625,11 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
         const reference={...original,reversed:original.reversed!==cert.reflected};
         return equationOperation(reference,`代入假设后要求等于 ${cert.reflected?-rhs:rhs}，与`);
       }
-      function regionBound(cells,side,conditions) {
-        const region=new Set(cells), bounds=new Map();
-        // 分类条件来自互不相交的变量组。同组多次收紧时只取最强界。
-        for(const condition of conditions) {
-          if(condition.side!==side || !condition.cells.every(v=>region.has(v))) continue;
-          const key=condition.cells.join(','), old=bounds.get(key);
-          if(!old || (side==='low'?condition.value>old.value:condition.value<old.value)) bounds.set(key,condition);
-        }
-        let value=side==='low'?0:cells.length;
-        for(const bound of bounds.values()) value+=bound.value-(side==='low'?0:bound.cells.length);
-        return value;
-      }
-      function boundInputs(terms,resultSide,conditions) {
-        return terms.map(([coefficient,cells])=>{
-          const side=(resultSide==='low')===(coefficient>0n)?'low':'high';
-          return {coefficient,value:regionBound(cells,side,conditions)};
-        });
-      }
-      function isolate(cert,rhs,target,conditions,side,excludeAssumedCell=false) {
-        const coefficient=cert.coefficients.get(target[0])??0n;
-        if(!coefficient) return null;
-        const direction=coefficient>0n?1n:-1n;
-        const divisor=direction*coefficient, constant=direction*rhs;
-        const targetSet=new Set(target);
-        const terms=groupTerms([...cert.coefficients].filter(([v])=>!targetSet.has(v) && !(excludeAssumedCell && v===cell))
-          .map(([v,k])=>[v,-direction*k]));
-        const preview=signedPreview(terms);
-        const factor=divisor===1n?'':`1/${divisor} × (`;
-        const close=divisor===1n?'':')';
-        const formula=[chainRow('',areaChip(target,undefined,{standalone:true})),
-          chainRow('=',factor,String(constant),...expression(terms,preview.weights,true),close)];
-        const bounds=boundInputs(terms,side,conditions);
-        const limit=bounds.reduce((sum,{coefficient,value})=>sum+coefficient*BigInt(value),constant);
-        const rounded=limit%divisor!==0n;
-        const upper=side==='high';
-        const quotient=limit/divisor;
-        const result=rounded && (upper?limit<0n:limit>0n)?quotient+(upper?-1n:1n):quotient;
-        if(!bounds.length) {
-          // 分数等式中的常数不参与放缩。整数取整在排除假设时单独说明。
-          if(rounded) return {formula,preview,roundedResult:result};
-          if(divisor!==1n) formula.push(chainRow('=',String(result)));
-          return {formula,preview,exact:true};
-        }
-        const values=bounds.map(({coefficient:k,value})=>`${k<0n?'−':'+'} ${(k<0n?-k:k)*BigInt(value)}`);
-        formula.push(chainRow(relation({side}),rounded?(upper?'⌊':'⌈'):'',factor,[constant,...values].join(' '),close,rounded?(upper?'⌋':'⌉'):''));
-        formula.push(chainRow('=',String(result)));
-        return {formula,preview};
-      }
       function* emit(node,conditions,root=false) {
         yield;
         if(!node.cells) {
           const cert=certificate(node);
-          const original=writeCombinedEquation(cert);
+          const original=writeCombinedEquation(cert,root?cells:undefined);
           const context=describe(conditions);
           if(root) {
             const coefficient=cert.coefficients.get(cell)??0n;
@@ -614,7 +678,7 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
           const [witness,rest]=rejectsLower?[node.lower,node.upper]:[node.upper,node.lower];
           const cert=certificate(witness);
           const original=writeCombinedEquation(cert);
-          const isolated=isolate(cert,witness.rhs,node.cells,conditions,kept.side,true);
+          const isolated=isolate(cert,witness.rhs,node.cells,conditions,kept.side,cell);
           if(isolated) {
             let inference='雷数是整数，因此';
             if(isolated.exact) inference='化简可得';
@@ -636,15 +700,90 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
       }
       yield* emit(tree,[],true);
     }
+    function renderJointBounds({cells,value,tree}) {
+      const combined=combineClues(tree.factors);
+      const original=writeCombinedEquation(combined,cells);
+      const side=value?'low':'high';
+      const isolated=isolate(combined,combined.rhs,cells,[],side);
+      const bounds=isolated.terms.map(([,area])=>line(['0 ≤ ',areaChip(area),` ≤ ${area.length}`],
+        ['按区域格数取界。'],proofPreview([[],[],[],area])));
+      const note=['合并区域界，由式 ',...equationOperation(original,'移项')];
+      if(bounds.length) note.push('，代入 ',...references(bounds),' 的上下限');
+      note.push(value?'，全部为雷。':'，全部安全。');
+      const preview=isolated.preview.cells.size?isolated.preview:proofPreview([[],value?[]:cells,value?cells:[]]);
+      const number=line(isolated.formula,note,preview,value?'mine':'safe');
+      list.children[number-1].classList.add('proof-transfer');
+    }
+    const joined=new Map();
+    const indicesByTrace=new Map();
+    for(const [i,trace] of (traces??[]).entries()) if(trace?.joint) {
+      if(!indicesByTrace.has(trace)) indicesByTrace.set(trace,[]);
+      indicesByTrace.get(trace).push(i);
+    }
+    if(proof.conclusions.length>1) {
+      const {conclusions}=proof;
+      const goalByCell=new Map();
+      for(const [i,goal] of conclusions.entries()) for(const cell of goal.cells) goalByCell.set(cell,i);
+      for(const [i,goal] of conclusions.entries()) {
+        if(joined.has(i) || traces?.[i]?.kind==='difference' || !goal.tree?.factors) continue;
+        yield;
+        const {coefficients,rhs}=combineClues(goal.tree.factors);
+        const coefficient=coefficients.get(goal.cell);
+        if(!coefficient) continue;
+        const direction=coefficient>0n?1n:-1n;
+        let extreme=0n;
+        for(const k of coefficients.values()) {
+          const weight=direction*k;
+          if(goal.value?weight>0n:weight<0n) extreme+=weight;
+        }
+        // 离开格数边界会损失该格的权重，超过余量的同号格可一起确定。
+        const slack=goal.value?extreme-direction*rhs:direction*rhs-extreme;
+        if(slack<0n) continue;
+        const indices=new Set();
+        for(const [cell,k] of coefficients) {
+          const i=goalByCell.get(cell);
+          if(direction*k>slack && i!==undefined && !joined.has(i) && conclusions[i].value===goal.value) indices.add(i);
+        }
+        const matching=[...indices].filter(i=>conclusions[i].cells.every(cell=>direction*(coefficients.get(cell)??0n)>slack))
+          .sort((a,b)=>a-b);
+        if(matching.length<2 || !matching.includes(i)) continue;
+        // 完整覆盖并扩大已有的推导链结论时，才替换它。
+        const matched=new Set(matching);
+        if(matching.some(i=>{
+          if(traces?.[i]?.kind==='difference') return true;
+          const existing=indicesByTrace.get(traces?.[i]);
+          return existing && (existing.length===matching.length || existing.some(j=>!matched.has(j)));
+        })) continue;
+        const areas=matching.map(i=>conclusions[i].cells), cells=areas.flat();
+        jointAreas.set(cells,areas);
+        joined.set(matching[0],{...goal,cells});
+        for(const i of matching.slice(1)) joined.set(i,null);
+      }
+    }
+    for(const [trace,indices] of indicesByTrace) if(!joined.has(indices[0])) {
+      jointAreas.set(trace.fact.cells,indices.map(i=>proof.conclusions[i].cells));
+      jointFacts.add(trace.fact);
+    }
+    const renderedTraces=new Set();
     for(const [i,conclusion] of proof.conclusions.entries()) {
       yield;
-      if(traces?.[i]) renderTransfer(conclusion,traces[i]);
-      else if(traces) {
-        const {cells,value}=conclusion;
-        line([areaChip(cells,undefined,{standalone:true}),` = ${value*cells.length}`],
-          '未找到正向推导链。可切换到「核心」查看证明。',
-          proofPreview([[],value?[]:cells,value?cells:[]]),value?'mine':'safe');
-      } else yield* renderConclusion(conclusion);
+      const trace=traces?.[i];
+      if(joined.has(i)) {
+        const whole=joined.get(i);
+        if(whole) {
+          if(traces) renderJointBounds(whole);
+          else yield* renderConclusion(whole);
+        }
+      } else if(trace?.kind==='difference') {
+        if(renderedTraces.has(trace)) continue;
+        renderedTraces.add(trace);
+        writeDirectDifference(trace);
+      } else if(trace?.joint) {
+        if(renderedTraces.has(trace)) continue;
+        renderedTraces.add(trace);
+        renderTransfer({...conclusion,cells:trace.fact.cells},trace);
+      } else if(trace) renderTransfer(conclusion,trace);
+      else yield* renderConclusion(conclusion);
     }
     return list;
   }
@@ -729,24 +868,35 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
           ['由 ',equationNumber(sourceId),`，正项至多为 ${constant}，减项非负，故为 0`],[sourceId]);
       }
     }
-    function appendIsolation(raw,sign,rhs,cells,value,sourceId) {
+    function appendIsolation(raw,sign,rhs,areas,value,sourceId) {
+      const cells=areas.flat();
       const {divisor,constant,terms,relation,bound,limit}=format.isolateConclusion(raw,sign,rhs,cells,value);
       const isolated=format.terms(terms,groups.map(group=>group.filter(v=>!cells.includes(v))));
       const comparisonPreview=signedProofPreview(isolated);
       const targetWeights=new Map(cells.map(v=>[v,divisor]));
       const factor=divisor===1?'':`1/${divisor} × `;
       const formula=element('div','formula formula-chain');
-      const exactLimit=limit%divisor===0?String(limit/divisor):`${limit}/${divisor}`;
-      appendChainRow(formula,'',areaChip(cells,targetWeights,{standalone:true}));
-      appendChainRow(formula,relation,`${factor}(${constant}`,...termElements(isolated,comparisonPreview.weights,true),')');
+      const fractional=limit%divisor!==0;
+      const exactLimit=fractional?`${limit}/${divisor}`:String(limit/divisor);
+      const roundSum=areas.length>1 && fractional;
+      const roundingOpen=value?'⌈':'⌊', roundingClose=value?'⌉':'⌋';
+      const roundedLimit=()=>String(value?Math.ceil(limit/divisor):Math.floor(limit/divisor));
+      appendChainRow(formula,'',...areas.flatMap((area,i)=>[i?' + ':'',areaChip(area,targetWeights,{standalone:areas.length===1})]));
+      if(roundSum && !isolated.length) {
+        appendChainRow(formula,bound,`${roundingOpen}${exactLimit}${roundingClose}`);
+        appendChainRow(formula,'=',roundedLimit());
+      } else {
+        appendChainRow(formula,relation,`${factor}(${constant}`,...termElements(isolated,comparisonPreview.weights,true),')');
+      }
       if(isolated.length) {
         const substitutions=isolated.map(({coefficient,cells})=>{
           const count=(coefficient>0)===(value===0)?cells.length:0;
           return `${coefficient<0?'−':'+'} ${Math.abs(coefficient)*count}`;
         });
-        appendChainRow(formula,bound,`${factor}(${[constant,...substitutions].join(' ')})`);
-        appendChainRow(formula,'=',exactLimit);
-      } else {
+        const calculation=`${factor}(${[constant,...substitutions].join(' ')})`;
+        appendChainRow(formula,bound,roundSum?`${roundingOpen}${calculation}${roundingClose}`:calculation);
+        appendChainRow(formula,'=',roundSum?roundedLimit():exactLimit);
+      } else if(!roundSum) {
         appendChainRow(formula,relation==='='?'=':bound,exactLimit);
       }
       appendDerived(formula,value?'mine':'safe',comparisonPreview,
@@ -773,8 +923,9 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
       const preview=signedProofPreview(terms), {weights}=preview;
       const mixed=sign==='=' && constant>0 && terms.some(t=>t.coefficient>0) && terms.some(t=>t.coefficient<0);
       const positiveCapacity=terms.reduce((sum,{coefficient,cells})=>sum+Math.max(0,coefficient)*cells.length,0);
-      // When the positive side is at capacity, the subtracted side has to be zero.
-      const mixedConclusion=mixed && fresh.length>0 && positiveCapacity===constant;
+      // 不同权重先移项，使结论左侧每格只计一次。
+      const mixedConclusion=mixed && fresh.length>0 && positiveCapacity===constant &&
+        new Set(terms.map(({coefficient})=>coefficient)).size===2;
       const isolate=!mixedConclusion && fresh.some(([v])=>Math.abs(weights.get(v))>1);
       const expanded=mixedConclusion || isolate;
       const line=element('li','proof-line'), formula=element('div','formula');
@@ -815,9 +966,13 @@ function makeProofRenderer({element,format,equivalentGroups,proofTargets,proofRo
           const targetTerms=sameValue.map(([v])=>[v,weights.get(v)]);
           const targetCells=new Set(targetTerms.map(([v])=>v));
           const targetGroups=groups.map(group=>group.filter(v=>targetCells.has(v)));
-          for(const {cells} of format.terms(targetTerms,targetGroups)) {
-            appendIsolation(raw,sign,rhs,cells,value,id);
+          const bySign=new Map();
+          for(const {cells,coefficient} of format.terms(targetTerms,targetGroups)) {
+            const direction=Math.sign(coefficient);
+            if(!bySign.has(direction)) bySign.set(direction,[]);
+            bySign.get(direction).push(cells);
           }
+          for(const areas of bySign.values()) appendIsolation(raw,sign,rhs,areas,value,id);
         }
       }
       const ref={id,reflected,exact:comparison==='=',flipped};

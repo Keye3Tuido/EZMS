@@ -178,6 +178,67 @@ test('最短推导独立渲染整数界和结论，共用线索前提',()=>{
   assert.equal(conclusion[3].children[1].textContent,'2');
 });
 
+for(const value of [0,1]) for(const style of ['core','chain']) {
+  test(`${style} 把达到边界的独立区域合成一条${value?'全雷':'全安全'}结论`,()=>{
+    const {shortestTree}=require('../engine/shortest-proof')({});
+    // A1 + C1 − G1 = −1 或 2。第三条线索让 A1 与 C1 属于不同的等价组。
+    const rows=[[[0,2,4,5],value?3:1],[[4,5,6],value?1:2],[[0,3],1]]
+      .map(([vs,rhs],i)=>({vs,rhs,source:i+7}));
+    const game={board:{w:10,h:1},visible:[...Array(7).fill(-1),...rows.map(row=>row.rhs)]};
+    const conclusions=[[0,value],[2,value],[6,1-value]].map(([cell,value])=>
+      ({cell,cells:[cell],value,tree:shortestTree(rows,cell,value)}));
+    const rendered=renderMove(game,{shortest:{rows,conclusions}},[],style);
+    const results=rendered.filter(row=>value?row.mine:row.safe);
+    assert.equal(results.length,1);
+    const [joint]=results;
+    const merged=[{label:'A1',cells:[0]},{label:'C1',cells:[2]}];
+    if(style==='core') {
+      assert.deepEqual(joint.chain[0],['','A1 + C1']);
+      assert.deepEqual(joint.chain.at(-1),['=',String(2*value)]);
+      assert.deepEqual(joint.formulaTargets.slice(0,2),merged);
+    } else {
+      assert.equal(rendered.length,rows.length+1);
+      assert.deepEqual(joint.chain[0],['',value?'(A1 + C1) − G1':'G1 − (A1 + C1)']);
+      assert.deepEqual(joint.chain.at(-1),['=',value?'2':'1']);
+      assert.deepEqual(joint.formulaTargets.slice(value?0:1,value?2:3),merged);
+    }
+    assert.ok(joint.refs.length);
+    assert.equal(rendered.filter(row=>value?row.safe:row.mine).length,1);
+  });
+}
+
+for(const style of ['quick','core','chain']) {
+  test(`${style} 用同一条连等式显示不同系数的必雷格`,()=>{
+    const game=seeds.decode(':=t?[');
+    const hint=style==='quick'?engine.hint:engine.shortestHint;
+    const {move}=hint(game.board,game.visible,[],game.flags);
+    const results=renderMove(game,move,[],style).filter(row=>row.mine);
+    assert.equal(results.length,1);
+    const [joint]=results;
+    assert.equal(joint.chain[0][0],'');
+    assert.deepEqual(joint.chain[0][1].split(' + ').sort(),['A1','D3','D4']);
+    assert.deepEqual(joint.formulaTargets.slice(0,3).flatMap(({cells})=>cells).sort((a,b)=>a-b),[0,11,15]);
+    assert.match(joint.chain[1][1],/4\s*[−-]\s*D4/);
+    assert.match(joint.chain[2][1],/4 − 1/);
+    assert.deepEqual(joint.chain.at(-1),['=','3']);
+  });
+
+  test(`${style} 用不加权的和显示不同系数的安全格`,()=>{
+    const game=seeds.decode(':.?RG');
+    const hint=style==='quick'?engine.hint:engine.shortestHint;
+    const {move}=hint(game.board,game.visible,[],game.flags);
+    const rendered=renderMove(game,move,[],style);
+    const results=rendered.filter(row=>row.safe);
+    assert.equal(results.length,1);
+    const [joint]=results;
+    assert.deepEqual(joint.chain[0][1].split(' + ').sort(),['A1:C1','A2','D1']);
+    assert.deepEqual(joint.formulaTargets.slice(0,3).flatMap(({cells})=>cells).sort((a,b)=>a-b),[0,2,3,4]);
+    assert.deepEqual(joint.chain[2][0],'≤');
+    assert.deepEqual(joint.chain.at(-1),['=','0']);
+    assert.equal(rendered.filter(row=>row.mine).length,1);
+  });
+}
+
 test('核心反证在原式和比较式都已转正时直接引用原式',()=>{
   const {shortestTree}=require('../engine/shortest-proof')({});
   const rows=[{vs:[0,4,5,6,7],rhs:3,source:9},{vs:[0,2],rhs:1,source:11},
@@ -283,7 +344,7 @@ test('推导链展示区域式、相依步骤及结论，区域标签可联动�
   const transfers=rendered.filter(row=>row.classes.has('proof-transfer'));
   assert.ok(transfers.length>=3);
   assert.ok(transfers.some(row=>row.querySelectorAll('.proof-note [data-equation]').length));
-  assert.ok(transfers.flatMap(row=>row.children[1].children.flatMap(part=>part.children.flatMap(entry=>entry.children)))
+  assert.ok(transfers.flatMap(row=>[...row.children[1].children,...row.children[1].children.flatMap(part=>part.children.flatMap(entry=>entry.children))])
     .some(chip=>String([...targets.get(chip)?.cells??[]])==='2,3'));
   assert.equal(rendered.at(-1).classes.has('conclusion-mine'),true);
 });
@@ -304,29 +365,25 @@ test('推导链整行保留完整正项与重叠的减项，公式项仍可单�
   assert.deepEqual(expression.children.map(chip=>[...targets.get(chip).cells]),[[0,2,6,7],[0,6]]);
 });
 
-test('推导链逐行代入数值，精确代入用等号，按界代入用不等号',()=>{
+test('推导链把单侧或双侧的直接差式本身标为结论',()=>{
   const game={board:{w:4,h:2},visible:[-1,-1,-1,-1,1,1,2,2]};
-  function transfers(rows) {
-    const move={shortest:{rows,conclusions:[{cell:0,value:0,cells:[0]}]}};
-    return renderSteps(game,move,new WeakMap(),new WeakMap(),[],'chain').children
-      .filter(row=>row.classes.has('proof-transfer'));
+  function render(rows) {
+    return renderMove(game,{shortest:{rows,conclusions:[{cell:0,value:0,cells:[0]}]}},[],'chain').slice(rows.length);
   }
-  function formula(row) {
-    return row.children[1].children.map(part=>part.children.map(cell=>cell.textContent));
-  }
-  const [exact]=transfers([{vs:[0,1],rhs:1,source:4},{vs:[1],rhs:1,source:5}]);
-  assert.deepEqual(formula(exact),[['','A1'],['=','A2 − B1'],['=','1 − 1'],['=','0']]);
-  assert.match(exact.children[2].textContent,/代入等式/);
-  assert.deepEqual(exact.querySelectorAll('.proof-note [data-equation]').map(ref=>Number(ref.textContent)),[1,2]);
+  const exact=render([{vs:[0,1],rhs:1,source:4},{vs:[1],rhs:1,source:5}]);
+  assert.deepEqual(exact.map(row=>row.chain),[[['','A1'],['=','A2 − B1'],['=','1 − 1'],['=','0']]]);
+  assert.deepEqual(exact[0].refs,[1,2]);
+  assert.equal(exact[0].safe,true);
 
-  const bounded=transfers([{vs:[0,1,2],rhs:1,source:4},{vs:[1,2,3],rhs:2,source:6}]);
-  assert.deepEqual(bounded.filter(row=>row.children[1].classes.has('formula-chain')).map(row=>formula(row).slice(2)),[
-    [['≥','2 − 1'],['=','1']],
-    [['≤','1 − 0'],['=','1']],
-    [['=','1 − 1'],['=','0']],
-  ]);
-  assert.match(bounded[2].children[2].textContent,/上下界相同/);
-  assert.match(bounded.at(-1).children[2].textContent,/共享区 B1:C1 的已定雷数 1 代入/);
+  const mixed=render([{vs:[0,1,2],rhs:1,source:4},{vs:[1,2,3],rhs:2,source:6}]);
+  assert.equal(mixed.length,1);
+  assert.deepEqual(mixed[0].chain,[['','D1 − A1'],['=','C2 − A2'],['=','2 − 1'],['=','1']]);
+  assert.deepEqual(mixed[0].refs,[2,1]);
+  assert.equal(mixed[0].mine,false);
+  assert.equal(mixed[0].safe,true);
+  assert.deepEqual(mixed[0].signedAreas,[[3],[0]]);
+  assert.deepEqual(mixed[0].formulaTargets.slice(0,2).map(({cells})=>cells),[[3],[0]]);
+  assert.match(mixed[0].note,/本步确认 A1 安全/);
 });
 
 test('推导链展示两条相反的共享区比较、闭合关系及回代',()=>{
@@ -546,7 +603,9 @@ test('共享区已有精确加权等式时只展示一次，并直接引用它�
   const rows=[[[2,4,6,7,8,9],3],[[0,2,3,4,6,7,9],3],[[0,1,3,8],1],
     [[2,3,7,8],2],[[0,2,5,6,8,9],2],[[0,1,2,3,5,9],2]].map(([vs,rhs],i)=>({vs,rhs,source:10+i}));
   const values=[0,1,1,0,0,0,1,1,0,0];
-  const conclusions=values.map((value,cell)=>({cell,cells:[cell],value,tree:shortestTree(rows,cell,value)}));
+  // 此用例只检查 C2 的回代。加入 C1 后，更短的 C1 + C2 + D2 会直接证明两格。
+  const conclusions=values.map((value,cell)=>({cell,cells:[cell],value,tree:shortestTree(rows,cell,value)}))
+    .filter(({cell})=>cell!==2);
   const game={board:{w:4,h:4},visible:[...Array(10).fill(-1),...rows.map(row=>row.rhs)]};
   const previews=new WeakMap();
   const rendered=renderSteps(game,{shortest:{rows,conclusions}},new WeakMap(),previews,[],'chain').children;
@@ -650,6 +709,27 @@ test('equivalent weighted targets share one isolation formula and one region pre
   assert.ok(rows.slice(1).every(row=>!row.totalTargets.length));
   assert.equal(rows[0].note,'');
   assert.equal(rows[0].clueEquation,true);
+});
+
+test('常规推导对同系数的多个独立区域只移项一次',()=>{
+  const rows=[[[0,2,4,5],1],[[0,4,5],1],[[2,4,5,6],2],[[4,5],1]]
+    .map(([vs,rhs],i)=>({vs,rhs,source:i+7}));
+  const nodes=rows.map((row,i)=>{
+    const k=i===3?-3:1;
+    return {row,k,rhs:k*row.rhs,terms:row.vs.map(cell=>[cell,k])};
+  });
+  const inequality=nodes.reduce((a,b)=>{
+    const coefficients=new Map(a.terms);
+    for(const [cell,k] of b.terms) coefficients.set(cell,(coefficients.get(cell)??0)+k);
+    return {kind:'sum',a,b,rhs:a.rhs+b.rhs,terms:[...coefficients].filter(([,k])=>k)};
+  });
+  // 2·A1 + 2·C1 + G1 = 1，A1 + C1 的整数上界为 0。
+  const game={board:{w:11,h:1},visible:[...Array(7).fill(-1),...rows.map(row=>row.rhs)]};
+  const move={safe:[0,2],mines:[],proofs:[{kind:'linear',symmetric:[0,2],vs:[0,2],inequality}]};
+  const results=renderMove(game,move).filter(row=>row.safe);
+  assert.equal(results.length,1);
+  assert.deepEqual(results[0].chain[0],['','A1 + C1']);
+  assert.deepEqual(results[0].chain.at(-1),['=','0']);
 });
 
 test('a clue that subtracts a confirmed mine shows the original count and the subtraction', () => {
@@ -1242,4 +1322,47 @@ test('求解一步落红标后按新局面刷新，并保留原模式和折叠�
       assert.equal(proof.visible,true);
     }
   }
+});
+
+test('两个方向的界真正参与回代时，共享域仍逐层展示',()=>{
+  const game=seeds.decode(':%6Y%');
+  const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
+  const chain=renderMove(game,move,[],'chain');
+  const joint=chain.find(row=>row.formula==='C2:C4 = 2');
+  const [lower,upper]=joint.refs.map(number=>chain[number-1]);
+  assert.deepEqual(lower.chain.slice(2),[['≥','4 − 2'],['=','2']]);
+  assert.deepEqual(upper.chain.slice(2),[['≤','3 − 1 − 0'],['=','2']]);
+  assert.deepEqual(joint.formulaTargets[0].cells,[6,10,14]);
+  const [mine]=chain.filter(row=>row.mine);
+  assert.ok(mine.refs.includes(chain.indexOf(joint)+1));
+  assert.deepEqual(mine.chain.slice(2),[['=','4 − 2'],['=','2']]);
+});
+
+test('直接相减已经定格时，推导链只显示一条有依据的结论',()=>{
+  const game=seeds.decode('B^,8zg&');
+  const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
+  const chain=renderMove(game,move,[],'chain');
+  const [result]=chain.slice(2);
+  assert.equal(chain.length,3);
+  assert.deepEqual(result.chain,[['','C3:C5'],['=','B4 − A4'],['=','1 − 1'],['=','0']]);
+  assert.deepEqual(result.refs,[2,1]);
+  assert.equal(result.safe,true);
+  assert.deepEqual(result.formulaTargets[0].cells,[12,17,22]);
+});
+
+for(const [seed,formula,mines,safe] of [
+  ['B<PHKp1',['B1:D1 − B4:C4','C2 − C3','4 − 2','2'],[1,3],[16,17]],
+  [':/Ty{',['A3 − C1','A2 − B1','2 − 1','1'],[8],[2]],
+]) test(`局面 ${seed} 一次相减同时确认雷格和安全格`,()=>{
+  const game=seeds.decode(seed);
+  const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
+  const chain=renderMove(game,move,[],'chain');
+  assert.equal(chain.length,3);
+  const result=chain[2];
+  assert.deepEqual(result.chain,formula.map((text,i)=>[i?'=':'',text]));
+  assert.equal(result.mine,true);
+  assert.equal(result.safe,true);
+  assert.deepEqual(result.signedAreas,[mines,safe]);
+  assert.deepEqual(result.formulaTargets.slice(0,2).map(({cells})=>cells),[mines,safe]);
+  assert.match(result.note,/前项每格都有雷.*后项每格都安全/);
 });

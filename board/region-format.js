@@ -185,8 +185,10 @@ function makeProofFormat() {
     const targets=new Set(Array.isArray(cells)?cells:[cells]);
     const [,weight]=raw.find(([v])=>targets.has(v));
     const direction=Math.sign(weight);
-    const divisor=Math.abs(weight), constant=direction*rhs;
-    const terms=raw.filter(([v])=>!targets.has(v)).map(([v,c])=>[v,-direction*c]);
+    // 目标格同号。左侧提取最小权重，其余权重留在右侧。
+    const divisor=raw.reduce((smallest,[v,c])=>targets.has(v)?Math.min(smallest,direction*c):smallest,Math.abs(weight));
+    const constant=direction*rhs;
+    const terms=raw.map(([v,c])=>[v,(targets.has(v)?divisor:0)-direction*c]).filter(([,c])=>c);
     const upper=value===0, bound=upper?'≤':'≥';
     const strict=sign==='<' || sign==='>';
     const relation=sign==='='?'=':strict?(upper?'<':'>'):bound;

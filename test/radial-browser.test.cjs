@@ -824,11 +824,6 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       await page(`q('proofCore').click();heldChains[0].worker.dispatchEvent(new MessageEvent('message',
         {data:{traces:[null]}}));q('proofChain').click()`);
       await until(()=>page("heldChains.length===2 && heldChains[0].worker!==heldChains[1].worker"),'切回核心后旧请求没有独立作废');
-      await page("heldChains[1].worker.dispatchEvent(new MessageEvent('message',{data:{status:'error'}}))");
-      await until(()=>page(`q('proof').textContent.includes('推导链生成失败') &&
-        !!q('proof').querySelector('.proof-steps .proof-line')`),'推导链出错时未保留核心证明');
-      await page("q('proofCore').click();q('proofChain').click()");
-      await until(()=>page('heldChains.length===3'),'推导链出错后无法重试');
       const pinnedCells="[...q('board').querySelectorAll('.cell.proof-preview')].map(cell=>cell.dataset.cell)";
       await page(`(() => {
         const target=q('proof').querySelector('.proof-top .targets.safe button');
@@ -837,10 +832,68 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       })()`);
       const pinned=await page(pinnedCells);
       assert.ok(pinned.length,'触屏点击未固定结论区域');
-      await page('heldChains[2].release()');
-      await until(()=>page(`!!q('proof').querySelector('.proof-transfer') && !q('proof').textContent.includes('正在生成推导链')`),
-        '后台结果没有完成推导链');
+      await page("heldChains[1].worker.dispatchEvent(new MessageEvent('message',{data:{status:'error'}}))");
+      await until(()=>page(`!!q('proof').querySelector('.proof-transfer') && !q('proof').querySelector('.proof-chain-status')`),
+        '后台失败后没有自动完成推导链');
+      assert.equal(await page('heldChains.length'),2,'后台失败时重复提交了请求');
       assert.deepEqual(await page(pinnedCells),pinned,'推导链回填时丢失了仍存在的固定高亮');
+    });
+
+    await t.test('推导链线程无响应时自动恢复，迟到结果无效',async()=>{
+      await loadGame(':%6Y%');
+      await page("q('reasonMenu').click();q('hint').click()");
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('已验证') && !q('proofProgress').textContent"),
+        '最终证明未就绪');
+      await page(`(() => {
+        const send=Worker.prototype.postMessage, stop=Worker.prototype.terminate;
+        Worker.prototype.terminate=function() {
+          if(this===window.silentChainWorker) window.silentChainStopped=true;
+          return stop.call(this);
+        };
+        Worker.prototype.postMessage=function(data,...rest) {
+          if(data.kind!=='proof-chain') return send.call(this,data,...rest);
+          window.silentChainWorker=this;
+          window.lateChainReply=()=>this.onmessage({data:{traces:data.conclusions.map(()=>null)}});
+        };
+        q('proofChain').click();
+      })()`);
+      await until(()=>page("!!window.silentChainWorker && !!q('proof').querySelector('.proof-chain-status')"),'未进入等待');
+      await until(()=>page("!!window.silentChainStopped && !!q('proof').querySelector('.proof-transfer')"),
+        '后台线程无响应后没有自动恢复',8000);
+      const chain=()=>page("q('proof').querySelector('.proof-steps').outerHTML");
+      const before=await chain();
+      await page('lateChainReply()');
+      assert.equal(await chain(),before);
+    });
+
+    await t.test('共享域传递未覆盖结论时仍显示有依据的线索式推导',async()=>{
+      await loadGame('B^,8zg&');
+      await page("q('reasonMenu').click();q('hint').click()");
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('已验证') && !q('proofProgress').textContent"),
+        '最终证明未就绪');
+      await page(`(() => {
+        const send=Worker.prototype.postMessage;
+        Worker.prototype.postMessage=function(data,...rest) {
+          if(data.kind!=='proof-chain') return send.call(this,data,...rest);
+          queueMicrotask(()=>this.dispatchEvent(new MessageEvent('message',{
+            data:{traces:data.conclusions.map(()=>null)}
+          })));
+        };
+        q('proofChain').click();
+      })()`);
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('线索式推导')"),
+        '缺少共享域传递时未展示线索式推导');
+      const proof=await page(`(() => {
+        const panel=q('proof');
+        const rows=[...panel.querySelectorAll('.proof-steps .proof-line')];
+        const conclusion=rows.find(row=>row.classList.contains('conclusion-safe'));
+        return {formula:conclusion?.querySelector('.formula').textContent,
+          refs:conclusion?.querySelectorAll('.proof-note [data-equation]').length,
+          pending:!!panel.querySelector('.proof-chain-status')};
+      })()`);
+      assert.match(proof.formula,/C3:C5\s*=\s*0/);
+      assert.ok(proof.refs>0,'证书推导未引用线索等式');
+      assert.equal(proof.pending,false);
     });
 
     await t.test('核心和推导链实时切换并保留正在验证的求解步骤',async()=>{
@@ -941,7 +994,7 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
     await t.test('推导链重叠的黄色区域显示在完整的紫色轮廓内',async()=>{
       await loadGame('Bjjh`=e');
       await page("q('reasonMenu').click();q('hint').click();q('proofChain').click()");
-      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('核心公式最短')"),'最短推导未就绪');
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('共享域推导链')"),'最短推导未就绪');
       const preview=await page(`(() => {
         const row=[...q('proof').querySelectorAll('.proof-transfer .formula-chain')]
           .find(formula=>formula.children[1]?.textContent==='=B1 − A1:B2');
@@ -965,10 +1018,10 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       });
     });
 
-    await t.test('共享区差分和回代在实盘中显示数值代入',async()=>{
+    await t.test('共享区回代保留数值代入，同到满格的区域只显示一条结论',async()=>{
       await loadGame('G%)&7c0[T@4r&');
       await page("q('reasonMenu').click();q('hint').click();q('proofChain').click()");
-      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('核心公式最短')"),'最短推导未就绪');
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('共享域推导链')"),'最短推导未就绪');
       const arithmetic=await page(`(() => {
         const rows=[...q('proof').querySelectorAll('.proof-transfer')];
         const substitutions=note=>rows.filter(row=>row.querySelector('.proof-note')?.textContent.includes(note))
@@ -978,8 +1031,166 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       })()`);
       assert.deepEqual(arithmetic,{
         difference:[['=4 − 1','=3'],['=2 − 1','=1']],comparison:[['≥3 − 3 + 0','=0'],['≥1 − 1','=0']],
-        remainder:[['=3 − 0','=3'],['=1 − 0','=1']],reversals:0,
+        remainder:[['=3 − 0','=3']],reversals:0,
       });
+      const conclusion=await page(`(() => {
+        const mines=[...q('proof').querySelectorAll('.proof-line.conclusion-mine')];
+        const lines=[...mines[0].querySelectorAll('.formula-chain-row')];
+        const previews=[...lines[0].querySelectorAll('.proof-cell')].map(term=>{
+          term.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
+          return [...q('board').querySelectorAll('.cell.proof-preview')].map(cell=>Number(cell.dataset.cell));
+        });
+        return {count:mines.length,subject:lines[0].textContent,bound:lines.at(-2).textContent,
+          total:lines.at(-1).textContent,previews};
+      })()`);
+      assert.deepEqual(conclusion,{
+        count:1,subject:'A4 + E2:E4',bound:'≥4 + 0',total:'=4',previews:[[15],[9,14,19]],
+      });
+    });
+
+    await t.test('不同系数的三个必雷格在核心和推导链中共用一条结论',async()=>{
+      await loadGame(':=t?[');
+      await page("q('reasonMenu').click();q('hint').click()");
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短结论')"),'核心未就绪');
+      const inspect=()=>page(`(() => {
+        const rows=[...q('proof').querySelectorAll('.proof-line.conclusion-mine')];
+        const lines=[...rows[0].querySelectorAll('.formula-chain-row')];
+        const cells=[...lines[0].querySelectorAll('.proof-cell')].flatMap(term=>{
+          term.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
+          return [...q('board').querySelectorAll('.cell.proof-preview')].map(cell=>Number(cell.dataset.cell));
+        }).sort((a,b)=>a-b);
+        return {count:rows.length, bound:lines.at(-2).textContent,total:lines.at(-1).textContent,cells};
+      })()`);
+      const expected={count:1,bound:'≥4 − 1',total:'=3',cells:[0,11,15]};
+      assert.deepEqual(await inspect(),expected);
+      await page("q('proofChain').click()");
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('共享域推导链')"),'推导链未就绪');
+      assert.deepEqual(await inspect(),expected);
+    });
+
+    await t.test('实盘按所用共享域逐步回代，同一等式只显示一次，核心输出一致',async()=>{
+      await loadGame(':9NN!');
+      await page("q('reasonMenu').click();q('hint').click()");
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('已验证') && !q('proofProgress').textContent"),'核心未就绪');
+      const core=()=>page(`(() => ({caption:q('proof').querySelector('.proof-caption').textContent,
+        equations:q('proof').querySelector('.proof-steps').outerHTML}))()`);
+      const before=await core();
+      await page("q('proofChain').click()");
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('共享域推导链')"),'推导链未就绪');
+      const chain=await page(`(() => {
+        const stages=[...q('proof').querySelectorAll('.proof-transfer')];
+        stages[0].querySelector('.formula .proof-cell')
+          .dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
+        return {formulas:stages.map(row=>row.querySelector('.formula').textContent),
+          conclusion:stages.at(-1).classList.contains('conclusion-mine'),
+          cells:[...q('board').querySelectorAll('.cell.proof-preview')].map(cell=>Number(cell.dataset.cell))};
+      })()`);
+      assert.deepEqual(chain,{formulas:['B3:D3=C2 − C1=2 − 1=1','D4=C4 − B3:D3=2 − 1=1'],conclusion:true,cells:[9,10,11]});
+      await page("q('proofCore').click()");
+      assert.deepEqual(await core(),before);
+    });
+
+    await t.test('两条线索相减直接定格时只显示一条结论',async()=>{
+      await loadGame('B^,8zg&');
+      await page("q('reasonMenu').click();q('hint').click();q('proofChain').click()");
+      await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('共享域推导链')"),'推导链未就绪');
+      const rows=await page(`Array.from(q('proof').querySelectorAll('.proof-steps .proof-line'), row=>({
+        formula:row.querySelector('.formula').textContent,safe:row.classList.contains('conclusion-safe')}))`);
+      assert.deepEqual(rows,[{formula:'A4 = 1',safe:false},{formula:'B4 = 1',safe:false},
+        {formula:'C3:C5=B4 − A4=1 − 1=0',safe:true}]);
+    });
+
+    await t.test('直接差式在同组结论补齐前后与求解一步确认相同的格子',async()=>{
+      for(const phase of ['before','pending','after','core']) {
+        await loadGame('B<PHKp1',undefined,()=>page(`(() => {
+          const send=Worker.prototype.postMessage;
+          Worker.prototype.postMessage=function(data,...rest) {
+            if(data.kind==='shortest') {
+              const receive=this.onmessage;
+              this.onmessage=event=>{
+                if(event.data.progress) receive.call(this,event);
+                else window.completeProof=()=>{
+                  window.holdCompleteChain=true;
+                  receive.call(this,event);
+                };
+              };
+            }
+            if(data.kind==='proof-chain' && window.holdCompleteChain) {
+              window.completeChain=()=>send.call(this,data,...rest);
+              window.staleChain=()=>this.onmessage({data:{traces:data.conclusions.map(()=>null)}});
+              return;
+            }
+            return send.call(this,data,...rest);
+          };
+        })()`));
+        await page("q('reasonMenu').click();q('hint').click();q('proofChain').click()");
+        await until(()=>page(`window.completeProof &&
+          q('proofProgress').textContent.includes('正在补齐同组结论') &&
+          q('proof').querySelector('.proof-caption')?.textContent.includes('共享域推导链')`),'主结论未就绪');
+        const complete=phase==='after' || phase==='core';
+        if(phase!=='before') {
+          const tab=async()=>{
+            const key={key:'Tab',code:'Tab',windowsVirtualKeyCode:9};
+            await send('Input.dispatchKeyEvent',{type:'rawKeyDown',...key});
+            await send('Input.dispatchKeyEvent',{type:'keyUp',...key});
+          };
+          await tab();
+          await page(`{
+            const formula=q('proof').querySelector('.proof-steps .proof-line:last-child .formula');
+            [...formula.querySelectorAll('button')].find(button=>button.textContent==='C2').focus();
+          }`);
+          const focused=()=>page(`{
+            const active=document.activeElement;
+            [active.textContent,active.closest('.proof-line')?.querySelector('.equation-marker').textContent,
+              active.matches(':focus-visible')];
+          }`);
+          assert.deepEqual(await focused(),['C2','3',true]);
+          const pinnedCells="[...q('board').querySelectorAll('.cell.proof-preview')].map(cell=>cell.dataset.cell)";
+          await page(`{
+            const row=q('proof').querySelector('.proof-steps .proof-line:last-child');
+            window.readingRow=row;
+            row.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch'}));
+            row.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1}));
+          }`);
+          const pinned=await page(pinnedCells);
+          assert.ok(pinned.length>1,'未固定整行范围');
+          await page('completeProof()');
+          await until(()=>page('!!window.completeChain'),'补齐后没有请求新的推导链');
+          assert.equal(await page("window.readingRow===q('proof').querySelector('.proof-steps .proof-line:last-child')"),true);
+          assert.deepEqual(await focused(),['C2','3',true]);
+          assert.deepEqual(await page(pinnedCells),pinned);
+          await tab();
+          assert.deepEqual(await focused(),['C3','3',true]);
+          if(phase==='core') {
+            await page("q('proofCore').click();staleChain()");
+            await until(()=>page(`q('proofCore').getAttribute('aria-pressed')==='true' &&
+              !q('proofProgress').textContent.includes('正在补齐同组结论') &&
+              q('proof').querySelector('.proof-caption')?.textContent.includes('已验证') &&
+              q('proof').querySelector('.targets.safe')`),'切到核心后未应用已补齐的结论');
+          } else if(complete) {
+            await page('completeChain()');
+            await until(()=>page(`!q('proofProgress').textContent.includes('正在补齐同组结论') &&
+              q('proof').querySelector('.proof-caption')?.textContent.includes('共享域推导链') &&
+              q('proof').querySelector('.targets.safe')`),'同组结论未补齐');
+            assert.deepEqual(await focused(),['C3','3',true]);
+            await page('document.activeElement.blur()');
+            assert.deepEqual(await page(pinnedCells),pinned,'等待后丢失固定的整行高亮');
+          }
+        }
+        const rows=await page(`Array.from(q('proof').querySelectorAll('.proof-steps .proof-line'), row=>({
+          formula:row.querySelector('.formula').textContent,safe:row.classList.contains('conclusion-safe'),
+          mine:row.classList.contains('conclusion-mine')}))`);
+        if(phase!=='core') assert.deepEqual(rows,[{formula:'C2 = 4',safe:false,mine:false},
+          {formula:'C3 = 2',safe:false,mine:false},{formula:'B1:D1 − B4:C4=C2 − C3=4 − 2=2',safe:complete,mine:true}]);
+        const targets=await page(`Array.from(q('board').querySelectorAll('.target-mine,.target-safe'),el=>Number(el.dataset.cell))`);
+        assert.deepEqual(targets,complete?[1,3,16,17]:[1,3]);
+        await page("q('apply').click()");
+        await until(()=>page(`q('board').querySelector('[data-cell="1"]').getAttribute('aria-label').includes('已确认')`),
+          '求解一步未落标');
+        const applied=await page(`Array.from(q('board').querySelectorAll('[data-cell]'))
+          .filter(el=>el.getAttribute('aria-label').includes('已确认')).map(el=>Number(el.dataset.cell))`);
+        assert.deepEqual(applied,targets);
+      }
     });
 
     await t.test('刷新推理状态时保留提示按钮的命中节点',async()=>{
@@ -1950,7 +2161,7 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
         await until(()=>page(`${caption}?.includes('最少 35 条线索') && ${caption}?.includes('1 步')`),
           '四倍 CPU 降速时未显示已核验的 35 条线索、1 步',35000);
         await page("q('proofChain').click()");
-        await until(()=>page(`${caption}?.includes('最少 35 条线索') && ${caption}?.includes('核心公式最短 1 步')`),
+        await until(()=>page(`${caption}?.includes('最少 35 条线索') && ${caption}?.includes('共享域推导链')`),
           '四倍 CPU 降速时推导链未呈现同一份已验证的证明',10000);
         const {frames,locked,longTasks}=await page(`(async()=>{
           await new Promise(requestAnimationFrame);

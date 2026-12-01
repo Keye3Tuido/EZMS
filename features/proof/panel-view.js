@@ -30,24 +30,42 @@ function makeReasonView({$,element,format,chip,steps,prepareShortestSteps,region
       verification ? '未能证实无猜可解' : '正在验证无猜通关…';
   }
 
-  function readingPosition(panel) {
+  const displacedFocus=new WeakMap();
+  const buttonRegion=button=>button.closest('.proof-top')?'top':'body';
+  const sameButton=(button,{text,label})=>button.textContent===text && button.getAttribute('aria-label')===label;
+  const sameFormula=(button,{formula,region})=>buttonRegion(button)===region &&
+    button.closest('.formula')?.textContent===formula;
+
+  function readingPosition(panel,chain) {
     const active=panel.ownerDocument.activeElement;
-    const index=panel.contains(active)?[...panel.querySelectorAll('button')].indexOf(active):-1;
-    return {top:panel.scrollTop,left:panel.scrollLeft,focus: index<0 ? null : {
-      index,text:active.textContent,region:active.closest('.proof-top')?'top':'body',
-      label:active.getAttribute('aria-label'),
-    }};
+    const buttons=panel.contains(active)?[...panel.querySelectorAll('button')]:[];
+    const index=buttons.indexOf(active);
+    let focus=chain?displacedFocus.get(active):undefined;
+    if(index>=0 && !focus) {
+      focus={index,text:active.textContent,region:buttonRegion(active),label:active.getAttribute('aria-label'),
+        formula:chain?active.closest('.formula')?.textContent:undefined};
+      if(focus.formula!==undefined) {
+        focus.occurrence=buttons.slice(0,index).filter(button=>sameButton(button,focus) && sameFormula(button,focus)).length;
+      }
+    }
+    return {top:panel.scrollTop,left:panel.scrollLeft,focus};
   }
 
-  function restoreReading(panel,position) {
+  function restoreReading(panel,position,waitingForChain) {
     if(position.focus) {
-      const {text,label,index,region}=position.focus;
+      const {focus}=position;
       const buttons=[...panel.querySelectorAll('button')].filter(button=>!button.closest('[inert], [hidden]'));
-      const equivalent=button=>button?.textContent===text && button.getAttribute('aria-label')===label;
-      const sameRegion=button=>(button.closest('.proof-top')?'top':'body')===region;
-      const target=buttons.find(button=>sameRegion(button)&&equivalent(button)) ??
-        buttons.find(equivalent) ?? buttons[Math.min(index,buttons.length-1)] ?? $('closeProof');
+      const equivalent=buttons.filter(button=>sameButton(button,focus));
+      const original=focus.formula===undefined ? undefined :
+        equivalent.filter(button=>sameFormula(button,focus))[focus.occurrence];
+      const target=original ?? equivalent.find(button=>buttonRegion(button)===focus.region) ??
+        equivalent[0] ?? buttons[Math.min(focus.index,buttons.length-1)] ?? $('closeProof');
       target.focus({preventScroll:true});
+      // The core preview may briefly replace the chain. Keep the original anchor until it returns or the user moves on.
+      if(waitingForChain && focus.formula!==undefined && !original && target.closest('.proof-card')) {
+        displacedFocus.set(target,focus);
+        target.addEventListener('blur',()=>displacedFocus.delete(target),{once:true});
+      }
     }
     if(position.top) panel.scrollTop=position.top;
     if(position.left) panel.scrollLeft=position.left;
@@ -55,10 +73,12 @@ function makeReasonView({$,element,format,chip,steps,prepareShortestSteps,region
 
   function captionText(move,style='core',clues=move.sources.length,hasPrerequisites=false) {
     if(move.exact) return '由当前全部公开条件确定，最少线索公式尚未验证。';
+    if(style==='chain' || style==='certificate') return move.provisional || hasPrerequisites
+      ? `已找到的推导链 · ${clues} 条线索` :
+      `最少 ${clues} 条线索 · ${style==='chain'?'共享域推导链':'线索式推导'} · 已验证`;
     if(move.provisional || hasPrerequisites) return `已找到的最佳推导 · ${clues} 条线索${move.shortest?
-      ` · ${style==='chain'?'核心公式 ':''}${move.shortest.steps} 步`:''}`;
-    const label=style==='chain'?'核心公式最短':'最短结论';
-    return `最少 ${clues} 条线索${move.shortest?` · ${label} ${move.shortest.steps} 步 · 已验证`:''}`;
+      ` · ${move.shortest.steps} 步`:''}`;
+    return `最少 ${clues} 条线索${move.shortest?` · 最短结论 ${move.shortest.steps} 步 · 已验证`:''}`;
   }
 
   function updateCaption(move) {
@@ -86,7 +106,9 @@ function makeReasonView({$,element,format,chip,steps,prepareShortestSteps,region
       const chain=style==='chain' && !weak;
       if(!weak && !m.exact) {
         const chainTraces=chain?traces:undefined;
-        if(m.shortest && prepareShortestSteps) stepsList=yield* prepareShortestSteps(game,m.shortest,chainTraces);
+        if(m.shortest && prepareShortestSteps) {
+          stepsList=yield* prepareShortestSteps(game,m.shortest,chainTraces,chainTraces?{safe,mines}:undefined);
+        }
         else stepsList=steps(game,m,weights,chainTraces);
       }
       yield;
@@ -105,7 +127,9 @@ function makeReasonView({$,element,format,chip,steps,prepareShortestSteps,region
       const body=element('div','proof-body'), clues=element('div','proof-chips clues');
       const tokens=ss=>ss.slice().sort((a,b)=>a-b).map(s=>chip(game,s,s<0?'总雷数':`${format.coordinate(s,game.board.w)} · ${game.visible[s]}`));
       clues.append(...tokens(weak?sources:m.sources));
-      const captionStyle=chain && traces?'chain':'core';
+      const waitingForChain=chain && !!m.shortest && traces===undefined;
+      let captionStyle='core';
+      if(chain && traces) captionStyle=traces.some(Boolean)?'chain':'certificate';
       const caption=element('p','proof-caption',captionText(m,captionStyle,sources.length,a.prior.length>0));
       caption.dataset.style=captionStyle;
       body.append(caption);
@@ -113,7 +137,7 @@ function makeReasonView({$,element,format,chip,steps,prepareShortestSteps,region
       if (!weak) {
         if(chain && !traces) {
           const message=!m.shortest ? '区域界使用经过核验的线索和结论。当前显示可用的推导。' :
-            traces===null ? '推导链生成失败。当前显示核心证明。' : '正在生成推导链。当前显示核心证明。';
+            '正在生成推导链。当前显示核心证明。';
           body.append(element('p','proof-chain-status',message));
         }
         if(stepsList) body.append(stepsList);
@@ -144,16 +168,16 @@ function makeReasonView({$,element,format,chip,steps,prepareShortestSteps,region
         }
       }
       card.append(top,body);
-      return {content:card,highlight};
+      return {content:card,highlight,chain,waitingForChain};
     }
   }
 
-  function showPrepared({content,highlight},preserveReading) {
+  function showPrepared({content,highlight,chain,waitingForChain},preserveReading) {
     const panel=$('proof'), body=$('proofContent');
-    const position=preserveReading && body.firstChild ? readingPosition(panel) : null;
+    const position=preserveReading && body.firstChild ? readingPosition(panel,chain) : null;
     if(!preserveReading && body.firstChild) panel.scrollTop=0;
     body.replaceChildren(content);
-    if(position) restoreReading(panel,position);
+    if(position) restoreReading(panel,position,waitingForChain);
     return highlight;
   }
 

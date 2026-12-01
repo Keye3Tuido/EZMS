@@ -1,7 +1,7 @@
 'use strict';
 
 function makeProofController({$,element,viewport,reasonView,proofTargets,proofRows,boardView,boardOverlays,feedback,
-  getGame,isEditing,canUseDraftTotal,isAuto,getRun,getSelectionPreview,getDefaultSelection,ready,gameRequests,shortestRequests,chainRequests,
+  getGame,isEditing,canUseDraftTotal,isAuto,getRun,getSelectionPreview,getDefaultSelection,ready,gameRequests,shortestRequests,chainRequests,buildChain,
   verification,next,previewNext,stageStep,controls,render,renderProof=render,dismissSearchResult,clearSelection,closeReason,closeInk,document,compactReason,makeLayout,makeHoverView}) {
   const {findMinimumProof,cachedMinimumProof,detachMinimumProof,rememberQuickProof,proofClueCount,compareProofs}=verification;
   let shownProofClues, proofHighlight=null;
@@ -17,6 +17,7 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
   let proofVisible=false, reasonCollapsed=false, proofReturn, proofMode, proofRequest, activePreview;
   let proofStyle='core', renderedProof, renderedStyle, renderedTraces, chainJob;
   const chainTraces=new WeakMap();
+  const chainTimeout=5000;
   const {layoutRadial,positionProofWindow,syncProofLayout,observe:observeToolLayout}=makeLayout({
     $,
     viewport,header,reasonSlot,proofPane,reasonContent,reasonStatus,openReasonPanel,
@@ -78,21 +79,33 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
 
   function cancelChain() {
     if(!chainJob) return;
+    clearTimeout(chainJob.timer);
     chainJob=undefined;
     chainRequests.cancel();
   }
 
   function prepareChain(result,weak) {
     const proof=!weak && proofStyle==='chain' ? result.move?.shortest : undefined;
-    if(chainJob?.proof===proof) return;
+    if(chainJob && chainJob.proof===proof) return chainJob.ready;
     cancelChain();
     if(!proof || !chainRequests || chainTraces.has(proof)) return;
     const job=chainJob={proof};
     const {rows,conclusions}=proof;
-    void chainRequests.ask('proof-chain',{rows,conclusions}).then(reply=>{
+    // 超时取消后台请求，保留当前任务以便用同一份证明恢复计算。
+    job.timer=setTimeout(()=>{
+      if(chainJob===job) chainRequests.cancel();
+    },chainTimeout);
+    job.ready=chainRequests.ask('proof-chain',{rows,conclusions}).then(reply=>{
       if(chainJob!==job) return;
+      clearTimeout(job.timer);
       chainJob=undefined;
-      chainTraces.set(proof,reply?.traces??null);
+      let traces=reply?.traces;
+      if(!Array.isArray(traces) || traces.length!==conclusions.length) {
+        try { traces=buildChain(rows,conclusions); }
+        catch { traces=[]; } // The checked certificate still provides the derivation.
+      }
+      chainTraces.set(proof,traces);
+      if(renderedProof?.move?.shortest!==proof) return;
       const session=activePreview;
       function refresh() {
         if(!proofVisible || proofMode!=='hint' || proofStyle!=='chain' || renderedProof?.move?.shortest!==proof) return;
@@ -102,6 +115,7 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
       if(currentPreview(session)) session.enqueue(refresh);
       else refresh();
     });
+    return job.ready;
   }
 
   function display(a, weak, preserveReading=false, prepared, keepPin=false) {
@@ -173,6 +187,13 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
       session.result=result;
     }
     const proof=result.move?.shortest;
+    if(keepPin && renderedStyle==='chain' && renderedTraces && proofStyle==='chain') {
+      // 补齐期间保留已展示的公式和应用范围，等新链就绪后一起更新。
+      const pending=prepareChain(result,weak);
+      if(pending) return pending.then(()=>{
+        if(currentPreview(session)) return publishPreview(session,result,preserveReading,keepPin);
+      });
+    }
     if(!reasonView.prepare || !proof || weak ||
       (session.visible.length<512 && proof.rows.length<=16 && proof.steps<=16 && proof.conclusions.length<=8)) {
       commit();
@@ -366,8 +387,6 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
     if(style===proofStyle || !proofVisible || proofMode!=='hint') return;
     proofStyle=style;
     if(style==='core') cancelChain();
-    const shortest=renderedProof?.move?.shortest;
-    if(style==='chain' && chainTraces.get(shortest)===null) chainTraces.delete(shortest);
     if(!renderedProof) {
       updateProofButtons();
       return;

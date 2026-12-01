@@ -41,6 +41,28 @@ function buildProofChain(rows,conclusions) {
   for(const area of new Set(atoms.values())) sharedClues(area);
 
   const partitions=new Set(), overlapping=[];
+  const targets=new Map(), differences=[];
+  for(const [i,goal] of conclusions.entries()) for(const cell of goal.cells) targets.set(cell,i);
+  function considerDifference(i,j,positive,negative) {
+    let rhs=rows[i].rhs-rows[j].rhs;
+    if(!positive.length && !negative.length) return;
+    if(rhs!==positive.length && rhs!==-negative.length) return;
+    if(rhs<0 || rhs===0 && positive.length) {
+      [i,j]=[j,i];
+      [positive,negative]=[negative,positive];
+      rhs=positive.length;
+    }
+    // 差式达到自然上界时，所有正项全雷，所有负项全安全。
+    const indices=[];
+    for(const [cells,value] of [[positive,1],[negative,0]]) {
+      const set=new Set(cells);
+      for(const k of new Set(cells.map(cell=>targets.get(cell)))) {
+        const goal=conclusions[k];
+        if(goal?.value===value && goal.cells.every(cell=>set.has(cell))) indices.push(k);
+      }
+    }
+    if(indices.length) differences.push({indices,trace:{kind:'difference',positive,negative,rhs,rows:[i,j]}});
+  }
   function partition(whole,parts) {
     const pieces=parts.filter(part=>part.cells.length);
     if(pieces.length<2 || equations.length>=maxEquations) return;
@@ -61,8 +83,11 @@ function buildProofChain(rows,conclusions) {
       const right=clues[j];
       if(rows[i].source!==-1 && rows[j].source!==-1) overlapping.push([i,j]);
       const shared=region(left.cells.filter(cell=>right.set.has(cell)));
-      for(const [clue,index] of [[left,i],[right,j]]) if(clue!==shared) {
-        partition(clue,[shared,region(clue.cells.filter(cell=>!shared.set.has(cell)))]);
+      const leftOnly=left.cells.filter(cell=>!shared.set.has(cell));
+      const rightOnly=right.cells.filter(cell=>!shared.set.has(cell));
+      considerDifference(i,j,leftOnly,rightOnly);
+      for(const [clue,index,rest] of [[left,i,leftOnly],[right,j,rightOnly]]) if(clue!==shared) {
+        partition(clue,[shared,region(rest)]);
         if(rows[index].source!==-1) overlaps[index].add(shared);
       }
     }
@@ -266,9 +291,16 @@ function buildProofChain(rows,conclusions) {
   function propagateNew(first) {
     return propagate(Array.from({length:equations.length-first},(_,i)=>first+i));
   }
+  const direct=new Map();
+  // 同一个式子能同时覆盖多组时优先复用，已有界也可以采用更短的证明。
+  for(const {indices,trace} of differences.sort((a,b)=>b.indices.length-a.indices.length)) {
+    for(const i of indices) if(!direct.has(i) && goalFact(conclusions[i])?.kind!=='clue') direct.set(i,trace);
+  }
   const needsComparison=new Map();
-  for(const conclusion of conclusions) {
-    if(atoms.has(conclusion.cell) && !goalFact(conclusion)) needsComparison.set(conclusion.cell,conclusion.value);
+  for(const [i,conclusion] of conclusions.entries()) {
+    if(!direct.has(i) && atoms.has(conclusion.cell) && !goalFact(conclusion)) {
+      needsComparison.set(conclusion.cell,conclusion.value);
+    }
   }
   const related=needsComparison.size?compareSharedRegions(rows,overlapping,atoms,needsComparison):new Map();
   let pending=conclusions.filter(({cell})=>needsComparison.has(cell) && !related.has(cell));
@@ -286,7 +318,26 @@ function buildProofChain(rows,conclusions) {
     pending=pending.filter(conclusion=>!goalFact(conclusion));
     if(!pending.length) break;
   }
-  return conclusions.map(conclusion=>{
+  // A bound on a whole sum can settle several distinct target regions at once.
+  const joint=new Map();
+  if(conclusions.length>1) for(const {id,cells,set} of regions.slice().sort((a,b)=>b.cells.length-a.cells.length)) {
+    if(cells.length<2) break;
+    const {low,high}=limits[id];
+    if(low.value!==cells.length && high.value!==0) continue;
+    const value=Number(low.value===cells.length);
+    const fact=value?low:high;
+    const forcing=fact.kind==='settled' ? value?fact.lower:fact.upper : fact;
+    // Summing already determined subregions would repeat their deductions.
+    if(forcing.kind==='clue' || forcing.kind==='bound' && forcing.terms.every(({sign})=>sign===1)) continue;
+    const indices=new Set(cells.map(cell=>targets.get(cell)));
+    if(indices.size<2 || indices.has(undefined) || [...indices].some(i=>direct.has(i) || joint.has(i) ||
+      conclusions[i].value!==value || !conclusions[i].cells.every(cell=>set.has(cell)))) continue;
+    const trace={kind:'propagated',fact,joint:true};
+    for(const i of indices) joint.set(i,trace);
+  }
+  return conclusions.map((conclusion,i)=>{
+    if(direct.has(i)) return direct.get(i);
+    if(joint.has(i)) return joint.get(i);
     if(related.has(conclusion.cell)) return related.get(conclusion.cell);
     const fact=goalFact(conclusion);
     return fact?{kind:'propagated',fact}:null;

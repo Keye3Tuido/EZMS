@@ -3,11 +3,13 @@ purpose: 推导面板与推理指标
 contents_summary: 协调提示和证书核验，按核心或推导链呈现公式与棋盘区域。
 files:
 - name: chain.js
-  purpose: 在后台传递共享区上下界并记录收紧和回代所用的依据
+  purpose: 优先选取直接定格的线索差式，或在后台求共享域上下限并记录回代依据
 - name: controller.js
-  purpose: 独立接收快速提示与后台证明，按线索数和步数更新面板，调度后台推导链并分帧呈现复杂公式
+  purpose: 独立接收快速提示与后台证明，按线索数和步数更新面板，调度后台推导链，在后台报错或超时后恢复计算，并分帧呈现复杂公式
+  details: 同组结论补齐时保留已展示的链和可应用格子，等新链就绪后一起更新。
 - name: formula-view.js
-  purpose: 逐步构建连续公式，在同解等价组内复用选区表达式规则，并保留实际预览范围
+  purpose: 呈现核心连等式或共享域传递步骤，保留各公式项和共享域的棋盘预览
+  details: 多个区域的和达到全雷或全安全边界时，直接将合并式标为结论，各区域仍可分别预览。
 - name: hover-view.js
   purpose: 管理公式范围的悬停、焦点和触摸预览，分帧绘制大区域并保留补齐前固定的公式
 - name: launcher.js
@@ -15,7 +17,7 @@ files:
 - name: markup.js
   purpose: 推导侧栏、模式按钮和提示菜单结构
 - name: panel-view.js
-  purpose: 刷新推导面板和推理指标
+  purpose: 刷新推导面板和推理指标，按原公式和符号恢复补齐后的键盘焦点
 - name: proof.css
   purpose: 推导面板及公式样式
 - name: region-relations.js
