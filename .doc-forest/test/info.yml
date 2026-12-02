@@ -4,19 +4,11 @@ contents_summary: 根目录执行 node --test。控制器测试直接装配公�
 files:
 - name: apk-release.test.py
   purpose: 模拟线上 APK 与发布记录，核验网页独立部署、APK 复用以及旧任务重跑保护
-- name: engine.test.cjs
-  purpose: 检验区域传递、小盘穷举、连通开局、从单点长出多盖格三线索交汇和闭环的高峰候选、融合抽样、拓扑降序与删边、三和四线索接缝的局部总雷数、错位三集合与多种接触共存、开格、最少线索证明和宽边界余局统计、手动批次、红蓝标记历史与笔迹路径
+- name: architecture.test.cjs
+  purpose: 核验代码文件不超过 500 行，页面脚本只依赖同层或更低层的模块
   depends_on:
-  - target: engine/index.js
-    reason: 核验游戏规则、生成、推理和选区可能雷数
-  - target: board/region-format.js
-    reason: 核验变量组合和区域坐标显示
-  - target: features/marking/model.js
-    reason: 核验手动批次与记号历史
-  - target: features/marking/view.js
-    reason: 核验笔迹覆盖
-  - target: features/generation/worker-pool.js
-    reason: 核验并行补位、原目标保留和采用候选
+  - target: scripts/check-architecture.cjs
+    reason: 复用行数与依赖方向检查
 - name: game-feedback.test.cjs
   purpose: 核验音效默认状态、首次交互、静音偏好和快速连画调度
   depends_on:
@@ -32,15 +24,6 @@ files:
   depends_on:
   - target: scripts/build-junction-table.cjs
     reason: 重新枚举并比对生成结果
-- name: junction-theory.test.cjs
-  purpose: 对集合摆法定理做证伪检验：独立枚举摆法、全部 255 个子集的幺模主元与交换基、接口判据，随机小盘上的区域结构、单调性和最少线索判据，二部结构下不计与计入总雷数的判据与逐格穷举的对比，封闭零件嵌入棋盘后的最少线索数，同轮已知格不增线索、跨轮新数字必需，全幺模结构的钉死判据、证书与 ±1 定理、外部区域补偿，证书规划的最优值与推导层次，冲突集对偶、零件内精确计数、推导层次的不变性，两组线索的边界合成与计入总雷数的合成，边界取值集合无空洞与帕累托摘要，内部雷数之和的间隔与区间摘要及棋盘反例，同轮顺序无关的线索数下界、瓶颈值、阈值闭包与分量局部性，几何可实现的必要条件与逐条放置的完备性，放置的平移复用、计入总雷数的分量摘要，链式分段放置的计数与抽样，引擎推导技巧与推导层次的对应，以及任意带宽的分段放置
-  depends_on:
-  - target: scripts/build-junction-table.cjs
-    reason: 复用模块分析和主元计算
-  - target: scripts/junction-flow.cjs
-    reason: 核验可达性判据
-  - target: engine/index.js
-    reason: 提供八邻域
 - name: model.test.cjs
   purpose: 脱离浏览器核验回合准备及提交和数字草稿尺寸变换
   depends_on:
@@ -53,17 +36,6 @@ files:
   depends_on:
   - target: features/proof/window-layout.js
     reason: 直接验证视口坐标与布局结果
-- name: proof-panel.test.cjs
-  purpose: 核验圆圈式号、连续公式、系数高亮和推导请求生命周期
-  depends_on:
-  - target: features/proof/formula-view.js
-    reason: 验证实际生成的公式和高亮数据
-  - target: features/proof/controller.js
-    reason: 验证取消和求解一步后的刷新
-  - target: features/game/controller.js
-    reason: 验证回合提交和停止求解
-- name: radial-browser.test.cjs
-  purpose: 在 Chromium 内验证按钮命中、全屏缩放、手机分屏的实际触屏手势、推导窗焦点和请求错误恢复
 - name: radial-layout.test.cjs
   purpose: 核验圆弧菜单中心、边缘适配和双列按钮布局
   depends_on:
@@ -79,3 +51,8 @@ files:
   depends_on:
   - target: engine/shortest-proof.js
     reason: 用独立枚举验证最少线索和每个分类讨论分支
+directories:
+- name: browser
+- name: engine
+- name: junction-theory
+- name: proof-panel

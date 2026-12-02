@@ -4,27 +4,12 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
-import android.app.Notification;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
-import android.app.PendingIntent;
 import android.content.ActivityNotFoundException;
-import android.content.BroadcastReceiver;
-import android.content.ContentResolver;
-import android.content.ContentValues;
-import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
-import android.content.res.ColorStateList;
-import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Color;
-import android.graphics.Insets;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -34,45 +19,32 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
-import android.provider.MediaStore;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
-import android.view.ViewTreeObserver;
-import android.view.WindowInsets;
-import android.view.WindowInsetsController;
 import android.webkit.WebSettings;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
-
 import java.io.ByteArrayInputStream;
-import java.io.File;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.net.URI;
-import java.nio.file.Files;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import static site.keye3tuido.ezms.SiteUrls.HOME_URL;
+import static site.keye3tuido.ezms.SiteUrls.isSiteUrl;
+
 public final class MainActivity extends Activity {
-    private static final String HOME_URL = "https://ezms.keye3tuido.site/?direct";
-    private static final String SITE_HOST = "ezms.keye3tuido.site";
     private static final long CHECK_INTERVAL_MS = 60 * 60 * 1000L;
     private static final int REQUEST_DOWNLOAD_NOTIFICATIONS = 1;
-    private static final String APK_DOWNLOAD_CHANNEL = "apk_downloads";
-    private static final String APK_MIME_TYPE = "application/vnd.android.package-archive";
     private static final int NOTICE_ACTION_COLOR = 0xff285d96;
-    private static final long NOTICE_FADE_MS = 180;
-    private static final long NOTICE_MOVE_MS = 200;
     private static final ExecutorService CACHE_WORKER = Executors.newSingleThreadExecutor();
     private static final ExecutorService APK_WORKER = Executors.newSingleThreadExecutor();
     private static SiteCache cache;
@@ -104,7 +76,7 @@ public final class MainActivity extends Activity {
     private String failedUrl;
     private TextView statusTitle;
     private TextView statusMessage;
-    private Button retryButton;
+    private NoticeViews views;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -205,7 +177,11 @@ public final class MainActivity extends Activity {
         });
         webView.setDownloadListener((url, userAgent, disposition, mimeType, length) -> downloadApk(Uri.parse(url)));
         root.addView(webView, new FrameLayout.LayoutParams(-1, -1));
-        errorView = createErrorView();
+        views = new NoticeViews(this);
+        NoticeViews.ErrorPanel error = views.createErrorView(v -> openPage(failedUrl));
+        errorView = error.view;
+        statusTitle = error.title;
+        statusMessage = error.message;
         root.addView(errorView, new FrameLayout.LayoutParams(-1, -1));
         notices = new LinearLayout(this);
         notices.setOrientation(LinearLayout.VERTICAL);
@@ -214,12 +190,12 @@ public final class MainActivity extends Activity {
         pageNotice = createPageNotice();
         apkNotice = createApkNotice();
         FrameLayout.LayoutParams noticeLayout = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.LEFT);
-        noticeLayout.leftMargin = dp(12);
-        noticeLayout.rightMargin = dp(12);
-        noticeLayout.bottomMargin = dp(12);
+        noticeLayout.leftMargin = views.dp(12);
+        noticeLayout.rightMargin = views.dp(12);
+        noticeLayout.bottomMargin = views.dp(12);
         root.addView(notices, noticeLayout);
         setContentView(root);
-        configureInsets(root);
+        SystemBars.configure(this, root);
 
         openPage(HOME_URL);
     }
@@ -258,7 +234,7 @@ public final class MainActivity extends Activity {
         displayed = version;
         pageGeneration++;
         pageRelease = version == null ? null : java.util.Objects.toString(version.releaseId, "");
-        setNoticeVisible(pageNotice, false);
+        views.setNoticeVisible(notices, pageNotice, false);
         hideError();
         webView.loadUrl(url);
     }
@@ -288,7 +264,7 @@ public final class MainActivity extends Activity {
                 checkingApk = false;
                 if (isDestroyed()) return;
                 publishedApkVersion = Math.max(publishedApkVersion, published);
-                setNoticeVisible(apkNotice, publishedApkVersion > Math.max(installed, acknowledgedApkVersion));
+                views.setNoticeVisible(notices, apkNotice, publishedApkVersion > Math.max(installed, acknowledgedApkVersion));
             });
         });
     }
@@ -335,7 +311,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showUpdateIfReady() {
-        setNoticeVisible(pageNotice, pendingPageUpdate() != null);
+        views.setNoticeVisible(notices, pageNotice, pendingPageUpdate() != null);
     }
 
     private SiteCache.Snapshot pendingPageUpdate() {
@@ -383,33 +359,6 @@ public final class MainActivity extends Activity {
         super.onStop();
     }
 
-    private void configureInsets(View root) {
-        if (Build.VERSION.SDK_INT < 35) {
-            getWindow().setStatusBarColor(Color.WHITE);
-            getWindow().setNavigationBarColor(Color.WHITE);
-        }
-        if (Build.VERSION.SDK_INT >= 30) {
-            getWindow().setDecorFitsSystemWindows(false);
-            root.setOnApplyWindowInsetsListener((view, insets) -> {
-                WindowInsetsController controller = view.getWindowInsetsController();
-                int lightBars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                if (controller != null) controller.setSystemBarsAppearance(lightBars, lightBars);
-                Insets safe = insets.getInsets(WindowInsets.Type.systemBars()
-                    | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-                view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
-                return WindowInsets.CONSUMED;
-            });
-        } else {
-            root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        }
-    }
-
-    private static boolean isSiteUrl(Uri uri) {
-        return "https".equalsIgnoreCase(uri.getScheme()) && SITE_HOST.equalsIgnoreCase(uri.getHost())
-            && (uri.getPort() == -1 || uri.getPort() == 443);
-    }
-
     private void downloadApk(Uri uri) {
         if (!isSiteUrl(uri) || !"/ezms.apk".equals(uri.getPath())) return;
         if (Build.VERSION.SDK_INT >= 33
@@ -455,7 +404,7 @@ public final class MainActivity extends Activity {
 
     private void enqueueApkDownload(Uri uri) {
         try {
-            getSystemService(DownloadManager.class).enqueue(apkDownloadRequest(uri)
+            getSystemService(DownloadManager.class).enqueue(ApkDownloadReceiver.apkDownloadRequest(uri)
                 .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "ezms-" + System.currentTimeMillis() + ".apk")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED));
             Toast.makeText(this, "正在下载安卓版 APK。", Toast.LENGTH_SHORT).show();
@@ -464,191 +413,10 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private static DownloadManager.Request apkDownloadRequest(Uri uri) {
-        return new DownloadManager.Request(uri)
-            .setTitle("无猜扫雷 EZMS")
-            .setMimeType(APK_MIME_TYPE);
-    }
-
-    public static final class ApkDownloadReceiver extends BroadcastReceiver {
-        private static final ExecutorService VERIFY_WORKER = Executors.newSingleThreadExecutor();
-
-        @Override
-        public void onReceive(Context context, Intent intent) {
-            if (!DownloadManager.ACTION_DOWNLOAD_COMPLETE.equals(intent.getAction())) return;
-            long id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
-            if (id == -1) return;
-            Context app = context.getApplicationContext();
-            PendingResult pending = goAsync();
-            VERIFY_WORKER.execute(() -> {
-                try {
-                    handleDownload(app, id);
-                } finally {
-                    pending.finish();
-                }
-            });
-        }
-
-        private static void handleDownload(Context context, long id) {
-            DownloadManager downloads = context.getSystemService(DownloadManager.class);
-            try (Cursor result = downloads.query(new DownloadManager.Query().setFilterById(id))) {
-                if (result == null || !result.moveToFirst()) return;
-                String url = result.getString(result.getColumnIndexOrThrow(DownloadManager.COLUMN_URI));
-                if (url == null || !isSiteUrl(Uri.parse(url))) return;
-                URI requested = URI.create(url);
-                int status = result.getInt(result.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
-                long minimumVersion = ApkUpdate.fallbackMinimumVersion(requested);
-                if (minimumVersion > 0) {
-                    String localUrl = result.getString(result.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI));
-                    finishFallback(context, downloads, id, status, localUrl, minimumVersion);
-                } else if (status == DownloadManager.STATUS_FAILED) {
-                    int reason = result.getInt(result.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON));
-                    URI fallback = ApkUpdate.fallbackUri(requested, reason);
-                    if (fallback == null) return;
-                    // Keep the retry out of public Downloads until its actual version is known.
-                    downloads.enqueue(apkDownloadRequest(Uri.parse(fallback.toString()))
-                        .addRequestHeader("Cache-Control", "no-cache")
-                        .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, "ezms-retry-" + id + ".apk")
-                        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE));
-                    downloads.remove(id);
-                }
-            } catch (IllegalStateException | SecurityException e) {
-                Log.w("EZMS", "Unable to handle APK download", e);
-            }
-        }
-
-        private static void finishFallback(Context context, DownloadManager downloads, long id, int status,
-                                           String localUrl, long minimumVersion) {
-            if (status != DownloadManager.STATUS_SUCCESSFUL && status != DownloadManager.STATUS_FAILED) return;
-            String message = "APK 下载失败，请稍后重试。";
-            boolean saved = false;
-            try {
-                if (status == DownloadManager.STATUS_SUCCESSFUL && localUrl != null) {
-                    Uri local = Uri.parse(localUrl);
-                    File staging = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
-                    if (!"file".equals(local.getScheme()) || local.getPath() == null || staging == null) {
-                        throw new IOException("Missing staged APK path");
-                    }
-                    File archive = new File(local.getPath()).getCanonicalFile();
-                    if (!staging.getCanonicalFile().equals(archive.getParentFile())) {
-                        throw new IOException("APK is outside the staging directory");
-                    }
-                    PackageManager packages = context.getPackageManager();
-                    PackageInfo apk = packages.getPackageArchiveInfo(archive.getPath(), 0);
-                    long installed = packages.getPackageInfo(context.getPackageName(), 0).getLongVersionCode();
-                    if (apk != null && context.getPackageName().equals(apk.packageName)) {
-                        if (apk.getLongVersionCode() >= Math.max(minimumVersion, installed)) {
-                            saveVerifiedApk(context.getContentResolver(), archive, apk.getLongVersionCode());
-                            saved = true;
-                            message = "APK 已保存到下载目录。";
-                        } else {
-                            message = "新版 APK 暂未就绪，请稍后重试。";
-                        }
-                    }
-                }
-            } catch (IOException | PackageManager.NameNotFoundException | IllegalStateException | SecurityException e) {
-                Log.w("EZMS", "Unable to verify or save APK", e);
-            } finally {
-                downloads.remove(id);
-            }
-            if (saved && notifyApkDownloadComplete(context, id)) return;
-            String result = message;
-            new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(context, result, Toast.LENGTH_SHORT).show());
-        }
-
-        private static boolean notifyApkDownloadComplete(Context context, long id) {
-            NotificationManager notifications = context.getSystemService(NotificationManager.class);
-            if (!notifications.areNotificationsEnabled()) return false;
-            try {
-                notifications.createNotificationChannel(new NotificationChannel(
-                    APK_DOWNLOAD_CHANNEL, "APK 下载", NotificationManager.IMPORTANCE_LOW));
-                if (notifications.getNotificationChannel(APK_DOWNLOAD_CHANNEL).getImportance()
-                        == NotificationManager.IMPORTANCE_NONE) return false;
-                PendingIntent openDownloads = PendingIntent.getActivity(context, 0,
-                    new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS), PendingIntent.FLAG_IMMUTABLE);
-                Notification notification = new Notification.Builder(context, APK_DOWNLOAD_CHANNEL)
-                    .setSmallIcon(android.R.drawable.stat_sys_download_done)
-                    .setContentTitle("EZMS APK 下载完成")
-                    .setContentText("新版 APK 已保存到下载目录。")
-                    .setContentIntent(openDownloads)
-                    .setAutoCancel(true)
-                    .build();
-                notifications.notify("apk-download-" + id, 0, notification);
-                return true;
-            } catch (SecurityException e) {
-                Log.d("EZMS", "Unable to show APK download notification", e);
-                return false;
-            }
-        }
-
-        private static void saveVerifiedApk(ContentResolver resolver, File archive, long version) throws IOException {
-            ContentValues values = new ContentValues();
-            values.put(MediaStore.Downloads.DISPLAY_NAME, "ezms-" + version + ".apk");
-            values.put(MediaStore.Downloads.MIME_TYPE, APK_MIME_TYPE);
-            values.put(MediaStore.Downloads.IS_PENDING, 1);
-            Uri file = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-            if (file == null) throw new IOException("Unable to create public download");
-            boolean published = false;
-            try {
-                try (OutputStream out = resolver.openOutputStream(file)) {
-                    if (out == null) throw new IOException("Unable to open public download");
-                    Files.copy(archive.toPath(), out);
-                }
-                values.clear();
-                values.put(MediaStore.Downloads.IS_PENDING, 0);
-                if (resolver.update(file, values, null, null) != 1) {
-                    throw new IOException("Unable to publish verified APK");
-                }
-                published = true;
-            } finally {
-                if (!published) resolver.delete(file, null, null);
-            }
-        }
-    }
-
-    private void setNoticeVisible(View notice, boolean visible) {
-        if (visible == (notice.getParent() == notices)) return;
-        if (!visible) {
-            View remaining = notice == pageNotice ? apkNotice : pageNotice;
-            if (remaining.getParent() == notices && remaining.isLaidOut()) animateNoticeReflow(remaining);
-            notice.animate().cancel();
-            notices.removeView(notice);
-            notice.setTranslationY(0f);
-            return;
-        }
-
-        LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-2, -2);
-        layout.topMargin = dp(8);
-        // The bottom edge is anchored, so inserting above the existing cards preserves their position.
-        notice.setAlpha(0f);
-        notices.addView(notice, 0, layout);
-        notice.animate().alpha(1f).setDuration(NOTICE_FADE_MS).start();
-    }
-
-    private void animateNoticeReflow(View notice) {
-        // The bottom-anchored stack can move as a whole when it shrinks. Compare window positions.
-        int[] before = new int[2];
-        notice.getLocationInWindow(before);
-        notices.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
-            @Override
-            public boolean onPreDraw() {
-                notices.getViewTreeObserver().removeOnPreDrawListener(this);
-                if (notice.getParent() != notices) return true;
-                int[] after = new int[2];
-                notice.getLocationInWindow(after);
-                if (after[1] != before[1]) {
-                    notice.setTranslationY(notice.getTranslationY() + before[1] - after[1]);
-                    notice.animate().translationY(0f).setDuration(NOTICE_MOVE_MS).start();
-                }
-                return true;
-            }
-        });
-    }
-
     private View createPageNotice() {
-        LinearLayout notice = createUpdateNotice("新版页面已更新");
-        LinearLayout buttons = addNoticeButtons(notice);
-        buttons.addView(createNoticeButton("刷新", NOTICE_ACTION_COLOR, v -> new AlertDialog.Builder(this)
+        LinearLayout notice = views.createUpdateNotice("新版页面已更新");
+        LinearLayout buttons = views.addNoticeButtons(notice);
+        buttons.addView(views.createNoticeButton("刷新", NOTICE_ACTION_COLOR, v -> new AlertDialog.Builder(this)
             .setMessage("刷新会丢失当前页面的进度，是否确认？")
             .setNegativeButton("取消", null)
             .setPositiveButton("确认", (dialog, which) -> {
@@ -659,115 +427,21 @@ public final class MainActivity extends Activity {
                 loadPage(currentUrl, saved);
             })
             .show()));
-        buttons.addView(createNoticeButton("取消", 0xff52647a, v -> {
+        buttons.addView(views.createNoticeButton("取消", 0xff52647a, v -> {
             SiteCache.Snapshot saved = pendingPageUpdate();
             if (saved != null) dismissedPageRelease = saved.releaseId;
-            setNoticeVisible(pageNotice, false);
+            views.setNoticeVisible(notices, pageNotice, false);
         }));
         return notice;
     }
 
     private View createApkNotice() {
-        LinearLayout notice = createUpdateNotice("有新版 APK 可下载，请到页面底部下载并安装更新。");
-        addNoticeButtons(notice).addView(createNoticeButton("确认", NOTICE_ACTION_COLOR, v -> {
+        LinearLayout notice = views.createUpdateNotice("有新版 APK 可下载，请到页面底部下载并安装更新。");
+        views.addNoticeButtons(notice).addView(views.createNoticeButton("确认", NOTICE_ACTION_COLOR, v -> {
             acknowledgedApkVersion = publishedApkVersion;
-            setNoticeVisible(apkNotice, false);
+            views.setNoticeVisible(notices, apkNotice, false);
         }));
         return notice;
-    }
-
-    private LinearLayout createUpdateNotice(String message) {
-        LinearLayout notice = new LinearLayout(this);
-        notice.setOrientation(LinearLayout.VERTICAL);
-        notice.setPadding(dp(14), dp(10), dp(6), 0);
-        GradientDrawable background = roundedBackground(Color.WHITE, 12);
-        background.setStroke(dp(1), 0xffc6dbef);
-        notice.setBackground(background);
-        notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-
-        TextView label = new TextView(this);
-        label.setText(message);
-        label.setTextColor(0xff172b44);
-        label.setTextSize(14);
-        label.setTypeface(null, Typeface.BOLD);
-        label.setMaxWidth(dp(232));
-        notice.addView(label);
-        return notice;
-    }
-
-    private LinearLayout addNoticeButtons(LinearLayout notice) {
-        LinearLayout buttons = new LinearLayout(this);
-        buttons.setGravity(Gravity.END);
-        notice.addView(buttons, new LinearLayout.LayoutParams(-1, -2));
-        return buttons;
-    }
-
-    private Button createNoticeButton(String label, int color, View.OnClickListener onClick) {
-        Button button = new Button(this, null, android.R.attr.borderlessButtonStyle);
-        button.setText(label);
-        button.setTextColor(color);
-        button.setTextSize(16);
-        button.setTypeface(null, Typeface.BOLD);
-        button.setMinWidth(dp(56));
-        button.setMinHeight(dp(48));
-        button.setOnClickListener(onClick);
-        return button;
-    }
-
-    private GradientDrawable roundedBackground(int color, int radius) {
-        GradientDrawable background = new GradientDrawable();
-        background.setColor(color);
-        background.setCornerRadius(dp(radius));
-        return background;
-    }
-
-    private View createErrorView() {
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.setBackgroundColor(Color.WHITE);
-        scroll.setVisibility(View.GONE);
-
-        LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setGravity(Gravity.CENTER);
-        panel.setPadding(dp(24), dp(24), dp(24), dp(24));
-        scroll.addView(panel, new ScrollView.LayoutParams(-1, -2));
-
-        statusTitle = new TextView(this);
-        statusTitle.setGravity(Gravity.CENTER);
-        statusTitle.setAccessibilityHeading(true);
-        statusTitle.setTextColor(Color.rgb(17, 24, 39));
-        statusTitle.setTextSize(32);
-        statusTitle.setTypeface(null, Typeface.BOLD);
-        panel.addView(statusTitle);
-
-        statusMessage = new TextView(this);
-        statusMessage.setGravity(Gravity.CENTER);
-        statusMessage.setMaxWidth(dp(360));
-        statusMessage.setTextColor(Color.rgb(55, 65, 81));
-        statusMessage.setTextSize(18);
-        LinearLayout.LayoutParams messageLayout = new LinearLayout.LayoutParams(-2, -2);
-        messageLayout.topMargin = dp(10);
-        panel.addView(statusMessage, messageLayout);
-
-        retryButton = new Button(this);
-        retryButton.setText("重试");
-        retryButton.setTextSize(20);
-        retryButton.setTypeface(null, Typeface.BOLD);
-        retryButton.setTextColor(Color.WHITE);
-        retryButton.setMinHeight(dp(56));
-        retryButton.setPadding(dp(24), dp(12), dp(24), dp(12));
-        GradientDrawable buttonShape = roundedBackground(Color.rgb(29, 78, 216), 12);
-        retryButton.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff), buttonShape, null));
-        retryButton.setOnClickListener(v -> openPage(failedUrl));
-        LinearLayout.LayoutParams buttonLayout = new LinearLayout.LayoutParams(dp(192), -2);
-        buttonLayout.topMargin = dp(24);
-        panel.addView(retryButton, buttonLayout);
-        return scroll;
-    }
-
-    private int dp(int value) {
-        return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
     private void showError(Uri uri) {
@@ -776,7 +450,7 @@ public final class MainActivity extends Activity {
         statusTitle.setText(firstOffline ? "未联网" : "暂时无法加载 EZMS");
         statusMessage.setText(firstOffline ? "首次使用请连接网络后重试。" : "请检查网络连接后重试。");
         statusMessage.setVisibility(View.VISIBLE);
-        setNoticeVisible(pageNotice, false);
+        views.setNoticeVisible(notices, pageNotice, false);
         webView.setVisibility(View.INVISIBLE);
         errorView.setVisibility(View.VISIBLE);
     }

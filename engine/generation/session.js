@@ -1,0 +1,111 @@
+'use strict';
+
+// 搜索会话：记录已试过的布局，认证候选，保留最接近目标的棋局，并管理续局改进。
+function makeGenerationSession(deps) {
+  const {exactSharedRegions,extendContinuations,usesAllClues,verify}=deps;
+
+  function startSession({p,seed,onCandidate,ranking:{target,fits,compareClosest,compareCandidates},multi,linkRounds,denseDefault}) {
+    const seen=new Set();
+    const progressScore=report=>Math.min(1,report.averageClues/target.average)+
+      (multi ? Math.min(1,report.advancedDensity/multi) : 0);
+    const continuationScore=({report,depth,linkedRounds})=>progressScore(report)+
+      .008*Math.min(depth,5)+.006*Math.min(linkedRounds,5);
+    let passed=0, constructed=0, closest, closestMetrics;
+    let continuation, continuationAnchor, bestContinuation, exhaustedAnchor;
+    let seamAnchor, seamContinuation;
+    const layoutKey=board=>board.opening.slice().sort((a,b)=>a-b)+':'+board.bombs.map(Number).join('');
+    function duplicate(board) {
+      const key=layoutKey(board);
+      if(seen.has(key)) return true;
+      if(seen.size>=4096) seen.delete(seen.values().next().value);
+      seen.add(key);
+      return false;
+    }
+    const progress=tried=>({target,tried,passed,constructed,closest:closestMetrics,candidate:closest});
+    let openingMemos;
+    function certify(board,tried,trace=false,requiredGivens,extension) {
+      let openingMemo;
+      if(openingMemos) {
+        const key=board.mines+':'+board.opening.map(v=>`${v}=${board.clues[v]}`).join(',');
+        // 零格可能按具体雷图展开。普通数字开局仅依赖数字位置、数值和总雷数。
+        if(board.opening.every(v=>board.clues[v]>0)) {
+          openingMemo=openingMemos.get(key);
+          if(!openingMemo) openingMemos.set(key,openingMemo={hints:[]});
+        }
+      }
+      const report=verify(board,p,{certify:true,trace:trace || !!requiredGivens,openingMemo});
+      if(requiredGivens && !usesAllClues(report.trace[0]?.sources,requiredGivens)) return;
+      if(report.status==='passed' && report.steps) {
+        board.fixedLayout=true;
+        passed++;
+        if(report.openingMinimum && report.clues>=target.peak && !fits(report) &&
+          (!bestContinuation || progressScore(report)>progressScore(bestContinuation.report))) {
+          bestContinuation={board,report};
+        }
+        if(linkRounds && extension && report.clues>=(closest?.report.clues??0) &&
+          (!seamAnchor || compareClosest(report,seamAnchor.report)<0) && exactSharedRegions(board.ns,board.opening,4)>=2) {
+          seamAnchor={board,report,steps:extension.steps};
+          seamContinuation=undefined;
+        }
+        const sharedGrowth=extension?.steps??0;
+        const entry={board,report,sharedGrowth};
+        if(report.openingMinimum && !fits(report) && (!closest || compareCandidates(entry,closest)<0)) {
+          closest={...entry,report:{...report,trace:[]}};
+          closestMetrics={average:report.averageClues,multiPercent:report.advancedDensity*100,peak:report.clues};
+          onCandidate?.(progress(tried));
+        }
+      }
+      return report;
+    }
+    function improveLaterRounds(tried) {
+      if(!(linkRounds || denseDefault) || !bestContinuation) return;
+      if(!continuation && exhaustedAnchor===bestContinuation.board) return;
+      if(!continuation || continuationAnchor.mines!==bestContinuation.board.mines ||
+        continuationAnchor.opening!==bestContinuation.board.opening) {
+        continuationAnchor=bestContinuation.board;
+        continuation=extendContinuations(p,continuationAnchor,seed^tried,target.peak,
+          board=>seen.has(layoutKey(board)),continuationScore);
+      }
+      if(!continuation) return;
+      // 续局先改善剩余难度差距，再用与新棋局相同的完整验证放行。
+      const budget=denseDefault ? (progressScore(bestContinuation.report)>1.88?36:8) : 40;
+      for(let i=0;i<budget;i++) {
+        const {value,done}=continuation.next();
+        if(done) {exhaustedAnchor=bestContinuation.board;continuation=undefined;break;}
+        if(!value || !fits(value.report) && progressScore(value.report)<=progressScore(bestContinuation.report)) continue;
+        const {board}=value;
+        if(duplicate(board)) continue;
+        constructed++;
+        const report=certify(board,tried);
+        if(report.status==='passed' && report.steps && fits(report)) {
+          return {board,report,target,tried,passed,constructed,route:'linked-rounds'};
+        }
+      }
+    }
+    function improveSeamRounds(tried) {
+      if(!seamAnchor || seamAnchor.report.clues<(closest?.report.clues??0)) return;
+      seamContinuation??=extendContinuations(p,seamAnchor.board,seed^tried,seamAnchor.report.clues,
+        board=>seen.has(layoutKey(board)),({report})=>report.advancedDensity+report.averageClues/100);
+      const active=seamContinuation;
+      for(let i=0;i<6 && seamContinuation===active;i++) {
+        const {value,done}=active.next();
+        if(done) {seamAnchor=seamContinuation=undefined;return;}
+        if(!value || !fits(value.report) && closest && compareClosest(value.report,closest.report)>=0) continue;
+        const {board}=value;
+        if(duplicate(board)) continue;
+        constructed++;
+        const report=certify(board,tried,false,undefined,{steps:seamAnchor.steps});
+        if(report.status==='passed' && report.steps && fits(report)) {
+          return {board,report,target,tried,passed,constructed,route:'linked-rounds'};
+        }
+      }
+    }
+    return {duplicate,certify,progress,improveLaterRounds,improveSeamRounds,
+      get passed() {return passed;}, get constructed() {return constructed;}, set constructed(value) {constructed=value;},
+      get closest() {return closest;}, set openingMemos(value) {openingMemos=value;}};
+  }
+
+  return {startSession};
+}
+
+if(typeof module!=='undefined') module.exports=makeGenerationSession;

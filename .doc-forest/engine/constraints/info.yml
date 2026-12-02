@@ -1,0 +1,10 @@
+schema_version: '1.0'
+purpose: 约束层的各部分，按依赖顺序由 engine/constraints.js 组装
+contents_summary: 约束行 → 区域传递 → 精确分类，选区总雷数建立在约束行之上。
+files:
+- name: rows.js
+  purpose: 把公开局面写成线索与总雷数的约束行，提供等价格分组、单步传播与已知格化简
+- name: search.js
+  purpose: 先传递、超出范围时回溯搜索，判定每格是安全、是雷还是两者皆可
+- name: transfer.js
+  purpose: 沿边界顺序传递各区域的雷数分布，求精确计数与可能的总雷数

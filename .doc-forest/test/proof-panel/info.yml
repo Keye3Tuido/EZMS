@@ -1,0 +1,21 @@
+schema_version: '1.0'
+purpose: 核验圆圈式号、连续公式、系数高亮和推导请求生命周期
+contents_summary: helpers.cjs 提供虚拟节点与渲染、控制器装配辅助。
+files:
+- name: chains.test.cjs
+  purpose: 推导链的代入、取整与结论排版
+- name: controller.test.cjs
+  purpose: 推导请求生命周期、取消与求解一步刷新
+- name: formulas.test.cjs
+  purpose: 核心推导公式与系数高亮
+- name: helpers.cjs
+  purpose: 虚拟节点、公式渲染与控制器测试装配
+- name: verification.test.cjs
+  purpose: 候选去重、后台核验与最少线索状态
+depends_on:
+- target: features/proof/formula-view.js
+  reason: 验证实际生成的公式和高亮数据
+- target: features/proof/controller.js
+  reason: 验证取消和求解一步后的刷新
+- target: features/game/controller.js
+  reason: 验证回合提交和停止求解

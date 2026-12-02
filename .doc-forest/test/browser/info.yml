@@ -1,0 +1,28 @@
+schema_version: '1.0'
+purpose: 在 Chromium 内验证按钮命中、全屏缩放、手机分屏的实际触屏手势、推导窗焦点和请求错误恢复
+contents_summary: harness.cjs 启动无头 Chromium 并提供页面辅助；每个测试文件独立启动一个浏览器，文件内子测试按顺序共用页面。
+files:
+- name: answers-and-editor.test.cjs
+  purpose: 答案核对期间的推导与编辑器基础操作
+- name: chain-switching.test.cjs
+  purpose: 核心与推导链切换及公式高亮
+- name: draft-restore.test.cjs
+  purpose: 切回局面后恢复推导与草稿重试
+- name: drafts-and-totals.test.cjs
+  purpose: 数字草稿的总雷数、验证与推导
+- name: editor-and-import.test.cjs
+  purpose: 编辑器快捷键、草稿红标校验与导入导出
+- name: harness.cjs
+  purpose: 启动 Chromium、调试连接、点击触屏与载入棋局等辅助
+- name: highlight-restore.test.cjs
+  purpose: 补齐后恢复固定高亮与核验同步
+- name: proof-timing.test.cjs
+  purpose: 提示、核验与自动求解的先后顺序
+- name: requests-and-chains.test.cjs
+  purpose: 推导请求失败恢复与推导链后台计算
+- name: seeds-and-flags.test.cjs
+  purpose: 数字种子首轮求解、超矮全屏与拖旗
+- name: tools-and-generation.test.cjs
+  purpose: 工具入口、动画与生成候选
+- name: touch-and-layout.test.cjs
+  purpose: 触屏长按、圆弧命中、全屏与推导窗伸缩

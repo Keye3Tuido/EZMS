@@ -24,7 +24,7 @@
             </intent-filter>
         </activity>
         <receiver
-            android:name=".MainActivity$ApkDownloadReceiver"
+            android:name=".ApkDownloadReceiver"
             android:exported="true"
             android:permission="android.permission.SEND_DOWNLOAD_COMPLETED_INTENTS">
             <intent-filter>

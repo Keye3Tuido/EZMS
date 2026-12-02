@@ -1,0 +1,21 @@
+schema_version: '1.0'
+purpose: 对集合摆法定理做证伪检验：独立枚举摆法、全部 255 个子集的幺模主元与交换基、接口判据，随机小盘上的区域结构、单调性和最少线索判据，二部结构下不计与计入总雷数的判据与逐格穷举的对比，封闭零件嵌入棋盘后的最少线索数，同轮已知格不增线索、跨轮新数字必需，全幺模结构的钉死判据、证书与 ±1 定理、外部区域补偿，证书规划的最优值与推导层次，冲突集对偶、零件内精确计数、推导层次的不变性，两组线索的边界合成与计入总雷数的合成，边界取值集合无空洞与帕累托摘要，内部雷数之和的间隔与区间摘要及棋盘反例，同轮顺序无关的线索数下界、瓶颈值、阈值闭包与分量局部性，几何可实现的必要条件与逐条放置的完备性，放置的平移复用、计入总雷数的分量摘要，链式分段放置的计数与抽样，引擎推导技巧与推导层次的对应，以及任意带宽的分段放置
+contents_summary: helpers.cjs 存放小盘生成与逐格穷举辅助，各文件按定理顺序分组。
+files:
+- name: chaining-and-geometry.test.cjs
+  purpose: 摘要间隔、同轮串联与几何可实现性
+- name: enumeration-and-bipartite.test.cjs
+  purpose: 摆法枚举、幺模主元与二部结构判据
+- name: helpers.cjs
+  purpose: 小盘生成、形状键与逐格穷举的钉死判定
+- name: placement-and-solver.test.cjs
+  purpose: 分量摘要、分段放置、技巧分层与求解器回归
+- name: unimodular-and-parts.test.cjs
+  purpose: 全幺模证书、冲突集对偶与零件计数
+depends_on:
+- target: scripts/build-junction-table.cjs
+  reason: 复用模块分析和主元计算
+- target: scripts/junction-flow.cjs
+  reason: 核验可达性判据
+- target: engine/index.js
+  reason: 提供八邻域

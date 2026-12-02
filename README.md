@@ -132,7 +132,7 @@
 
 运行 `node --test`，可检查开局条件、构造回放、动态安全判定、手动确认、连格笔迹、最少线索核验、不等式、小棋盘穷举对照与全屏状态切换。
 
-安装 Chromium 或 Chrome 后，`node --test test/radial-browser.test.cjs` 会在浏览器内实测提示圆弧的点击和短窗口全屏切换。使用非默认浏览器路径时可设置 `CHROME_BIN`。缺少可用浏览器或 Node.js WebSocket 时跳过这一项。
+安装 Chromium 或 Chrome 后，`node --test test/browser/` 会在浏览器内实测提示圆弧的点击和短窗口全屏切换。使用非默认浏览器路径时可设置 `CHROME_BIN`。缺少可用浏览器或 Node.js WebSocket 时跳过这一项。
 
 ## 代码结构
 
@@ -148,8 +148,9 @@
 | `worker/` | 后台线程创建、请求取消和共用请求接口。专用后台处理器与对应功能放在一起。 |
 | `shell/`、`styles/` | 页面装配、工具栏、全屏、反馈与共享布局。 |
 | `test/` | 规则、控制器和浏览器回归。在项目根目录运行 `node --test`。 |
+| `scripts/check-architecture.cjs` | 检查代码文件不超过 500 行，且依赖只从高层指向低层：`engine/` → `board/`、`shell/`、`worker/` → `features/` → `app.js`。 |
 
-直接打开 `index.html` 即可游玩。各功能的 `markup.js` 提供对应的界面结构，由 `shell/page.js` 装入页面，`app.js` 再接入交互。后台线程使用 `engine/index.js` 提供的计算模块。改界面时从对应功能的标记结构或视图入手，改判定规则时定位到对应的模型或引擎。
+直接打开 `index.html` 即可游玩。各功能的 `markup.js` 提供对应的界面结构，由 `app.js` 交给 `shell/page.js` 装入页面，`app.js` 再接入交互。后台线程使用 `engine/index.js` 提供的计算模块。`engine/inference.js`、`engine/constraints.js`、`engine/generation.js` 和 `features/proof/formula-view.js` 是组装入口，各自按依赖顺序创建同名子目录中的子工厂，后面的部分只使用前面部分提供的能力。改界面时从对应功能的标记结构或视图入手，改判定规则时定位到对应的模型或引擎。
 
 ## 开源许可
 

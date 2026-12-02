@@ -7,7 +7,7 @@ files:
 - name: fullscreen.js
   purpose: 处理浏览器全屏和网页内全屏
 - name: page.js
-  purpose: 在初次装配时把各功能的静态结构填入页面插槽
+  purpose: 在初次装配时把 app.js 传入的各功能静态结构填入页面插槽
 - name: radial-layout.js
   purpose: 计算工具按钮位置、圆弧路径和边缘避让
 - name: tool-dock.js

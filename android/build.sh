@@ -33,7 +33,7 @@ fi
 "$tools/aapt2" link -I "$platform" --manifest "$source_dir/AndroidManifest.xml" \
   "${version_args[@]}" -o "$work/unsigned.apk" "$work/res.zip"
 "$javac" --release 8 -Xlint:-options -classpath "$platform" -d "$work/classes" \
-  "$source_dir/ApkUpdate.java" "$source_dir/MainActivity.java" "$source_dir/SiteCache.java"
+  "$source_dir"/{ApkDownloadReceiver,ApkUpdate,MainActivity,NoticeViews,SiteCache,SiteUrls,SystemBars}.java
 "$tools/d8" --min-api 29 --lib "$platform" --output "$work/dex" "$work"/classes/site/keye3tuido/ezms/*.class
 zip -q -j "$work/unsigned.apk" "$work/dex/classes.dex"
 "$tools/zipalign" -f 4 "$work/unsigned.apk" "$work/aligned.apk"

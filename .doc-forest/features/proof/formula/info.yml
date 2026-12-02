@@ -1,0 +1,20 @@
+schema_version: '1.0'
+purpose: 推导公式渲染的各部分，由 features/proof/formula-view.js 组装
+contents_summary: 公式基元供各类步骤共用；最短推导步骤在每次渲染时按依赖顺序创建合并方程、已证事实、区域作差、结论推导与证书链五组辅助。
+files:
+- name: batch-steps.js
+  purpose: 把一步推导及其同组结论写成公式列表
+- name: chains.js
+  purpose: 按证书写出推导链，合并多条结论的联合传递
+- name: conclusions.js
+  purpose: 按分情况树隔离目标格，写出单个结论与联合边界
+- name: differences.js
+  purpose: 线索差、区域比较、余量与区域传递
+- name: equations.js
+  purpose: 线索加权组合、合并方程与分区方程
+- name: facts.js
+  purpose: 线性界、区域界、代入与共享关系
+- name: primitives.js
+  purpose: 区域按钮、预览范围、方程编号与带符号项
+- name: shortest-steps.js
+  purpose: 把最短证明逐行写成公式，可分帧生成

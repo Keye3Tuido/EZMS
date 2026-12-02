@@ -17,18 +17,43 @@
   <script defer src="shell/radial-layout.js?v=20261128-3"></script>
   <script defer src="engine/board.js?v=20261130-1"></script>
   <script defer src="engine/selection-totals.js?v=20261129-1"></script>
-  <script defer src="engine/constraints.js?v=20261129-3"></script>
+  <script defer src="engine/constraints/rows.js?v=20261203-1"></script>
+  <script defer src="engine/constraints/transfer.js?v=20261203-1"></script>
+  <script defer src="engine/constraints/search.js?v=20261203-1"></script>
+  <script defer src="engine/constraints.js?v=20261203-1"></script>
   <script defer src="engine/shortest-proof.js?v=20261130-2"></script>
   <script defer src="engine/proof-techniques.js?v=20261201-1"></script>
-  <script defer src="engine/inference.js?v=20261201-5"></script>
+  <script defer src="engine/inference/analysis.js?v=20261203-1"></script>
+  <script defer src="engine/inference/minimum.js?v=20261203-1"></script>
+  <script defer src="engine/inference/hint.js?v=20261203-1"></script>
+  <script defer src="engine/inference/verify.js?v=20261203-1"></script>
+  <script defer src="engine/inference/playable.js?v=20261203-1"></script>
+  <script defer src="engine/inference.js?v=20261203-1"></script>
   <script defer src="engine/clue-growth.js?v=20261202-1"></script>
   <script defer src="engine/compact-generation.js?v=20261202-1"></script>
-  <script defer src="engine/generation.js?v=20261202-6"></script>
-  <script defer src="engine/index.js?v=20261201-3"></script>
+  <script defer src="engine/generation/topology.js?v=20261203-1"></script>
+  <script defer src="engine/generation/growth.js?v=20261203-1"></script>
+  <script defer src="engine/generation/construct.js?v=20261203-1"></script>
+  <script defer src="engine/generation/seams.js?v=20261203-1"></script>
+  <script defer src="engine/generation/dense.js?v=20261203-1"></script>
+  <script defer src="engine/generation/continuation.js?v=20261203-1"></script>
+  <script defer src="engine/generation/ranking.js?v=20261203-1"></script>
+  <script defer src="engine/generation/session.js?v=20261203-1"></script>
+  <script defer src="engine/generation/search.js?v=20261203-1"></script>
+  <script defer src="engine/generation.js?v=20261203-1"></script>
+  <script defer src="engine/index.js?v=20261203-1"></script>
   <script defer src="board/region-format.js?v=20261201-1"></script>
   <script defer src="features/proof/region-relations.js?v=20261129-4"></script>
   <script defer src="features/proof/chain.js?v=20261201-4"></script>
-  <script defer src="features/proof/formula-view.js?v=20261202-7"></script>
+  <script defer src="features/proof/formula/primitives.js?v=20261203-1"></script>
+  <script defer src="features/proof/formula/equations.js?v=20261203-1"></script>
+  <script defer src="features/proof/formula/facts.js?v=20261203-1"></script>
+  <script defer src="features/proof/formula/differences.js?v=20261203-1"></script>
+  <script defer src="features/proof/formula/conclusions.js?v=20261203-1"></script>
+  <script defer src="features/proof/formula/chains.js?v=20261203-1"></script>
+  <script defer src="features/proof/formula/shortest-steps.js?v=20261203-1"></script>
+  <script defer src="features/proof/formula/batch-steps.js?v=20261203-1"></script>
+  <script defer src="features/proof/formula-view.js?v=20261203-1"></script>
   <script defer src="features/marking/model.js?v=20261130-5"></script>
   <script defer src="features/marking/view.js?v=20261128-1"></script>
   <script defer src="features/marking/controller.js?v=20261201-7"></script>
@@ -66,7 +91,8 @@
   <script defer src="board/interaction.js?v=20261130-3"></script>
   <script defer src="features/seed/position-loader.js?v=20261201-3"></script>
   <script defer src="features/game/controller.js?v=20261202-3"></script>
-  <script defer src="features/proof/controller.js?v=20261202-7"></script>
+  <script defer src="features/proof/preview.js?v=20261203-1"></script>
+  <script defer src="features/proof/controller.js?v=20261203-1"></script>
   <script defer src="features/generation/markup.js?v=20261202-1"></script>
   <script defer src="features/editor/markup.js?v=20261129-1"></script>
   <script defer src="features/game/markup.js?v=20261129-1"></script>
@@ -78,8 +104,8 @@
   <script defer src="shell/tool-dock.js?v=20261129-1"></script>
   <script defer src="features/editor/shortcuts.js?v=20261129-1"></script>
   <script defer src="board/dimensions-input.js?v=20261129-1"></script>
-  <script defer src="shell/page.js?v=20261129-1"></script>
-  <script defer src="app.js?v=20261202-2"></script>
+  <script defer src="shell/page.js?v=20261203-1"></script>
+  <script defer src="app.js?v=20261203-1"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">

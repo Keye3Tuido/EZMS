@@ -1,0 +1,14 @@
+schema_version: '1.0'
+purpose: 推理层的各部分，按依赖顺序由 engine/inference.js 组装
+contents_summary: 每个文件是一个接收 deps 的子工厂，只使用前面部分与底层模块提供的能力：推导分析 → 最少线索 → 提示 → 回放验证 → 对局接口。
+files:
+- name: analysis.js
+  purpose: 按技巧顺序寻找下一步推导，提供边界宽度与线索分量的基础判断
+- name: hint.js
+  purpose: 把一步推导扩展为同组结论的批量确认，并按轮次给出下一步提示
+- name: minimum.js
+  purpose: 在已找到的推导上求钉死目标所需的最少线索组，整数推导层的格以分情况穷举兜底
+- name: playable.js
+  purpose: 面向界面的提示、可玩性验证、公开局面还原与无猜枚举
+- name: verify.js
+  purpose: 按轮次回放整局推导，统计难度并判定是否无猜

@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  mountGamePage(document);
+  mountGamePage(document,[generationMarkup,editorMarkup,gameMarkup,selectionMarkup,proofMarkup,markingMarkup,seedMarkup]);
   const engine = makeMinesEngine();
   const format = makeProofFormat();
   const regionSelection=makeRegionSelection(engine.adj,makeSelectionExpression());

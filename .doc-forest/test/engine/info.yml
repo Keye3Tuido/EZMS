@@ -1,0 +1,31 @@
+schema_version: '1.0'
+purpose: 检验区域传递、小盘穷举、连通开局、从单点长出多盖格三线索交汇和闭环的高峰候选、融合抽样、拓扑降序与删边、三和四线索接缝的局部总雷数、错位三集合与多种接触共存、开格、最少线索证明和宽边界余局统计、手动批次、红蓝标记历史与笔迹路径
+contents_summary: helpers.cjs 存放共用的种子样例与搜索辅助，各测试文件按原顺序分组。
+files:
+- name: actions-and-classification.test.cjs
+  purpose: 数字点击、确认批次与动态分类
+- name: dense-search.test.cjs
+  purpose: 密排搜索、高峰候选与宽边界统计
+- name: drafts-and-seams.test.cjs
+  purpose: 数字草稿、辅助线程与接缝雷数
+- name: helpers.cjs
+  purpose: 共用的种子样例、难度下限、搜索与对照辅助
+- name: marking-and-growth.test.cjs
+  purpose: 标记历史与高峰候选的线索生长
+- name: peak-search.test.cjs
+  purpose: 高峰搜索、交汇排序与选区雷数
+- name: seeds-and-marks.test.cjs
+  purpose: 种子编解码、红蓝标记与开局安全
+- name: totals-and-schedule.test.cjs
+  purpose: 选区总雷数、多种开局与搜索线程计划
+depends_on:
+- target: engine/index.js
+  reason: 核验游戏规则、生成、推理和选区可能雷数
+- target: board/region-format.js
+  reason: 核验变量组合和区域坐标显示
+- target: features/marking/model.js
+  reason: 核验手动批次与记号历史
+- target: features/marking/view.js
+  reason: 核验笔迹覆盖
+- target: features/generation/worker-pool.js
+  reason: 核验并行补位、原目标保留和采用候选

@@ -4,17 +4,25 @@ contents_summary: 使用系统 WebView 加载在线站点，保留最近一次�
 files:
 - name: AndroidManifest.xml
   purpose: 声明启动入口、联网和通知权限及支持的 Android 版本
+- name: ApkDownloadReceiver.java
+  purpose: APK 下载完成后校验版本并写入公共下载目录，失败时改用备用地址重试并发出完成通知
 - name: ApkUpdate.java
   purpose: 读取发布站点的 APK 版本，解析按版本下载和发布切换时的重试地址
 - name: ApkUpdateTest.java
   purpose: 验证 APK 更新检查只请求版本文件，点击下载可在发布切换时重试
 - name: MainActivity.java
-  purpose: 加载在线入口或已缓存版本，处理站内导航、加载错误、更新提示、APK 重试校验及下载完成通知
+  purpose: 加载在线入口或已缓存版本，处理站内导航、加载错误、更新检查与 APK 下载请求
+- name: NoticeViews.java
+  purpose: 构建底部更新提示卡片及其进出动画，以及加载失败的错误页
 - name: README.md
   purpose: 说明发布网页、分发 APK 和保留签名密钥的方式
 - name: SiteCache.java
   purpose: 验证本地缓存完整性，检查网页版本，下载变动资源并完整替换缓存
 - name: SiteCacheTest.java
   purpose: 验证版本未变时只检查版本，资源混杂时保留旧缓存，并能离线重开完整新版
+- name: SiteUrls.java
+  purpose: 站点首页地址与站内 HTTPS 地址判断
+- name: SystemBars.java
+  purpose: 设置浅色系统栏，让内容避开状态栏、导航栏、刘海与输入法
 - name: build.sh
   purpose: 从源码生成并核验站点提供的签名 APK

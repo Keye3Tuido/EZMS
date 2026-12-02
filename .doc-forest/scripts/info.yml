@@ -9,6 +9,9 @@ files:
   details: --check 校验表与枚举一致，--report 打印各模块统计。
 - name: build-site.sh
   purpose: 生成 GitHub Pages 发布目录，发布按版本命名的签名 APK 和兼容下载入口
+- name: check-architecture.cjs
+  purpose: 检查代码文件不超过 500 行，页面脚本只依赖同层或更低层的模块
+  details: 层次自低到高为 engine、board／shell／worker、features、app.js。
 - name: junction-flow.cjs
   purpose: 二部结构下按残量图可达性计算钉死结论和最少线索数，计入总雷数时用最小割
   details: 二部结构指每个区域至多两个拥有者且线索图为二部图，依据 docs/junction-theory.md 的定理 9～13。
