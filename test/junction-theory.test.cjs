@@ -1596,3 +1596,35 @@ test('定理 47：带宽为 r 的分段放置，动态规划计数等于整体�
   }
   assert.ok(structures===12 && wrongWithSmallBand>0 && uniform,`带宽取 1 出错 ${wrongWithSmallBand} 次`);
 });
+
+test('求解器修复：整数推导层的格由取整推导写出，引擎不再在可解局面上中止',()=>{
+  // 496：最少钉死集只能靠整数推导（原返回 minimum-unavailable）；889：同组线索中有格写不出技巧证明（原返回
+  // batch-unavailable）；906：本轮剩余的格只能靠整数推导（原返回 stuck）。
+  const D=require('../engine/board')(), model=require('../engine/constraints')(D);
+  for(const seed of [496,889,906]) {
+    const {ns,bombs,mines,clues,value}=smallBoard(seed);
+    const visible=ns.map((_,v)=>clues.includes(v)?value[clues.indexOf(v)]:-1);
+    const board={w:4,h:5,ns,bombs,mines,clues:ns.map(r=>r.filter(v=>bombs[v]).length),opening:clues,first:clues[0],seed};
+    const report=engine.verify(board,{w:4,h:5,mines},{certify:true,visible,trace:true});
+    assert.equal(report.status,'passed',`种子 ${seed}`);
+    // 三处都由带 ±2 权重的取整推导写出公式，不需要退回分情况穷举。
+    assert.ok(report.trace.every(move=>move.kind!=='enumeration'),`种子 ${seed}`);
+    assert.ok(report.trace.some(move=>move.kind==='linear' && move.slack>0),`种子 ${seed}`);
+  }
+  // 卡住的局面在卡住时确实没有可确定的格。
+  let stuck=0;
+  for(let seed=1;seed<=600;seed++) {
+    const {ns,bombs,mines,clues,value}=smallBoard(seed);
+    const visible=ns.map((_,v)=>clues.includes(v)?value[clues.indexOf(v)]:-1);
+    const board={w:4,h:5,ns,bombs,mines,clues:ns.map(r=>r.filter(v=>bombs[v]).length),opening:clues,first:clues[0],seed};
+    const p={w:4,h:5,mines}, report=engine.verify(board,p,{certify:true,visible,trace:true});
+    assert.ok(report.status==='passed' || report.status==='stuck',`种子 ${seed} 返回 ${report.status}`);
+    if(report.status!=='stuck') continue;
+    const view=visible.slice(), marks=new Set();
+    for(const move of report.trace) {for(const v of move.mines) marks.add(v);for(const v of move.safe) D.reveal(board,view,v,marks);}
+    const context=model.constraints(p,view,marks,ns), judged=model.classifyRows(view,context,1e7,true);
+    assert.deepEqual(context.unknown.filter(v=>judged.state[v]==='safe' || judged.state[v]==='mine'),[]);
+    stuck++;
+  }
+  assert.ok(stuck>50);
+});

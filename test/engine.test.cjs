@@ -343,14 +343,24 @@ test('inspection uses a confirmed mine even when the square is flagged', () => {
 });
 
 test('certification does not open a partial round or count it as a solved board', () => {
-  const {board,visible}=reviewPosition(6,5,'220122021201112012010010022001');
-  const report=engine.verify(board,board,{certify:true,trace:true});
+  const {board}=reviewPosition(6,5,'220122021201112012010010022001');
+  const rounds=[];
+  const report=engine.verify(board,board,{certify:true,trace:true,observeRound:(_visible,_flags,state)=>{
+    rounds.push(new Map(state.flatMap((kind,v)=>kind==='safe' || kind==='mine' ? [[v,kind]] : [])));
+  }});
   assert.equal(report.status,'stuck');
-  assert.equal(report.opened,engine.opening(board).filter(v=>v>=0).length);
-  const confirmed=new Set(report.trace.flatMap(move=>[...move.safe,...move.mines]));
-  const targets=engine.confirmationTargets(engine.classify(board,visible).state,new Set());
-  assert.deepEqual([...targets].filter(([i])=>!confirmed.has(i)),[[6,'safe'],[27,'safe']]);
-  assert.ok(report.trace.every(move=>!move.commit));
+  // 每次开格都恰好确认了该轮开始时的全部目标，不会只开半轮。
+  const commits=report.trace.filter(move=>move.commit).map(move=>move.commit);
+  assert.ok(commits.length>=1);
+  commits.forEach((commit,i)=>{
+    const done=new Map([...commit.safe.map(v=>[v,'safe']),...commit.mines.map(v=>[v,'mine'])]);
+    assert.deepEqual([...done].sort(),[...rounds[i]].sort());
+  });
+  // 卡住发生在轮与轮之间：最后一轮没有任何已确认的格。
+  const last=report.trace.findLastIndex(move=>move.commit);
+  assert.equal(last,report.trace.length-1);
+  const opened=engine.opening(board).filter(v=>v>=0).length;
+  assert.equal(report.opened,opened+commits.flatMap(commit=>commit.safe).length);
 });
 
 test('withdrawn proven flags return to the pending round and receive a new red mark', () => {

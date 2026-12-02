@@ -194,7 +194,13 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
         }
         const subset=rows.filter((_,i)=>selected&bits[i]);
         const shorter=targetProof(subset,target,value);
-        return shorter ? {...shorter,minimum:true} : {...move,minimum:false,proofUnavailable:true};
+        if(shorter) return {...shorter,minimum:true};
+        // 宽边界局面保持原行为，由 playableHint 与 verifyPlayable 的精确分类处理。
+        if(isWideFrontier(frontier.size)) return {...move,minimum:false,proofUnavailable:true};
+        // 命中集搜索已证明这组线索钉死目标且没有更小的组；技巧找不到线性推导时，
+        // 目标属于整数推导层（docs/junction-theory.md 定理 22、38），以分情况穷举作为推导。
+        return {vs:[target],value,level:4,kind:'enumeration',exact:true,depth:2,
+          sources:subset.map(row=>row.source),minimum:true};
       }
     }
     return {...move,minimum:left>=0};
@@ -375,11 +381,13 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
     return {...best,openingMinimum:best.positionMinimum};
   }
 
-  function batchMove(p,visible,marks,move,ns,budget=120000,knownSafe) {
+  function batchMove(p,visible,marks,move,ns,budget=120000,knownSafe,partial=false) {
     const context=constraints(p,visible,marks,ns,knownSafe);
     const rows=context.rows.filter(r=>move.sources.includes(r.source));
     const local=rows.filter(r=>r.source!==-1), frontier=new Set(local.flatMap(r=>r.vs));
     const {unknown}=context;
+    // 宽边界局面保持整批确认：整批作废后由 playableHint 与 verifyPlayable 改走精确分类。
+    partial&&=!isWideFrontier(context.frontier.size);
     const judged=classifyRows(visible,{rows,local,frontier,unknown},budget,true);
     if(judged.status!=='complete') return null;
     const safe=unknown.filter(v=>judged.state[v]==='safe'), mines=unknown.filter(v=>judged.state[v]==='mine');
@@ -400,13 +408,16 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
       if(state!=='safe' && state!=='mine' || group.every(i=>covered.has(i))) continue;
       const value=Number(state==='mine'), target=group.find(i=>!covered.has(i));
       const proof=targetProof(rows,target,value);
-      if(!proof) return null;
+      // partial 时，只能靠整数推导、在本组线索上写不出证明的格留给后续步骤，不让整批作废。
+      if(!proof) {if(partial) continue;return null;}
       const symmetric=[...new Set(proof.vs.flatMap(i=>equivalent.get(i)??[i]))].sort((a,b)=>a-b);
       for(const i of symmetric) covered.add(i);
       coverSaturatedSum(proof);
       proofs.push({...proof,symmetric});
     }
-    return covered.size===safe.length+mines.length ? {...move,safe,mines,proofs} : null;
+    if(covered.size===safe.length+mines.length) return {...move,safe,mines,proofs};
+    const provenSafe=safe.filter(v=>covered.has(v)), provenMines=mines.filter(v=>covered.has(v));
+    return partial && provenSafe.length+provenMines.length ? {...move,safe:provenSafe,mines:provenMines,proofs} : null;
   }
 
   function mirroredBatch(p,visible,marks,base,ns,skip) {
@@ -566,7 +577,7 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
       }
       let a=openingMemo?.hints[report.steps];
       if(!a) {
-        a=options.certify ? hint(p,visible,[...marks].filter(v=>flags.has(v)),flags,{
+        a=options.certify ? hint(p,visible,[...marks].filter(v=>flags.has(v)),flags,{partialBatch:true,
           opening:(options.opening??!options.visible) && opened===firstOpened,
           useTotal:options.useTotal,
           compactOnly:round.compactOnly,
@@ -639,7 +650,7 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
     return {...report,status:'passed',opened,...(point?{point}:{}),...(openingPoint?{openingPoint}:{})};
   }
 
-  function hint(p,visible,proven,flags,{opening=false,minimumBudget=120000,useTotal=true,confirmed,excluded,target,compactOnly=false,preview=false,escalate=false,ns=adj(p.w,p.h)}={}) {
+  function hint(p,visible,proven,flags,{opening=false,minimumBudget=120000,useTotal=true,confirmed,excluded,target,compactOnly=false,preview=false,escalate=false,partialBatch=false,ns=adj(p.w,p.h)}={}) {
     flags=flags instanceof Set?flags:new Set(flags);
     const used=new Set(proven), prior=[];
     const skip=new Set(excluded);
@@ -693,21 +704,29 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
     while(true) {
       const a=analyze(p,visible,used,{ns,useTotal,knownSafe,compactOnly});
       let judgment;
-      if(!a.move && !(compactOnly && isWideFrontier(a.frontier)) && a.status!=='invalid' && (confirmed?.size || confirmed?.length)) {
+      if(!a.move && !(compactOnly && isWideFrontier(a.frontier)) && a.status!=='invalid') {
         const context=constraints(p,visible,used,ns,knownSafe);
         judgment=classifyRows(visible,context,minimumBudget,true);
         const fixed=context.unknown.filter(v=>['safe','mine'].includes(judgment.state[v]));
-        if(!fixed.length && judgment.status==='complete') return {...a,status:'confirmed'};
+        if(!fixed.length && judgment.status==='complete' && (confirmed?.size || confirmed?.length)) return {...a,status:'confirmed'};
         for(const target of fixed) {
           a.move=targetProof(context.rows,target,Number(judgment.state[target]==='mine'));
           if(a.move) break;
+        }
+        // 格已被精确分类钉死但现有技巧都写不出线性推导时，它属于整数推导层
+        // （docs/junction-theory.md 定理 22、38）。以全部公开条件的分情况穷举作为推导，再由 minimizeMove 求最少线索。
+        // 宽边界局面不走这条路：它们由 playableHint 与 verifyPlayable 的精确分类整轮推进。
+        if(!a.move && fixed.length && judgment.status==='complete' && !isWideFrontier(context.frontier.size)) {
+          const target=fixed[0];
+          a.move={vs:[target],value:Number(judgment.state[target]==='mine'),level:4,kind:'enumeration',exact:true,depth:2,
+            sources:context.rows.map(row=>row.source)};
         }
       }
       if(!a.move) return a;
       const options={minimumBudget,knownSafe,escalate};
       const m=opening && !used.size && !knownSafe.size ? openingProof(p,visible,a.move,ns,undefined,options) :
         minimizeMove(p,visible,used,a.move,ns,judgment,options);
-      const batch=m.positionMinimum ? batchMove(p,visible,used,m,ns,minimumBudget,knownSafe) : null;
+      const batch=m.positionMinimum ? batchMove(p,visible,used,m,ns,minimumBudget,knownSafe,partialBatch) : null;
       if(!batch) {
         const vs=m.value ? m.vs.filter(v=>!flags.has(v)) : m.vs;
         if(preview && vs.length) {

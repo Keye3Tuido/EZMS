@@ -308,42 +308,68 @@ function makeProofTechniques({range,random,split,equivalentGroups}) {
   function totalProof(rows,step,target) {
     const total=rows.find(r=>r.source===-1), local=rows.filter(r=>r.source!==-1);
     if(!total || !local.length) return null;
-    const r=random(7+Number(target??0));
-    for(const direction of [-1,1]) for(let trial=0;trial<10;trial++) {
-      const coeff=new Int16Array(total.vs.at(-1)+1), weights=new Int8Array(local.length);
-      for(const v of total.vs) coeff[v]=direction;
-      let slack=direction*total.rhs-(direction<0?-total.vs.length:0);
-      const order=range(local.length);
-      for(let pass=0;pass<7;pass++) {
-        for(let i=order.length-1;i>0;i--) {const j=r(i+1);[order[i],order[j]]=[order[j],order[i]];}
-        for(const i of order) {
-          const row=local[i], old=weights[i];
-          let best=old, score=slack;
-          for(const weight of [0,-direction,direction]) {
-            const delta=weight-old;
-            const next=slack+delta*row.rhs+row.vs.reduce((s,v)=>s+Math.min(0,coeff[v])-Math.min(0,coeff[v]+delta),0);
-            if(next<score || next===score && (trial===0?weight===0:r(2)===0)) {score=next;best=weight;}
-          }
-          slack=score; weights[i]=best;
-          for(const v of row.vs) coeff[v]+=best-old;
-          if(!weights.some(Boolean) || slack<0 || !(target===undefined?coeff.some(c=>Math.abs(c)>slack):Math.abs(coeff[target])>slack)) continue;
-          const terms=total.vs.flatMap(v=>coeff[v]?[[v,coeff[v]]]:[]);
-          const eq=(row,k)=>({kind:'equation',row,k,terms:row.vs.map(v=>[v,k]),rhs:k*row.rhs,sources:[row.source]});
-          let sum=eq(total,direction);
-          for(const [j,k] of weights.entries()) if(k) {
-            const b=eq(local[j],k), all=new Map(sum.terms);
-            for(const [v,c] of b.terms) all.set(v,(all.get(v)??0)+c);
-            sum={kind:'sum',a:sum,b,terms:[...all].filter(([,c])=>c).sort(([a],[b])=>a-b),rhs:sum.rhs+b.rhs,sources:[...sum.sources,local[j].source]};
-          }
-          const min=sum.rhs-slack;
-          for(const value of [0,1]) {
-            const vs=terms.filter(([,c])=>Number(c<0)===value && Math.abs(c)>slack).map(([v])=>v);
-            if(vs.length) {
-              const move=step(vs,value,2,{kind:'linear',sources:sum.sources,inequality:sum,min,slack});
-              if(move) return move;
+    const eq=(row,k)=>({kind:'equation',row,k,terms:row.vs.map(v=>[v,k]),rhs:k*row.rhs,sources:[row.source]});
+    // 由总雷数的方向与各线索权重写出加权和；系数绝对值超过松弛量的格被钉死（定理 38）。
+    function emit(direction,weights,coeff,slack) {
+      if(!weights.some(Boolean) || slack<0 || !(target===undefined?coeff.some(c=>Math.abs(c)>slack):Math.abs(coeff[target])>slack)) return null;
+      const terms=total.vs.flatMap(v=>coeff[v]?[[v,coeff[v]]]:[]);
+      let sum=eq(total,direction);
+      for(const [j,k] of weights.entries()) if(k) {
+        const b=eq(local[j],k), all=new Map(sum.terms);
+        for(const [v,c] of b.terms) all.set(v,(all.get(v)??0)+c);
+        sum={kind:'sum',a:sum,b,terms:[...all].filter(([,c])=>c).sort(([a],[b])=>a-b),rhs:sum.rhs+b.rhs,sources:[...sum.sources,local[j].source]};
+      }
+      const min=sum.rhs-slack;
+      for(const value of [0,1]) {
+        const vs=terms.filter(([,c])=>Number(c<0)===value && Math.abs(c)>slack).map(([v])=>v);
+        if(vs.length) {
+          const move=step(vs,value,2,{kind:'linear',sources:sum.sources,inequality:sum,min,slack});
+          if(move) return move;
+        }
+      }
+      return null;
+    }
+    // 先按 ±1 权重搜索（与原有结果一致），找不到再把权重扩展到 ±2：
+    // 只用 ±1 时，部分取整推导（docs/junction-theory.md 定理 38）写不出来。
+    const choices=(direction,wide=true)=>wide ? [0,-direction,direction,-2*direction,2*direction] : [0,-direction,direction];
+    for(const wide of [false,true]) {
+      const r=random(7+Number(target??0));
+      for(const direction of [-1,1]) for(let trial=0;trial<10;trial++) {
+        const coeff=new Int16Array(total.vs.at(-1)+1), weights=new Int8Array(local.length);
+        for(const v of total.vs) coeff[v]=direction;
+        let slack=direction*total.rhs-(direction<0?-total.vs.length:0);
+        const order=range(local.length);
+        for(let pass=0;pass<7;pass++) {
+          for(let i=order.length-1;i>0;i--) {const j=r(i+1);[order[i],order[j]]=[order[j],order[i]];}
+          for(const i of order) {
+            const row=local[i], old=weights[i];
+            let best=old, score=slack;
+            for(const weight of choices(direction,wide)) {
+              const delta=weight-old;
+              const next=slack+delta*row.rhs+row.vs.reduce((s,v)=>s+Math.min(0,coeff[v])-Math.min(0,coeff[v]+delta),0);
+              if(next<score || next===score && (trial===0?weight===0:r(2)===0)) {score=next;best=weight;}
             }
+            slack=score; weights[i]=best;
+            for(const v of row.vs) coeff[v]+=best-old;
+            const move=emit(direction,weights,coeff,slack);
+            if(move) return move;
           }
         }
+      }
+    }
+    // 线索不多时（最少线索证明中的子集通常如此），贪心可能停在局部最优，改为逐一检查全部权重组合。
+    if(target===undefined || local.length>6) return null;
+    for(const direction of [-1,1]) {
+      const options=choices(direction), weights=new Int8Array(local.length);
+      for(let code=1;code<options.length**local.length;code++) {
+        for(let j=0,rest=code;j<local.length;j++,rest=Math.floor(rest/options.length)) weights[j]=options[rest%options.length];
+        const coeff=new Int16Array(total.vs.at(-1)+1);
+        let rhs=direction*total.rhs;
+        for(const v of total.vs) coeff[v]=direction;
+        for(const [j,k] of weights.entries()) if(k) {rhs+=k*local[j].rhs;for(const v of local[j].vs) coeff[v]+=k;}
+        const slack=rhs-total.vs.reduce((s,v)=>s+Math.min(0,coeff[v]),0);
+        const move=emit(direction,weights,coeff,slack);
+        if(move) return move;
       }
     }
     return null;
