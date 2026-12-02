@@ -233,3 +233,41 @@ test('求解器修复：整数推导层的格由取整推导写出，引擎不�
   }
   assert.ok(stuck>50);
 });
+
+test('定理 21、38：证书规划找到每个存在的单个加权和推导，且给出的结论都正确',()=>{
+  const board=require('../../engine/board')(), model=require('../../engine/constraints')(board);
+  const {certificateProof}=require('../../engine/inference/certificate')();
+  const next=random(7);
+  let cases=0;
+  for(let seed=1;seed<=800;seed++) {
+    const {ns,bombs,mines,clues,value}=smallBoard(seed);
+    const visible=ns.map((_,v)=>clues.includes(v)?value[clues.indexOf(v)]:-1);
+    const context=model.constraints({w:4,h:5,mines},visible,new Set(),ns);
+    for(let trial=0;trial<3;trial++) {
+      const rows=context.rows.filter(()=>next(2));
+      if(!rows.length || rows.length>6) continue;
+      const target=context.unknown[next(context.unknown.length)], truth=Number(bombs[target]);
+      // 逐一检查权重 −2～2 的全部组合，判断是否存在单个加权和推导。
+      let exists=false;
+      for(let code=1;code<5**rows.length && !exists;code++) {
+        const c=new Map();
+        let rhs=0, rest=code;
+        for(const row of rows) {
+          const w=rest%5-2;
+          rest=Math.floor(rest/5);
+          if(!w) continue;
+          rhs+=w*row.rhs;
+          for(const v of row.vs) c.set(v,(c.get(v)??0)+w);
+        }
+        let min=0;
+        for(const x of c.values()) min+=Math.min(0,x);
+        const k=c.get(target)??0;
+        exists=rhs-min>=0 && (truth?-k:k)>rhs-min;
+      }
+      const proof=certificateProof(rows,target,truth);
+      if(proof) for(const v of proof.vs) assert.equal(Number(bombs[v]),proof.value);
+      if(exists) {assert.ok(proof,`种子 ${seed}`);cases++;}
+    }
+  }
+  assert.ok(cases>500);
+});

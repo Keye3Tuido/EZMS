@@ -95,7 +95,7 @@ function makeInferenceHint(deps) {
       }
       if(!move) return {...base,move:null,status:'stuck'};
       const best=minimizeMove(p,visible,marks,move,ns,judgment,{minimumBudget,skip});
-      if(!best.positionMinimum) return {...base,move:null,status:'minimum-unavailable'};
+      if(!best.positionMinimum) return {...base,move:null,status:'minimum-unavailable',cluesAtLeast:best.lowerBound};
       const batch=batchMove(p,visible,marks,best,ns);
       return batch && fresh(batch) ? {...base,move:batch} : {...base,move:null,status:'batch-unavailable'};
     }
@@ -154,7 +154,8 @@ function makeInferenceHint(deps) {
           const move={...m,safe:m.value?[]:vs,mines:m.value?vs:[],proofs:[{...m,symmetric:m.vs}],provisional:true};
           return {...a,move,marks:[...used],prior};
         }
-        return {...a,move:null,status:m.positionMinimum?'batch-unavailable':'minimum-unavailable'};
+        return {...a,move:null,status:m.positionMinimum?'batch-unavailable':'minimum-unavailable',
+          ...(m.positionMinimum?{}:{cluesAtLeast:m.lowerBound})};
       }
       a.move=batch;
       if(batch.safe.length || batch.mines.some(v=>!flags.has(v))) return {...a,marks:[...used],prior};

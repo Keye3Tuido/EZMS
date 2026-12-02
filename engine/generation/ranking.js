@@ -23,9 +23,9 @@ function makeGenerationRanking(deps) {
     return Math.min(w,h)>=20 && target>(Math.floor(w/2)+1)*Math.floor(h/2);
   }
 
-  // 三档难度依次衡量普通推理、长推理和复杂交汇推理：普通比多线索推理回合数，
+  // 三档难度依次衡量普通推理、长推理和复杂交汇推理：普通先比多线索推理回合数，再依次比多线索推理占比、平均线索数、峰值线索数；
   // 困难依次比峰值线索数、单步多集合数、多线索推理回合数，极难依次比单步多集合数、峰值线索数、多线索推理回合数。
-  const levelOrders={normal:['multiSteps'],hard:['clues','multiSets','multiSteps'],
+  const levelOrders={normal:['multiSteps','advancedDensity','averageClues','clues'],hard:['clues','multiSets','multiSteps'],
     extreme:['multiSets','clues','multiSteps']};
 
   function levelTargets({w,h,level}) {

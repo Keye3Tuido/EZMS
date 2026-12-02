@@ -2,7 +2,7 @@
 
 // 推导分析：在当前公开条件下按技巧顺序寻找下一步推导，并提供边界与分量的基础判断。
 function makeInferenceAnalysis(deps) {
-  const {adj,constraints,weightedProof,resolution,elementary,overlapProof,totalProof}=deps;
+  const {adj,constraints,weightedProof,resolution,elementary,overlapProof,totalProof,certificateProof}=deps;
 
   // 最少线索证明的放大预算。实测错位交汇局面在 100 万节点内可证。
   const escalatedBudget=1000000;
@@ -37,7 +37,9 @@ function makeInferenceAnalysis(deps) {
     const step=(vs,v,level,proof)=>v===value && vs.includes(target)?{vs,value,level,...proof}:null;
     const local=rows.filter(row=>row.source!==-1);
     return elementary(rows,step) || overlapProof(local,step) || weightedProof(rows,step) ||
-      totalProof(rows,step,target) || overlapProof(local,step,true) || resolution(rows,step,{target,budget:120000});
+      totalProof(rows,step,target) || overlapProof(local,step,true) || resolution(rows,step,{target,budget:120000}) ||
+      // 技巧都找不到时，用证书规划直接求单个加权和推导（定理 21、22、38）。
+      certificateProof(rows,target,value);
   }
 
   function hasIndependentFrontier({rows,unknown,frontier}) {

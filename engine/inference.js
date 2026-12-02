@@ -1,13 +1,13 @@
 'use strict';
 
 // 推理层的组装入口。各部分按依赖顺序创建，后面的部分只使用前面部分与底层模块提供的能力：
-// 推导分析 → 最少线索 → 提示 → 回放验证 → 对局接口。
+// 证书推导 → 推导分析 → 最少线索 → 提示 → 回放验证 → 对局接口。
 function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniques,parts) {
-  const {analysis=makeInferenceAnalysis,minimum=makeInferenceMinimum,hint=makeInferenceHint,
+  const {certificate=makeInferenceCertificate,analysis=makeInferenceAnalysis,minimum=makeInferenceMinimum,hint=makeInferenceHint,
     verify=makeInferenceVerify,playable=makeInferencePlayable}=parts??{};
   const {range,random,split,equivalentGroups}={...board,...model};
   const deps={...board,...model,...makeTechniques({range,random,split,equivalentGroups}),shortest};
-  for(const make of [analysis,minimum,hint,verify,playable]) Object.assign(deps,make(deps));
+  for(const make of [certificate,analysis,minimum,hint,verify,playable]) Object.assign(deps,make(deps));
   const {analyze,minimumProof,enumerateNoGuess,confirmationTargets,advance,verify:verifyBoard,verifyPlayable,hint:hintMove,
     playableHint,shortestHint,inspect,expand,publicBoard,materialize,elementary,overlapProof,minimizeMove,openingProof,batchMove,
     summarizeSupports,compareDifficulty}=deps;
@@ -17,5 +17,5 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
 }
 
 if(typeof module!=='undefined') module.exports=(board,model,shortest)=>makeMinesInference(board,model,shortest,require('./proof-techniques'),{
-  analysis:require('./inference/analysis'),minimum:require('./inference/minimum'),hint:require('./inference/hint'),
+  certificate:require('./inference/certificate'),analysis:require('./inference/analysis'),minimum:require('./inference/minimum'),hint:require('./inference/hint'),
   verify:require('./inference/verify'),playable:require('./inference/playable')});

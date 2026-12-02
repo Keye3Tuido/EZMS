@@ -172,7 +172,8 @@ function makeInferenceVerify(deps) {
       report.steps++;
       // 未证出最少线索时没有一两条线索的推导（基础检查会先找到），所以至少需要 3 条。
       const exact=!options.bounds || m.positionMinimum;
-      const count=exact?m.sources.length:3;
+      // 未证出最少线索时，按冲突集下界计数，至少为 3（一两条线索的推导已由基础检查排除）。
+      const count=exact?m.sources.length:Math.max(3,m.lowerBound??0);
       if(!exact) boundedUpper=Math.max(boundedUpper,m.sources.length||Infinity);
       if(measureDifficulty || options.points) peak=Math.max(peak,count);
       if(measureDifficulty) report.clues=peak;

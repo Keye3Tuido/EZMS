@@ -457,3 +457,15 @@ test('未显示候选时求解一步没有落标，已核验结果仍回填',asy
   quick.resolve(null);
   await opening;
 });
+
+test('本步多集合数在盘面检查、技巧提示和最短推导中一致，并显示在本步卡片',()=>{
+  const engine=require('../../engine/index'), seeds=require('../../features/seed/codec')(engine.adj);
+  const {board,visible}=seeds.decode("C('JKn6a1FFf31{");
+  const current=engine.inspect(board,visible);
+  const quick=engine.playableHint(board,visible,[],new Set(),{opening:true});
+  const exact=engine.shortestHint(board,visible,[],new Set());
+  assert.equal(current.clues,5);
+  assert.equal(current.multiSets,1);
+  assert.equal(quick.move.multiSets,current.multiSets);
+  assert.equal(exact.move.multiSets,current.multiSets);
+});

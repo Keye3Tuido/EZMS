@@ -36,18 +36,39 @@ function makeInferenceMinimum(deps) {
       const used=new Set(equations.flatMap(r=>r.vs));
       const variables=order.filter(v=>v!==target && used.has(v));
       const unused=order.filter(v=>v!==target && !used.has(v)).concat(free);
+      // 同一区域的格可以互换（docs/junction-theory.md 定理 3）。按搜索顺序，区域内后一格只有在前一格为雷时才可能为雷，
+      // 每组区域雷数只保留「靠前的格先为雷」这一种排列，结论不变，分支大幅减少。
+      const signature=new Map(), previous=new Int32Array(visible.length).fill(-1), last=new Map();
+      equations.forEach((row,j)=>{for(const v of row.vs) signature.set(v,(signature.get(v)??'')+','+j);});
+      for(const v of variables) {
+        const key=signature.get(v);
+        if(last.has(key)) previous[v]=last.get(key);
+        last.set(key,v);
+      }
       const values=new Int8Array(visible.length).fill(-1), trail=[];
       let assignedMines=0;
+      // 每条线索维护剩余雷数与未定格数，赋值和撤销时增量更新，传播时不再逐格重数。
+      const remaining=new Int32Array(equations.length), open=new Int32Array(equations.length), rowsOf=new Map();
+      equations.forEach((row,j)=>{
+        remaining[j]=row.rhs;
+        open[j]=row.vs.length;
+        for(const v of row.vs) {
+          if(!rowsOf.has(v)) rowsOf.set(v,[]);
+          rowsOf.get(v).push(j);
+        }
+      });
       function assign(v,x) {
         values[v]=x;
         trail.push(v);
         assignedMines+=x;
+        for(const j of rowsOf.get(v)??[]) {open[j]--;remaining[j]-=x;}
       }
       function undo(mark) {
         while(trail.length>mark) {
-          const v=trail.pop();
-          assignedMines-=values[v];
+          const v=trail.pop(), x=values[v];
+          assignedMines-=x;
           values[v]=-1;
+          for(const j of rowsOf.get(v)??[]) {open[j]++;remaining[j]+=x;}
         }
       }
       assign(target,1-value);
@@ -59,13 +80,12 @@ function makeInferenceMinimum(deps) {
         let changed;
         do {
           changed=false;
-          for(const row of active) {
-            let left=row.rhs, free=0;
+          for(let j=0;j<active.length;j++) {
+            const row=active[j];
             // 全盘总雷数覆盖所有未知格，递归时直接使用当前赋值计数。
-            if(row===total) {
-              left-=assignedMines;
-              free=row.vs.length-trail.length+targetOutsideUnknown;
-            } else for(const v of row.vs) if(values[v]<0) free++; else left-=values[v];
+            const isTotal=j===equations.length;
+            const left=isTotal ? row.rhs-assignedMines : remaining[j];
+            const free=isTotal ? row.vs.length-trail.length+targetOutsideUnknown : open[j];
             if(left<0 || left>free) {undo(mark);return false;}
             if(free && (left===0 || left===free)) {
               for(const v of row.vs) if(values[v]<0) assign(v,Number(left!==0));
@@ -80,8 +100,8 @@ function makeInferenceMinimum(deps) {
           witness=values;
           return true;
         }
-        const first=witness?.[v]??0;
-        for(const x of [first,1-first]) {
+        const first=witness?.[v]??0, before=previous[v];
+        for(const x of before>=0 && values[before]===0 ? [0] : [first,1-first]) {
           const fork=trail.length;
           assign(v,x);
           const found=search();
@@ -122,13 +142,21 @@ function makeInferenceMinimum(deps) {
       for(let i=conflicts.length-1;i>=0;i--) if((conflicts[i]&differs)===differs) conflicts.splice(i,1);
       conflicts.push(differs);
     }
+    // 推论 23.1：任何钉死集都与每个冲突集相交，两两不交的冲突集个数是最少线索数的下界；
+    // 命中集搜索已排除的规模 reached 也是下界。
+    function lowerBound(reached=0) {
+      const size=mask=>{let n=0;for(;mask;mask&=mask-1n) n++;return n;};
+      let used=0n, disjoint=0;
+      for(const mask of [...conflicts].sort((a,b)=>size(a)-size(b))) if(!(used&mask)) {used|=mask;disjoint++;}
+      return Math.max(reached,disjoint);
+    }
     let mandatory=0n;
     for(let i=0;i<rows.length;i++) if((alternative?full:support)&bits[i]) {
       if(possible(full^bits[i])) {
         excludeWitness();
         mandatory|=bits[i];
       }
-      if(left<0) return {...move,minimum:false};
+      if(left<0) return {...move,minimum:false,lowerBound:lowerBound()};
     }
     if(!alternative && mandatory===support) return {...move,minimum:true};
     const count=mask=>{let n=0;for(;mask;mask&=mask-1n) n++;return n;};
@@ -151,7 +179,9 @@ function makeInferenceMinimum(deps) {
     }
     const weight=count(mandatory);
     let uncovered=conflicts.filter(mask=>!(mask&mandatory)).map(mask=>({mask,size:count(mask)}));
+    let reached=weight;
     for(let size=weight;size<move.sources.length && left>=0;size++) {
+      reached=size;
       while(left>=0) {
         const selected=hit(mandatory,size-weight,uncovered);
         if(selected===null) break;
@@ -173,7 +203,7 @@ function makeInferenceMinimum(deps) {
           sources:subset.map(row=>row.source),minimum:true};
       }
     }
-    return {...move,minimum:left>=0};
+    return left>=0 ? {...move,minimum:true} : {...move,minimum:false,lowerBound:lowerBound(reached)};
   }
 
   // 线索缺失时，沿两块共用的交集交替传递 ±1，直到缺口。若每个交集都能向两侧
@@ -295,23 +325,29 @@ function makeInferenceMinimum(deps) {
     if(best.minimum && best.sources.length<=2) return {...best,positionMinimum:true};
     judgment??=classifyRows(visible,context,minimumBudget,true);
     let minimum=best.minimum && judgment.status==='complete';
+    // 各目标最少线索数（或其下界）的最小值是本局面最少线索数的下界；有目标未检查时不给出。
+    const boundOf=check=>check.minimum ? check.sources.length : check.lowerBound;
+    let lower=boundOf(best), checkedAll=judgment.status==='complete';
     const {rows,unknown}=context;
     const groups=equivalentGroups(rows);
     const grouped=new Set(groups.flat());
     const rest=unknown.filter(v=>!grouped.has(v));
     if(rest.length) groups.push(rest);
     for(const group of groups) {
-      if(!minimum || best.sources.length<=2) break;
+      if(best.sources.length<=2) break;
       if(group.includes(best.vs.find(v=>!skip?.has(v)))) continue;
       const v=group.find(v=>!skip?.has(v));
       if(v===undefined) continue;
       const state=judgment.state[v];
       if(state!=='safe' && state!=='mine') continue;
+      if(!minimum) {checkedAll=false;break;}
       const check=minimumProof(p,visible,marks,best,{ns,target:v,value:Number(state==='mine'),alternative:true,budget:minimumBudget,knownSafe});
       minimum &&= check.minimum;
+      lower=lower===undefined || boundOf(check)===undefined ? undefined : Math.min(lower,boundOf(check));
       if(check.sources.length<best.sources.length) best=check;
     }
-    return {...best,positionMinimum:minimum || best.sources.length<=2};
+    const positionMinimum=minimum || best.sources.length<=2;
+    return {...best,positionMinimum,lowerBound:!positionMinimum && checkedAll && Number.isFinite(lower) ? lower : undefined};
   }
 
   function openingProof(p,visible,move,ns,judgment=classify(p,visible,{nodeBudget:120000}),options) {

@@ -32,7 +32,7 @@ function makeVerificationController({getGame,isEditing,canUseDraftTotal,getDraft
     if (exactPosition && game.opened===game.visible.length-game.p.mines) {
       game.current={status:'finished'};
     } else if (verified) {
-      game.current={...current,...verified.position,partial:false,clues:verifiedClues,minimumStatus:undefined};
+      game.current={...current,...verified.position,partial:false,clues:verifiedClues,multiSets:verified.move.multiSets,minimumStatus:undefined};
     } else if (result?.position || result?.status==='invalid') {
       game.current=result.position??{status:'invalid'};
     } else {

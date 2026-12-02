@@ -14,6 +14,7 @@ const proofMarkup = {
             <div><dt>必安全</dt><dd id="currentSafe">—</dd></div>
             <div><dt>必雷</dt><dd id="currentMines">—</dd></div>
             <div><dt id="currentClueLabel" title="红标作为已知条件，不计入线索数">本步最少线索</dt><dd id="currentClues">—</dd></div>
+            <div><dt id="currentMultiSetLabel" title="本步推导所用线索里，被至少 3 条线索共同覆盖的未知区域数；已确认的格不计">本步多集合数</dt><dd id="currentMultiSets">—</dd></div>
           </dl>
           </div>
           <div class="metrics-card game-card">

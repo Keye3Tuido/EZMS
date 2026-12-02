@@ -20,7 +20,7 @@ function makeMinesEngine(factories) {
 function minesEngineWorkerSource() {
   // 直接打开 index.html 时，Blob Worker 也能获得与页面相同的模块。
   return [makeMinesBoard,makeSelectionTotals,makeConstraintRows,makeConstraintTransfer,makeConstraintSearch,makeMinesConstraints,makeMinesShortestProof,makeProofTechniques,
-    makeInferenceAnalysis,makeInferenceMinimum,makeInferenceHint,makeInferenceVerify,makeInferencePlayable,makeMinesInference,
+    makeInferenceCertificate,makeInferenceAnalysis,makeInferenceMinimum,makeInferenceHint,makeInferenceVerify,makeInferencePlayable,makeMinesInference,
     makeClueGrowth,makeCompactCancellation,
     makeGenerationTopology,makeGenerationGrowth,makeGenerationConstruct,makeGenerationSeams,makeGenerationDense,makeGenerationContinuation,makeGenerationRanking,makeGenerationSession,makeGenerationSearch,makeMinesGeneration,makeMinesEngine].map(factory=>factory.toString()).join('\n');
 }

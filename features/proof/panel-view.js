@@ -1,6 +1,6 @@
 // 推导面板与推理指标，返回棋盘高亮数据供应用转交给棋盘视图。
 function makeReasonView({$,element,format,chip,steps,prepareShortestSteps,regionChips}) {
-  function showVerification(game,editing,selectedClues) {
+  function showVerification(game,editing,selectedClues,selectedSets) {
     const current=game?.current;
     const verification=game?.verification;
     const wholeGame=editing?verification:game?.openingVerification;
@@ -16,6 +16,9 @@ function makeReasonView({$,element,format,chip,steps,prepareShortestSteps,region
     $('currentSafe').textContent=count(current?.safe);
     $('currentMines').textContent=count(current?.mines);
     $('currentClueLabel').textContent=selectedClues===undefined?'本步最少线索':'所示步骤最少线索';
+    $('currentMultiSetLabel').textContent=selectedClues===undefined?'本步多集合数':'所示步骤多集合数';
+    const sets=selectedClues===undefined?current?.multiSets:selectedSets;
+    $('currentMultiSets').textContent=sets??'—';
     // 最少线索未能证出时显示已证下界。
     const bound=(value,atLeast)=>value==null?'—':atLeast?`≥ ${value}`:value;
     $('currentClues').textContent=clueCount??bound(current?.cluesAtLeast,true);

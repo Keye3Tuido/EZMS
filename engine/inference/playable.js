@@ -2,7 +2,7 @@
 
 // 对局接口：面向界面的提示、可玩性验证、公开局面还原与无猜枚举。
 function makeInferencePlayable(deps) {
-  const {range,adj,reveal,opening,equivalentGroups,constraints,classify,transfer,classifyRows,eachSubset,shortest,isWideFrontier,hint,proofDepth,confirmationTargets,verify}=deps;
+  const {range,adj,reveal,opening,equivalentGroups,constraints,classify,transfer,classifyRows,eachSubset,shortest,isWideFrontier,hint,proofDepth,confirmationTargets,multiSets,verify}=deps;
 
   function exactDeductions(visible,context) {
     const judgment=classifyRows(visible,context,180000,true);
@@ -22,7 +22,7 @@ function makeInferencePlayable(deps) {
     if(judged.status!=='complete') return {status:judged.status,prior:[]};
     const mines=new Set(),safe=new Set();
     for(const [cell,value] of known) if(judged.state[cell]===value) (value==='mine'?mines:safe).add(cell);
-    const context=constraints(p,visible,mines,adj(p.w,p.h),safe);
+    const ns=adj(p.w,p.h), context=constraints(p,visible,mines,ns,safe);
     const flagged=new Set(flags);
     const available=confirmationTargets(judged.state,flagged);
     const pending=[...available].filter(([cell])=>!safe.has(cell) && !mines.has(cell));
@@ -46,7 +46,7 @@ function makeInferencePlayable(deps) {
       const group=groups(rows).find(group=>group.includes(cell));
       const cells=group.filter(eligible);
       return {status:'move',prior:[],position,move:{safe:value?[]:cells,mines:value?cells:[],
-        sources:rows.map(row=>row.source),shortest:{...proof,conclusions:[{cell,cells,value,tree}]},provisional}};
+        sources:rows.map(row=>row.source),multiSets:multiSets(rows.map(row=>row.source),publicView,new Set(),ns),shortest:{...proof,conclusions:[{cell,cells,value,tree}]},provisional}};
     }
 
     function result(proof) {
@@ -68,7 +68,7 @@ function makeInferencePlayable(deps) {
       }
       conclusions.sort((a,b)=>Number(b.cell===proof.cell)-Number(a.cell===proof.cell));
       return {status:'move',prior:[],position,move:{...batch,sources:rows.map(row=>row.source),
-        shortest:{...proof,conclusions},provisional:false}};
+        multiSets:multiSets(rows.map(row=>row.source),publicView,new Set(),ns),shortest:{...proof,conclusions},provisional:false}};
     }
 
     let candidateProof;
@@ -90,15 +90,21 @@ function makeInferencePlayable(deps) {
     const {exactRound,initialVisible}=options;
     const compactOnly=isWideFrontier(context.frontier.size);
     const findProof=()=>hint(p,visible,proven,flags,{...options,compactOnly});
+    // 本步多集合数：本步所用线索中，被至少 3 条线索共同覆盖的未知区域数；已确认的格不计。
+    const withSets=proof=>{
+      if(!proof.move || proof.move.exact) return proof;
+      const known=new Set([...proven,...new Map(options.confirmed).keys(),...(proof.marks??[])]);
+      return {...proof,move:{...proof.move,multiSets:multiSets(proof.move.sources,visible,known,ns)}};
+    };
     if(!exactRound) {
-      const proof=findProof();
+      const proof=withSets(findProof());
       if(proof.move || proof.status==='invalid') return proof;
       // A wide opening can still need exact deductions after its frontier shrinks.
       if(!compactOnly && (!initialVisible || !isWideFrontier(constraints(p,initialVisible,new Set(),ns).frontier.size))) return proof;
     }
     const exact=exactDeductions(visible,context);
     if(exact.status==='budget' && exactRound) {
-      const proof=findProof();
+      const proof=withSets(findProof());
       if(proof.move || proof.status==='invalid') return proof;
     }
     if(exact.status!=='complete') return {status:exact.status};
@@ -205,9 +211,10 @@ function makeInferencePlayable(deps) {
     // 前置推导中才证实的旗子不能作为当前盘面的已知条件。
     const minimum=a.prior?.length ? undefined : a.move;
     // 证不出最少线索时，基础检查已排除一两条线索的推导，本步至少需要 3 条线索。
-    const cluesAtLeast=!a.prior?.length && a.status==='minimum-unavailable' ? 3 : undefined;
+    const cluesAtLeast=!a.prior?.length && a.status==='minimum-unavailable' ? Math.max(3,a.cluesAtLeast??0) : undefined;
+    const sets=minimum && !minimum.exact ? multiSets(minimum.sources,visible,new Set([...marks,...known.keys()]),ns) : undefined;
     return {status:'deducible',safe:fixed.filter(v=>judged.state[v]==='safe').length, mines:fixed.filter(v=>judged.state[v]==='mine').length,
-      clues:minimum?.sources.length,...(cluesAtLeast?{cluesAtLeast}:{}),depth:minimum?proofDepth(minimum):undefined,proofStatus:a.status,partial:judged.status!=='complete'};
+      clues:minimum?.sources.length,...(sets!==undefined?{multiSets:sets}:{}),...(cluesAtLeast?{cluesAtLeast}:{}),depth:minimum?proofDepth(minimum):undefined,proofStatus:a.status,partial:judged.status!=='complete'};
   }
 
   function expand(board,visible,flags=[],budget=1000000) {

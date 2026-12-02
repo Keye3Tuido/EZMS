@@ -1,13 +1,15 @@
 schema_version: '1.0'
 purpose: 推理层的各部分，按依赖顺序由 engine/inference.js 组装
-contents_summary: 每个文件是一个接收 deps 的子工厂，只使用前面部分与底层模块提供的能力：推导分析 → 最少线索 → 提示 → 回放验证 → 对局接口。
+contents_summary: 每个文件是一个接收 deps 的子工厂，只使用前面部分与底层模块提供的能力：证书推导 → 推导分析 → 最少线索 → 提示 → 回放验证 → 对局接口。
 files:
 - name: analysis.js
   purpose: 按技巧顺序寻找下一步推导，提供边界宽度与线索分量的基础判断
+- name: certificate.js
+  purpose: 用证书线性规划直接求钉死目标的单个加权和推导，作为技巧推导找不到时的兜底
 - name: hint.js
   purpose: 把一步推导扩展为同组结论的批量确认，并按轮次给出下一步提示
 - name: minimum.js
-  purpose: 在已找到的推导上求钉死目标所需的最少线索组，整数推导层的格以分情况穷举兜底
+  purpose: 在已找到的推导上求钉死目标所需的最少线索组，整数推导层的格以分情况穷举兜底；证不出时按两两不交的冲突集给出最少线索数下界
 - name: playable.js
   purpose: 面向界面的提示、可玩性验证、公开局面还原与无猜枚举
 - name: verify.js

@@ -4,7 +4,7 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
   getGame,isEditing,canUseDraftTotal,isAuto,getRun,getSelectionPreview,getDefaultSelection,ready,gameRequests,shortestRequests,chainRequests,buildChain,
   verification,next,previewNext,stageStep,controls,render,renderProof=render,dismissSearchResult,clearSelection,closeReason,closeInk,document,compactReason,makeLayout,makeHoverView,makePreview=makeProofPreview}) {
   const {findMinimumProof,cachedMinimumProof,detachMinimumProof,rememberQuickProof,proofClueCount,compareProofs,sameProof}=verification;
-  let shownProofClues, proofHighlight=null;
+  let shownProofClues, shownProofSets, proofHighlight=null;
   function showVerification(previous) {
     const game=getGame(), session=activePreview;
     const previewing=currentPreview(session);
@@ -13,7 +13,7 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
     }
     const displayGame=previewing && session.previousCurrent
       ? {...game,current:session.previousCurrent.current} : game;
-    reasonView.showVerification(displayGame,isEditing(),shownProofClues);
+    reasonView.showVerification(displayGame,isEditing(),shownProofClues,shownProofSets);
   }
 
   function publishVerification(session) {
@@ -62,8 +62,8 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
     renderedProof=undefined;
     if(getGame()) {
       proofHighlight = null;
-      if(shownProofClues!==undefined) {
-        shownProofClues=undefined;
+      if(shownProofClues!==undefined || shownProofSets!==undefined) {
+        shownProofClues=shownProofSets=undefined;
         showVerification();
       }
     }
@@ -87,8 +87,10 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
 
   function updateShownProofClues(a) {
     const selectedClues=a.move?.exact || a.move?.provisional || a.prior?.length?undefined:a.move?.sources.length;
-    if(shownProofClues!==selectedClues) {
+    const selectedSets=selectedClues===undefined?undefined:a.move.multiSets;
+    if(shownProofClues!==selectedClues || shownProofSets!==selectedSets) {
       shownProofClues=selectedClues;
+      shownProofSets=selectedSets;
       showVerification();
     }
   }
