@@ -105,7 +105,7 @@ function makeReasonView({$,element,format,chip,steps,prepareShortestSteps,region
       let stepsList;
       const chain=style==='chain' && !weak;
       if(!weak && !m.exact) {
-        const chainTraces=chain?traces:undefined;
+        const chainTraces=chain?traces??undefined:undefined;
         if(m.shortest && prepareShortestSteps) {
           stepsList=yield* prepareShortestSteps(game,m.shortest,chainTraces,chainTraces?{safe,mines}:undefined);
         }
@@ -137,7 +137,8 @@ function makeReasonView({$,element,format,chip,steps,prepareShortestSteps,region
       if (!weak) {
         if(chain && !traces) {
           const message=!m.shortest ? '区域界使用经过核验的线索和结论。当前显示可用的推导。' :
-            '正在生成推导链。当前显示核心证明。';
+            traces===null ? '推导链暂未生成。当前显示核心证明。关闭并重新打开推导可重试。' :
+              '正在生成推导链。当前显示核心证明。';
           body.append(element('p','proof-chain-status',message));
         }
         if(stepsList) body.append(stepsList);

@@ -88,11 +88,12 @@ function makeBoardView({$,format,icon,element,feedback,overlays,inkGlyph,selectB
     if(button.style.getPropertyValue('--hint-depth')!==next) button.style.setProperty('--hint-depth',next);
   }
 
-  function renderProof(game,highlight,activeSelectionClues) {
+  function renderProof(game,highlight,activeSelectionClues,{atomic=false}={}) {
     const paint=++proofPaint;
     const {clues,safe,mines,cells}=proofClasses(highlight,activeSelectionClues);
     const changes=[...new Set([...highlightedCells,...cells])];
-    const batchSize=buttons.length>=512 && changes.length>48 ? 32 : changes.length;
+    // 核验发布和清除旧推导要与面板同步。候选提示允许分批绘制。
+    const batchSize=!atomic && highlight && buttons.length>=512 && changes.length>48 ? 32 : changes.length;
     let index=0;
     function draw() {
       if(paint!==proofPaint) return;

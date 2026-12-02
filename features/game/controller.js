@@ -147,11 +147,14 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
       feedback.sound(safe.length?(mines.length?'commit':'open'):'flag');
     }
     render();
-    if(safe.length && g.answers && ready()) {
-      const result=await judge(g);
+    const answerCheck=safe.length && g.answers && ready() ? judge(g) : undefined;
+    const nextProof=refreshProof && !won && g===getGame() && run===task && proof.visible
+      ? proof.previewNextProof(proof.mode) : undefined;
+    if(answerCheck) {
+      const result=await answerCheck;
       if(g===getGame() && run===task && g.answers && result?.status!=='complete') say('只显示已证实的答案；其余格尚未判定。','error');
     }
-    if(refreshProof && !won && g===getGame() && run===task && proof.visible) await proof.previewNextProof(proof.mode);
+    if(nextProof) await nextProof;
     return true;
   }
 
@@ -182,19 +185,26 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
       initialVisible:visible.length>128 && visible!==getGame().originalVisible?getGame().originalVisible:undefined});
   }
 
-  async function stageStep(a) {
+  async function stageStep(a,latestProof) {
     const g=getGame(), task=run;
-    if(auto && proof.visible) proof.displayAutoStep(a);
-    if(!a.move) return false;
+    a=latestProof?.()??a;
+    if(auto && proof.visible && !latestProof && a) proof.displayAutoStep(a);
+    if(!a?.move) return false;
     const judgment=await judge(g);
     if(task!==run || g!==getGame() || !ready()) return false;
     if(judgment?.status!=='complete') {say('未能核对当前局面。','error');return false;}
+    a=latestProof?.()??a;
     const {safe,mines}=a.move;
     if(safe.some(v=>judgment.state[v]!=='safe') || mines.some(v=>judgment.state[v]!=='mine')) {
       say('推导未通过核对，红色标记未改变。','error');return false;
     }
     g.manual??=makeManualBatch(judgment.state,g.flags,engine.confirmationTargets,g.notes);
-    const added=[...safe,...mines].filter(i=>!g.manual.marked.has(i));
+    const added=[...safe,...mines.filter(i=>!g.flags.has(i))].filter(i=>!g.manual.marked.has(i));
+    if(added.length && auto && latestProof) {
+      proof.cancelProofRequest();
+      // 推导面板按落标前的棋盘显示结论，已经标记的格子会被过滤。
+      if(proof.visible) proof.displayAutoStep(a);
+    }
     const wasDone=g.manual.done;
     g.manual.recordStep(safe,mines);
     const confirmed=added.filter(i=>g.manual.marked.has(i));
@@ -213,22 +223,27 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
     if (auto) { pauseSolve(); return; }
     if (!ready() || gameRequests.busy) return;
     dismissSearchResult();
-    let first=proof.currentShownStep();
-    proof.cancelProofRequest();
+    const g=getGame();
+    let followPreview=!g.manual?.done && proof.previewing;
     auto = true;
-    const task=++run, g=getGame();
-    if(proof.visible && !first) proof.showPendingProof();
+    const task=++run;
+    // 取得普通提示和核对格子期间，面板仍可收到当前盘面的首份证明。
+    if(!followPreview) {
+      if(proof.visible) proof.showPendingProof();
+      else proof.cancelProofRequest();
+    }
     controls();
     try {
       while (task === run && ready()) {
         if(g.manual?.done) {
-          first=undefined;
+          followPreview=false;
           if(!await commitBatch(g)) break;
           continue;
         }
-        const a = first ?? await next(g.batchAutoSolve);
-        first=undefined;
-        if (task !== run || !ready() || !a || !await stageStep(a)) break;
+        const latestProof=followPreview?proof.currentShownStep:undefined;
+        followPreview=false;
+        const a=latestProof?.()??await next(g.batchAutoSolve);
+        if(task!==run || !ready() || !await stageStep(a,latestProof)) break;
         // Let the red marks paint before another proof or the automatic commit.
         await new Promise(resolve=>setTimeout(resolve,250));
       }

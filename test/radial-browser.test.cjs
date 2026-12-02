@@ -24,7 +24,7 @@ async function until(check,message,timeout=6000) {
 }
 
 test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
-  skip:chrome&&typeof WebSocket==='function'?false:'需要 Chromium 和 Node.js WebSocket',timeout:125000,
+  skip:chrome&&typeof WebSocket==='function'?false:'需要 Chromium 和 Node.js WebSocket',timeout:220000,
 },async t=>{
   const profile=await mkdtemp(join(tmpdir(),'ezms-radial-'));
   const browser=spawn(chrome,['--headless','--no-first-run','--remote-debugging-port=0',
@@ -866,11 +866,63 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       assert.equal(await chain(),before);
     });
 
+    for(const failures of [1,2]) {
+      const title=failures===1 ? '后台和本地都失败后自动重试共享域推导链' :
+        '推导链持续失败时保留证明，重开后恢复';
+      await t.test(title,async()=>{
+        await loadGame(':%6Y%');
+        await page("q('reasonMenu').click();q('hint').click()");
+        await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('已验证') && !q('proofProgress').textContent"),
+          '最终证明未就绪');
+        const proofBody=()=>page(`[...q('proof').querySelectorAll('.proof-top .targets, .proof-steps')]
+          .map(el=>el.outerHTML)`);
+        const core=await proofBody();
+        assert.ok(core.length>=2,'测试棋局应有结论和公式');
+        await page(`(() => {
+          const send=Worker.prototype.postMessage;
+          const sort=Array.prototype.sort;
+          window.chainWorkers=[];
+          window.localChainFailures=0;
+          Worker.prototype.postMessage=function(data,...rest) {
+            if(data.kind==='proof-chain' && chainWorkers.push(this)<=${failures}) {
+              queueMicrotask(()=>this.dispatchEvent(new ErrorEvent('error')));
+              return;
+            }
+            return send.call(this,data,...rest);
+          };
+          Array.prototype.sort=function(...args) {
+            if(new Error().stack.includes('at buildProofChain')) {
+              if(++localChainFailures===${failures}) Array.prototype.sort=sort;
+              throw new Error('本地回退失败');
+            }
+            return sort.apply(this,args);
+          };
+          q('proofChain').click();
+        })()`);
+        if(failures===2) {
+          await until(()=>page("q('proof').querySelector('.proof-chain-status')?.textContent.includes('暂未生成')"),
+            '持续失败后未显示可重试状态');
+          assert.deepEqual(await proofBody(),core,'推导链失败后没有保留原有结论与核心公式');
+          assert.equal(await page("q('proof').querySelector('.proof-caption').dataset.style"),'core');
+          assert.equal(await page(`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>
+            resolve(chainWorkers.length))))`,true),2,'持续失败后仍在自动重试');
+          await page("q('closeProof').click();q('hint').click()");
+        }
+        await until(()=>page("q('proof').querySelector('.proof-caption')?.dataset.style==='chain' && !!q('proof').querySelector('.proof-transfer')"),
+          '重试后未恢复共享域推导链');
+        assert.deepEqual(await page('[chainWorkers.length,new Set(chainWorkers).size,localChainFailures]'),
+          [failures+1,failures+1,failures]);
+        assert.equal(await page("!!q('proof').querySelector('.proof-chain-status')"),false);
+      });
+    }
+
     await t.test('共享域传递未覆盖结论时仍显示有依据的线索式推导',async()=>{
       await loadGame('B^,8zg&');
       await page("q('reasonMenu').click();q('hint').click()");
       await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('已验证') && !q('proofProgress').textContent"),
         '最终证明未就绪');
+      const formulas=()=>page("[...q('proof').querySelectorAll('.formula')].map(el=>el.textContent)");
+      const core=await formulas();
       await page(`(() => {
         const send=Worker.prototype.postMessage;
         Worker.prototype.postMessage=function(data,...rest) {
@@ -891,8 +943,9 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
           refs:conclusion?.querySelectorAll('.proof-note [data-equation]').length,
           pending:!!panel.querySelector('.proof-chain-status')};
       })()`);
-      assert.match(proof.formula,/C3:C5\s*=\s*0/);
-      assert.ok(proof.refs>0,'证书推导未引用线索等式');
+      assert.equal(proof.formula,'C3:C5=B4 − A4=1 − 1=0');
+      assert.equal(proof.refs,2,'差式应引用两条完整线索等式');
+      assert.notDeepEqual(await formulas(),core,'线索式推导复用了核心正文');
       assert.equal(proof.pending,false);
     });
 
@@ -1031,20 +1084,23 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
       })()`);
       assert.deepEqual(arithmetic,{
         difference:[['=4 − 1','=3'],['=2 − 1','=1']],comparison:[['≥3 − 3 + 0','=0'],['≥1 − 1','=0']],
-        remainder:[['=3 − 0','=3']],reversals:0,
+        remainder:[['=3 − 0','=3'],['=1 − 0','=1']],reversals:0,
       });
       const conclusion=await page(`(() => {
         const mines=[...q('proof').querySelectorAll('.proof-line.conclusion-mine')];
-        const lines=[...mines[0].querySelectorAll('.formula-chain-row')];
-        const previews=[...lines[0].querySelectorAll('.proof-cell')].map(term=>{
+        const formula=mines[0].querySelector('.formula');
+        const previews=[...formula.querySelectorAll('.proof-cell')].map(term=>{
           term.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
           return [...q('board').querySelectorAll('.cell.proof-preview')].map(cell=>Number(cell.dataset.cell));
         });
-        return {count:mines.length,subject:lines[0].textContent,bound:lines.at(-2).textContent,
-          total:lines.at(-1).textContent,previews};
+        const rows=q('proof').querySelectorAll('.proof-steps > li');
+        const sources=[...mines[0].querySelectorAll('.proof-note [data-equation]')]
+          .map(ref=>rows[Number(ref.dataset.equation)-1].querySelector('.formula').textContent);
+        return {count:mines.length,formula:formula.textContent,sources,previews};
       })()`);
       assert.deepEqual(conclusion,{
-        count:1,subject:'A4 + E2:E4',bound:'≥4 + 0',total:'=4',previews:[[15],[9,14,19]],
+        count:1,formula:'A4 + E2:E4 = 4',sources:['A4=1 − 0=1','E2:E4 − A1:C1=3 − 0=3'],
+        previews:[[15],[9,14,19]],
       });
     });
 
@@ -1098,6 +1154,42 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
         formula:row.querySelector('.formula').textContent,safe:row.classList.contains('conclusion-safe')}))`);
       assert.deepEqual(rows,[{formula:'A4 = 1',safe:false},{formula:'B4 = 1',safe:false},
         {formula:'C3:C5=B4 − A4=1 − 1=0',safe:true}]);
+    });
+
+    await t.test('长推导的首行、中间行和末行都能看到完整的圆圈序号',async()=>{
+      await loadGame("_%#/Xd/P8EPzjr&w'P8UtMAo9Fo=(Xs[`zKC~~g[9_gHEPtWphH/_$Xb|=X9xhZ/P//I,o:i7J)MO)ofQV1iwkj(-ev4f;CAq&J@e");
+      await page("q('reasonMenu').click();q('hint').click()");
+      for(const mode of ['core','chain']) {
+        if(mode==='chain') await page("q('proofChain').click()");
+        const caption=mode==='chain'?'共享域推导链':'已验证';
+        await until(()=>page(`q('proof').querySelector('.proof-caption')?.textContent.includes(${JSON.stringify(caption)}) &&
+          !q('proofProgress').textContent.includes('正在补齐') && !!q('proof').querySelector('.proof-many-lines')`),
+          `${mode} 的长推导未就绪`,20000);
+        const markers="[...q('proof').querySelectorAll('.proof-many-lines > .proof-line > .equation-marker')]";
+        const sequence=await page(`${markers}.map(marker=>Number(marker.textContent))`);
+        assert.ok(sequence.length>24);
+        assert.deepEqual(sequence,Array.from({length:sequence.length},(_,i)=>i+1));
+        for(const i of [0,Math.floor(sequence.length/2),sequence.length-1]) {
+          await until(()=>page(`(async()=>{
+            const marker=${markers}[${i}];
+            marker.scrollIntoView({block:'center',inline:'nearest'});
+            await new Promise(requestAnimationFrame);
+            await new Promise(requestAnimationFrame);
+            const {left,right,top,height}=marker.getBoundingClientRect();
+            const y=top+height/2;
+            return height>0 && [left+1,(left+right)/2,right-1].every(x=>document.elementFromPoint(x,y)===marker);
+          })()`,true),`${mode} 的第 ${i+1} 个圆圈未完整显示`);
+          if(i===0) {
+            const [x,y]=await page(`(() => {
+              const {left,top,width,height}=${markers}[0].getBoundingClientRect();
+              return [left+width/2,top+height/2];
+            })()`);
+            await send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y});
+            await until(()=>page(`(${markers}[0]).parentElement.classList.contains('proof-active')`),
+              `${mode} 中悬停序号未高亮对应公式`);
+          }
+        }
+      }
     });
 
     await t.test('直接差式在同组结论补齐前后与求解一步确认相同的格子',async()=>{
@@ -1191,6 +1283,300 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
           .filter(el=>el.getAttribute('aria-label').includes('已确认')).map(el=>Number(el.dataset.cell))`);
         assert.deepEqual(applied,targets);
       }
+    });
+
+    for(const {target,operand,cells} of [
+      {target:'结论整行',cells:[16,17]},
+      {target:'结论中的 B4:C4',operand:'B4:C4',cells:[16,17]},
+      {target:'整理式整行',cells:[1,3,16,17]},
+      {target:'整理式中的 B4:C4',operand:'B4:C4',cells:[16,17]},
+      {target:'整理式中的 B1:D1',operand:'B1:D1',cells:[1,3]},
+    ]) await t.test(`线索式合并为共享域差式后保留${target}的固定高亮`,async()=>{
+      await loadGame('B<PHKp1',undefined,()=>page(`(() => {
+        const send=Worker.prototype.postMessage;
+        let firstChain=true;
+        Worker.prototype.postMessage=function(data,...rest) {
+          if(data.kind==='shortest') {
+            const receive=this.onmessage;
+            this.onmessage=event=>{
+              if(event.data.progress) receive.call(this,event);
+              else window.completeProof=()=>receive.call(this,event);
+            };
+          }
+          if(data.kind==='proof-chain' && firstChain) {
+            firstChain=false;
+            queueMicrotask(()=>this.dispatchEvent(new MessageEvent('message',{
+              data:{traces:data.conclusions.map(()=>null)}
+            })));
+            return;
+          }
+          return send.call(this,data,...rest);
+        };
+      })()`));
+      await page("q('reasonMenu').click();q('hint').click();q('proofChain').click()");
+      await until(()=>page(`!!window.completeProof && q('proofProgress').textContent.includes('正在补齐同组结论') &&
+        q('proof').querySelector('.proof-caption')?.textContent.includes('线索式推导') &&
+        !!q('proof').querySelector('.conclusion-mine.proof-transfer')`),'线索式主结论未就绪');
+      const tap=(completed=false)=>page(`(() => {
+        const rows=[...q('proof').querySelectorAll('.proof-line')];
+        const row=${completed || !target.startsWith('整理式')}
+          ? rows.find(row=>row.matches('.conclusion-mine.proof-transfer'))
+          : rows.find(row=>row.querySelector('.formula').textContent==='B1:D1−B4:C4 = 2');
+        const selected=${!!operand}
+          ? [...row.querySelectorAll('.formula .proof-cell')].find(button=>button.textContent===${JSON.stringify(operand)})
+          : row.querySelector('.equation-marker');
+        selected.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch'}));
+        selected.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1}));
+      })()`);
+      const preview=()=>page(`({
+        cells:[...q('board').querySelectorAll('.cell.proof-preview')].map(cell=>+cell.dataset.cell),
+        contours:[...q('board').querySelectorAll('.board-proof > path')].map(path=>[path.getAttribute('class'),path.getAttribute('d')])
+      })`);
+      await tap();
+      const before=await preview();
+      assert.deepEqual(before.cells,cells);
+      assert.ok(before.contours.length);
+      await page('completeProof()');
+      await until(()=>page(`!q('proofProgress').textContent.includes('正在补齐同组结论') &&
+        q('proof').querySelector('.proof-caption')?.textContent.includes('共享域推导链') &&
+        !!q('proof').querySelector('.conclusion-mine.conclusion-safe')`),'共享域差式未补齐');
+      assert.deepEqual(await preview(),before,`${target}应保留原来固定的格子和轮廓`);
+      assert.equal(await page("!!q('proof').querySelector('.conclusion-mine.conclusion-safe.proof-active')"),true);
+      await page(`(() => {
+        const row=q('proof').querySelector('.conclusion-mine.conclusion-safe');
+        row.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
+      })()`);
+      assert.deepEqual((await preview()).cells,[1,3,16,17],'悬停合并行应预览完整结论');
+      await page(`(() => {
+        const row=q('proof').querySelector('.conclusion-mine.conclusion-safe');
+        row.dispatchEvent(new PointerEvent('pointerout',{bubbles:true,pointerType:'mouse',relatedTarget:q('board')}));
+      })()`);
+      assert.deepEqual(await preview(),before,'移开鼠标应恢复固定的局部范围');
+      await tap(true);
+      assert.deepEqual((await preview()).cells,[],'再次点按应取消固定');
+    });
+
+    for(const {name,seed,kind,initial,final,operand,nextOperand,cells,hoverCells,occurrences=1,restored=true,replaceRoles,holdShortest=false} of [
+      {name:'同一区域换写',seed:'B@5ob4c',kind:'proof-chain',initial:'B1 − A2:B2=-3+A3:B4≤-3 + 3=0',
+        final:'A3:B4 − (B1 − A2:B2)=A3 − B1=4 − 1=3',operand:'B1 − A2:B2',nextOperand:'(B1 − A2:B2)',
+        cells:[0,2,7],hoverCells:[0,2,7]},
+      {name:'中间式并入更大的结论',seed:'J%EHb{=wS9',kind:'shortest',initial:'A4=(A4 + C5) − C5≤0 − 0=0',
+        final:'A4 + C5=B4 − C3:C4=1 − 1=0',cells:[18,26],hoverCells:[14,18,20,26]},
+      {name:'补齐新增同式',seed:':%6Y%',kind:'shortest',initial:'B3 − A3:B4=3 − 1=2',
+        final:'B3 − A3:B4=3 − 1=2',cells:[5,6,8,10,13,14],hoverCells:[5,6,8,10,13,14],occurrences:2},
+      {name:'同一区域同时用于中间式和结论',seed:':=t?[',kind:'proof-chain',initial:'D3=4−A1−2·D4≥4 − 1 − 2=1',
+        final:'D3 = 1',operand:'D3',nextOperand:'D3',cells:[11],hoverCells:[11],holdShortest:true},
+      {name:'补齐后原式消失且同一区域出现在多条新式',seed:'B4HRr?p',kind:'shortest',
+        initial:'A3=A2 − A1:B2≤2 − 2=0',final:'A3 + C3:C5 = 0',operand:'A3',nextOperand:'A3',
+        cells:[10],hoverCells:[10],restored:false},
+      {name:'补齐后同范围的定值式不继承减项',seed:':=t?[',kind:'shortest',
+        initial:'B3:D3=C4 − D4≥3 − 1=2',final:'C4 = 3',
+        cells:[9,10,11,15],hoverCells:[9,10,11,15],restored:false,replaceRoles:['positive']},
+      {name:'链生成后扩大范围的减法不继承减项格子的正色',seed:':UM=|',kind:'proof-chain',holdShortest:true,
+        initial:'A2=1+(C2 − B1:C2)≥1 + 0=1',final:'A2 − (C2 − B1:C2)=B1 − C2=2 − 1=1',
+        cells:[3,7,9],hoverCells:[3,4,7,9],restored:false,replaceRoles:['positive','negative']},
+    ]) await t.test(replaceRoles?name:`${name}后保留原固定高亮`,async()=>{
+      await loadGame(seed,undefined,()=>page(`(() => {
+        const send=Worker.prototype.postMessage;
+        Worker.prototype.postMessage=function(data,...rest) {
+          if(data.kind===${JSON.stringify(kind)} || (${holdShortest} && data.kind==='shortest')) {
+            const receive=this.onmessage;
+            this.onmessage=event=>{
+              if(event.data.progress) receive.call(this,event);
+              else if(data.kind===${JSON.stringify(kind)}) window.releaseProofUpdate=()=>receive.call(this,event);
+            };
+          }
+          return send.call(this,data,...rest);
+        };
+      })()`));
+      await page("q('reasonMenu').click();q('hint').click();q('proofChain').click()");
+      const findTarget=(formula,button)=>`(() => {
+        const row=[...q('proof').querySelectorAll('.proof-line')].find(row=>
+          row.querySelector('.formula').textContent===${JSON.stringify(formula)});
+        return ${button===undefined}
+          ? row?.querySelector('.equation-marker')
+          : [...(row?.querySelectorAll('.formula .proof-cell')??[])].find(button=>button.textContent===${JSON.stringify(button)});
+      })()`;
+      const tap=async target=>{
+        const [x,y]=await page(`(() => {
+          const node=${target};
+          node.scrollIntoView({block:'center'});
+          const r=node.getBoundingClientRect();
+          return [r.x+r.width/2,r.y+r.height/2];
+        })()`);
+        await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+        await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      };
+      const preview=()=>page(`({
+        cells:[...q('board').querySelectorAll('.cell.proof-preview')].map(cell=>+cell.dataset.cell),
+        contours:[...q('board').querySelectorAll('.board-proof > path')].map(path=>[path.getAttribute('class'),path.getAttribute('d')])
+      })`);
+      const oldTarget=findTarget(initial,operand), newTarget=findTarget(final,nextOperand);
+      await until(()=>page(`typeof window.releaseProofUpdate==='function' && !!(window.fixedBeforeUpdate=${oldTarget})`),
+        '可固定的原公式未显示');
+      await tap(oldTarget);
+      const before=await preview();
+      assert.deepEqual(before.cells,cells);
+      assert.ok(before.contours.length);
+      await page('releaseProofUpdate()');
+      await until(()=>page(`!window.fixedBeforeUpdate.isConnected && q('proof').querySelector('.proof-caption')?.dataset.style==='chain' &&
+        !!${newTarget}`),'补齐后的公式未显示');
+      assert.equal(await page(`[...q('proof').querySelectorAll('.proof-line .formula')].filter(formula=>
+        formula.textContent===${JSON.stringify(final)}).length`),occurrences);
+      assert.deepEqual(await preview(),before,'补齐必须保留原格子和轮廓');
+      const targetIsActive=()=>page(`(${newTarget}).closest('.proof-line').classList.contains('proof-active')`);
+      if(restored) assert.equal(await targetIsActive(),true);
+      else assert.equal(await page("!!q('proof').querySelector('.proof-active')"),false);
+      await page(`(${newTarget}).dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}))`);
+      const hovered=await preview();
+      assert.deepEqual(hovered.cells,hoverCells);
+      if(replaceRoles) {
+        assert.notDeepEqual(hovered.contours,before.contours);
+        assert.deepEqual(hovered.contours.map(([role])=>role),replaceRoles.flatMap(role=>[role,`${role} boundary`]));
+      }
+      await page(`(${newTarget}).dispatchEvent(new PointerEvent('pointerout',{bubbles:true,pointerType:'mouse',relatedTarget:q('board')}))`);
+      assert.deepEqual(await preview(),before,'鼠标移开应恢复原固定高亮');
+      await tap(newTarget);
+      if(replaceRoles) {
+        assert.deepEqual(await preview(),hovered,'点按不同公式应切换到该式自己的正负项');
+        await tap(newTarget);
+      }
+      assert.deepEqual(await preview(),{cells:[],contours:[]},'再次点按同一个固定公式应取消');
+    });
+
+    await t.test('补齐后按公式和位置恢复重复区域的固定高亮',async()=>{
+      const result=await page(`(() => {
+        const panel=document.createElement('div');
+        document.body.append(panel);
+        try {
+          const proofTargets=new WeakMap(), proofRows=new WeakMap();
+          const game={};
+          const view=makeProofHoverView({$:()=>null,document:panel,proofPanel:panel,boardView:{buttons:[]},
+            boardOverlays:{paintProofAreas(){}},feedback:{sound(){}},proofTargets,proofRows,
+            getGame:()=>game,getProofHighlight:()=>null,getSelectionPreview:()=>null,getDefaultSelection:()=>null});
+          function populate(reverse,weight) {
+            panel.innerHTML=['甲','乙'].sort((a,b)=>reverse?b.localeCompare(a):a.localeCompare(b)).map(label=>
+              '<div class="proof-line" data-label="'+label+'"><span class="formula"><button class="proof-cell">B4:C4</button>'+label+
+              '<button class="proof-cell">B4:C4</button></span></div>').join('');
+            for(const button of panel.querySelectorAll('button')) proofTargets.set(button,{
+              areas:[new Set(),new Set(),new Set(),new Set([16,17])],cells:new Set([16,17]),total:false,weights:new Map([[16,weight],[17,weight]])
+            });
+          }
+          const tap=button=>{
+            button.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch'}));
+            button.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1}));
+          };
+          const second=()=>panel.querySelectorAll('[data-label="乙"] .proof-cell')[1];
+          populate(false,1);
+          tap(second());
+          const before=view.areaPreview?.weights.get(16);
+          view.replaceKeepingPin(()=>populate(true,2),true);
+          const after=view.areaPreview?.weights.get(16);
+          const row=panel.querySelector('.proof-active')?.dataset.label;
+          tap(second());
+          return {before,after,row,cleared:view.areaPreview===null};
+        } finally { panel.remove(); }
+      })()`);
+      assert.deepEqual(result,{before:1,after:1,row:'乙',cleared:true});
+    });
+
+    await t.test('分阶段补齐暂时找不到原区域时仍保留高亮并可取消',async()=>{
+      const result=await page(`(() => {
+        const panel=document.createElement('div');
+        document.body.append(panel);
+        try {
+          const proofTargets=new WeakMap(), proofRows=new WeakMap(), game={};
+          const view=makeProofHoverView({$:()=>null,document,proofPanel:panel,boardView:{buttons:[]},
+            boardOverlays:{paintProofAreas(){}},feedback:{sound(){}},proofTargets,proofRows,
+            getGame:()=>game,getProofHighlight:()=>null,getSelectionPreview:()=>null,getDefaultSelection:()=>null});
+          const initial={areas:[new Set([4,5])],cells:new Set([4,5]),total:false};
+          const other={areas:[new Set([8])],cells:new Set([8]),total:false};
+          function populate(preview,title) {
+            panel.innerHTML='<div class="proof-line"><div class="formula"><button class="proof-cell"></button></div></div>';
+            const button=panel.querySelector('.proof-cell');
+            button.textContent=title;
+            proofTargets.set(button,preview);
+            return button;
+          }
+          const tap=button=>{
+            button.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch'}));
+            button.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1}));
+          };
+          tap(populate(initial,'原区域'));
+          const waiting=view.replaceKeepingPin(()=>populate(other,'临时区域'),true);
+          const retained=view.areaPreview===initial;
+          waiting.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
+          const duringHover=view.areaPreview===other;
+          waiting.dispatchEvent(new PointerEvent('pointerout',{bubbles:true,pointerType:'mouse',relatedTarget:document.body}));
+          const afterHover=view.areaPreview===initial;
+          const resumed=view.replaceKeepingPin(()=>populate(initial,'换写的原区域'),true);
+          const reattached=resumed.closest('.proof-line').classList.contains('proof-active');
+          tap(resumed);
+          const cancelled=view.areaPreview===null;
+          tap(resumed);
+          view.replaceKeepingPin(()=>populate(other,'临时区域'),true);
+          document.body.click();
+          const outsideCleared=view.areaPreview===null;
+          tap(populate(initial,'区域'));
+          const different=view.replaceKeepingPin(()=>populate(other,'区域'),true);
+          tap(different);
+          const switched=view.areaPreview===other;
+          tap(different);
+          const switchedCleared=view.areaPreview===null;
+          return {retained,duringHover,afterHover,reattached,cancelled,outsideCleared,switched,switchedCleared};
+        } finally { panel.remove(); }
+      })()`);
+      assert.deepEqual(result,{retained:true,duringHover:true,afterHover:true,reattached:true,cancelled:true,
+        outsideCleared:true,switched:true,switchedCleared:true});
+    });
+
+    await t.test('扩大后恢复原式及多个真实合并候选的取消',async()=>{
+      const result=await page(`(() => {
+        const panel=document.createElement('div');
+        document.body.append(panel);
+        try {
+          const proofRows=new WeakMap(), game={};
+          const view=makeProofHoverView({$:()=>null,document,proofPanel:panel,boardView:{buttons:[]},
+            boardOverlays:{paintProofAreas(){}},feedback:{sound(){}},proofRows,proofTargets:new WeakMap(),
+            getGame:()=>game,getProofHighlight:()=>null,getSelectionPreview:()=>null,getDefaultSelection:()=>null});
+          function populate(...entries) {
+            panel.replaceChildren();
+            for(const [formula,positive,negative,concluded] of entries) {
+              const row=document.createElement('div');
+              row.className=concluded?'proof-line conclusion-safe':'proof-line';
+              const content=document.createElement('div');
+              content.className='formula';
+              content.textContent=formula;
+              row.append(content);
+              panel.append(row);
+              proofRows.set(row,{areas:[new Set(),new Set(positive),new Set(negative)],
+                cells:new Set([...positive,...negative]),total:false,conclusionCells:concluded&&new Set(concluded)});
+            }
+          }
+          const tap=index=>{
+            const row=panel.children[index];
+            row.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch'}));
+            row.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1}));
+          };
+          const active=()=>panel.querySelector('.proof-active .formula')?.textContent??null;
+          const original=['原式',[1],[]];
+          const merged=['合并式',[2],[1],[1,2]];
+          populate(original);
+          tap(0);
+          const initial=view.areaPreview;
+          view.replaceKeepingPin(()=>populate(merged),true);
+          const expanded=active();
+          view.replaceKeepingPin(()=>populate(merged,original),true);
+          const restored=active();
+          view.replaceKeepingPin(()=>populate(merged,['另一条合并式',[3],[1],[1,3]]),true);
+          const ambiguous=active();
+          const retained=view.areaPreview===initial;
+          tap(1);
+          const cleared=view.areaPreview===null;
+          return {expanded,restored,ambiguous,retained,cleared};
+        } finally { panel.remove(); }
+      })()`);
+      assert.deepEqual(result,{expanded:'合并式',restored:'原式',ambiguous:null,retained:true,cleared:true});
     });
 
     await t.test('刷新推理状态时保留提示按钮的命中节点',async()=>{
@@ -1331,6 +1717,622 @@ test('提示圆弧在普通、极小和网页内全屏窗口可点击',{
         }
       });
     }
+
+    for(const exactFirst of [false,true]) {
+      const name=exactFirst?'完整证明取代未显示的候选时同步发布摘要':'第一份候选公式与侧栏摘要同时显示';
+      await t.test(name,async()=>{
+        const seed="T&7+`[jEMZjxD|./!Vp]}9{YV),tvNy./='Sb@j%D;9ZTC~~:l+PrZzO>kBdZ.^n=VOK=xRdQ8]PIm,SfE^f?)&%*-m%j-G)R|28u0:7^_;y(CWuJTO*X;Ci_zo*udbwpmkZ";
+        await loadGame(seed,undefined,()=>page(`(() => {
+          const frame=requestAnimationFrame;
+          const post=Worker.prototype.postMessage;
+          window.requestAnimationFrame=callback=>{
+            if(window.holdFrames && callback.name==='frame') {
+              window.releaseFrame=()=>{window.holdFrames=false;callback(performance.now());};
+              return 0;
+            }
+            return frame(callback);
+          };
+          Worker.prototype.postMessage=function(data,...rest) {
+            const receive=this.onmessage;
+            if('hasVerification' in data) this.onmessage=event=>receive.call(this,event.data.current?{data:{current:{status:'budget'}}}:event);
+            if(data.kind==='shortest') this.onmessage=event=>{
+              if(event.data.progress?.move.provisional) window.releaseCandidate??=()=>{
+                window.holdFrames=true;
+                receive.call(this,event);
+              };
+              if(!event.data.progress) window.releaseExact=()=>receive.call(this,event);
+            };
+            if(data.kind==='hint' && data.preview) return;
+            return post.call(this,data,...rest);
+          };
+        })()`));
+        await until(()=>page("typeof releaseCandidate==='function' && typeof releaseExact==='function'"),'未等到待发布的候选和完整证明');
+        await page("q('reasonMenu').click();q('hint').click()");
+        const summary=`({status:q('currentStatus').textContent,safe:q('currentSafe').textContent,mines:q('currentMines').textContent})`;
+        const before=await page(summary);
+        assert.equal(before.safe,'—');
+        await page('releaseCandidate()');
+        await until(()=>page("typeof releaseFrame==='function' && !!q('proof').querySelector('.proof-pending')"),'未暂停候选公式的绘制');
+        assert.deepEqual(await page(summary),before,'首份候选证明未显示时提前更新了盘面摘要');
+        if(exactFirst) {
+          await page('releaseExact();Promise.resolve()',true);
+          assert.deepEqual(await page(summary),before,'完整证明还未显示时提前更新了盘面摘要');
+        }
+        const first=await page(`(() => new Promise(resolve=>{
+          const observer=new MutationObserver(()=>{
+            if(!q('proof').querySelector('.formula')) return;
+            observer.disconnect();
+            resolve({summary:${summary},caption:q('proof').querySelector('.proof-caption').textContent});
+          });
+          observer.observe(q('proofContent'),{childList:true});
+          releaseFrame();
+        }))()`,true);
+        assert.deepEqual([first.summary.safe,first.summary.mines],['0','2'],'公式和盘面摘要应一起更新');
+        assert.match(first.caption,exactFirst?/已验证/:/最佳推导/);
+        if(!exactFirst) await page('releaseExact()');
+        await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('已验证')"),'完整证明未显示');
+      });
+    }
+
+    await t.test('大盘准备核心公式时切到推导链，保留旧结论直到新链就绪',async()=>{
+      const seed="T&7+`[jEMZjxD|./!Vp]}9{YV),tvNy./='Sb@j%D;9ZTC~~:l+PrZzO>kBdZ.^n=VOK=xRdQ8]PIm,SfE^f?)&%*-m%j-G)R|28u0:7^_;y(CWuJTO*X;Ci_zo*udbwpmkZ";
+      await loadGame(seed,undefined,()=>page(`(() => {
+        const frame=requestAnimationFrame;
+        window.requestAnimationFrame=callback=>{
+          if(window.holdProofFrame && callback.name==='frame') {
+            window.deliverProofFrame=()=>{
+              window.holdProofFrame=false;
+              callback(performance.now());
+            };
+            return;
+          }
+          return frame(callback);
+        };
+        const post=Worker.prototype.postMessage;
+        Worker.prototype.postMessage=function(data,...rest) {
+          const receive=this.onmessage;
+          if('hasVerification' in data) this.onmessage=event=>{
+            if(!event.data.current) receive.call(this,event);
+          };
+          if(data.kind==='shortest') this.onmessage=event=>{
+            if(!event.data.progress) window.deliverFinalProof=()=>receive.call(this,event);
+          };
+          if(data.kind==='proof-chain') this.onmessage=event=>{
+            window.deliverChainProof=()=>receive.call(this,event);
+          };
+          return post.call(this,data,...rest);
+        };
+      })()`));
+      await page("q('reasonMenu').click();q('hint').click()");
+      const caption="q('proof').querySelector('.proof-caption')?.textContent";
+      const snapshot=()=>page(`({formula:q('proofContent').textContent,clues:q('currentClues').textContent,
+        targets:[...q('board').querySelectorAll('.target-safe,.target-mine')].map(cell=>cell.dataset.cell)})`);
+      await until(()=>page(`window.deliverFinalProof && ${caption}?.includes('最佳推导')`),'未显示大盘候选公式');
+      const before=await snapshot();
+      await page('window.holdProofFrame=true;deliverFinalProof()');
+      await until(()=>page("typeof deliverProofFrame==='function'"),'正式核心公式未开始分帧准备');
+      await page("q('proofChain').click();deliverProofFrame()");
+      await until(()=>page("typeof deliverChainProof==='function'"),'切换到共享域模式后未开始准备推导链');
+      assert.deepEqual(await snapshot(),before,'新共享域公式就绪前仍应显示上一份推导、应用格和摘要');
+      await page('deliverChainProof()');
+      await until(()=>page(`${caption}?.includes('共享域推导链 · 已验证') && !!q('proof').querySelector('.proof-transfer')`),
+        '新共享域公式和结论未一起显示');
+    });
+
+    await t.test('较晚的盘面检查保留已核验的共享域公式和线索数',async()=>{
+      await loadGame('J:eVyiz!}',undefined,()=>page(`(() => {
+        const post=Worker.prototype.postMessage;
+        Worker.prototype.postMessage=function(data,...rest) {
+          const receive=this.onmessage;
+          if('hasVerification' in data) this.onmessage=event=>{
+            if(event.data.current) {
+              // Simulate an inspection that completes late after reaching its analysis budget.
+              const current={...event.data.current,clues:undefined,partial:true};
+              window.deliverInspection=()=>receive.call(this,{data:{current}});
+            } else if(event.data.verification) window.deliverWhole=()=>receive.call(this,event);
+            else if(event.data.done) window.deliverInspectionDone=()=>receive.call(this,event);
+            else receive.call(this,event);
+          };
+          return post.call(this,data,...rest);
+        };
+      })()`));
+      await page("q('reasonMenu').click();q('hint').click();q('proofChain').click()");
+      const caption="q('proof').querySelector('.proof-caption')?.textContent";
+      const snapshot=()=>page(`({caption:${caption},formula:q('proofContent').textContent,clues:q('currentClues').textContent,
+        status:q('currentStatus').textContent,safe:q('currentSafe').textContent,mines:q('currentMines').textContent,
+        targets:[...q('proof').querySelectorAll('.proof-top .proof-cell')].map(cell=>cell.textContent),applyDisabled:q('apply').disabled})`);
+      await until(()=>page(`typeof deliverInspectionDone==='function' && typeof deliverWhole==='function' && typeof deliverInspection==='function' &&
+        ${caption}?.includes('共享域推导链') && ${caption}?.includes('已验证') && !q('proofProgress').textContent.includes('正在补齐') &&
+        q('currentClues').textContent==='6'`),
+        '未等到共享域证明或延迟的盘面检查');
+      await page(`(() => {
+        const term=q('proof').querySelector('.proof-transfer .proof-cell');
+        term.dispatchEvent(new PointerEvent('pointerdown',{pointerType:'touch',bubbles:true}));
+        term.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1}));
+      })()`);
+      const highlighted="[...q('board').querySelectorAll('.cell.proof-preview')].map(cell=>cell.dataset.cell)";
+      const pinned=await page(highlighted);
+      assert.ok(pinned.length);
+      const checked=await snapshot();
+      await page('deliverInspection()');
+      assert.deepEqual(await snapshot(),checked,'已经显示的推导、摘要和应用状态应保持一致');
+      await page('deliverWhole();deliverInspectionDone()');
+      assert.notEqual(await page("q('verificationStatus').textContent"),'正在验证无猜通关…');
+      assert.deepEqual(await snapshot(),checked);
+      assert.deepEqual(await page(highlighted),pinned);
+    });
+
+    await t.test('无确定格的精确结论与摘要同时显示，无需等待盘面初查',async()=>{
+      await loadGame('6#$^',undefined,()=>page(`(() => {
+        const post=Worker.prototype.postMessage;
+        Worker.prototype.postMessage=function(data,...rest) {
+          const receive=this.onmessage;
+          if('hasVerification' in data) {
+            const held=[];
+            window.deliverBlockedInspection=()=>held.forEach(event=>receive.call(this,event));
+            this.onmessage=event=>held.push(event);
+          }
+          return post.call(this,data,...rest);
+        };
+      })()`));
+      await page("q('reasonMenu').click();q('hint').click()");
+      await until(()=>page(`q('proof').textContent.includes('当前没有确定格') && typeof deliverBlockedInspection==='function'`),
+        '未等到精确无解结论或延迟的初查');
+      assert.equal(await page("q('currentStatus').textContent"),'无可解格');
+      assert.equal(await page("q('expandPosition').hidden"),false);
+      await page('deliverBlockedInspection()');
+    });
+
+    await t.test('新结论的共享域链仍在后台计算时继续展示当前结论和推导',async()=>{
+      await loadGame('J:eVyiz!}',undefined,()=>page(`(() => {
+        const send=Worker.prototype.postMessage;
+        Worker.prototype.postMessage=function(data,...rest) {
+          if(data.kind==='shortest') {
+            const receive=this.onmessage;
+            this.onmessage=event=>{
+              if(!event.data.progress) window.releaseVerified=()=>{
+                window.holdVerifiedChain=true;
+                receive.call(this,event);
+              };
+            };
+          } else if(data.kind==='proof-chain' && window.holdVerifiedChain) {
+            window.releaseVerifiedChain=()=>send.call(this,data,...rest);
+            return;
+          }
+          return send.call(this,data,...rest);
+        };
+      })()`));
+      await page("q('reasonMenu').click();q('hint').click();q('proofChain').click()");
+      const panel="q('proofContent')";
+      const snapshot=()=>page(`({
+        targets:${panel}.querySelector('.proof-top')?.textContent,
+        steps:[...${panel}.querySelectorAll('.formula')].map(row=>row.textContent),
+        board:[...q('board').querySelectorAll('.target-safe,.target-mine')].map(cell=>cell.dataset.cell)
+      })`);
+      await until(()=>page(`window.releaseVerified && ${panel}.querySelector('.proof-top .targets') &&
+        ${panel}.querySelector('.formula') && q('proofProgress').textContent.includes('尚未确认最短')`),
+      '当前结论与推导未在后台核验期间显示');
+      const before=await snapshot();
+      assert.ok(before.board.length);
+      await page(`window.previousProofCard=${panel}.querySelector('.proof-card'); releaseVerified()`);
+      await until(()=>page("typeof releaseVerifiedChain==='function'"),'后台没有准备新结论的推导链');
+      assert.equal(await page(`${panel}.contains(previousProofCard)`),true,'新链未就绪时替换了当前推导');
+      assert.deepEqual(await snapshot(),before,'新链未就绪时结论、公式和棋盘高亮应保持一致');
+      await page('releaseVerifiedChain()');
+      await until(()=>page(`!${panel}.contains(previousProofCard) &&
+        ${panel}.querySelector('.proof-caption')?.textContent.includes('已验证') &&
+        !${panel}.querySelector('.proof-chain-status')`),'新结论和推导链未同时显示');
+      const after=await snapshot();
+      assert.ok(after.targets && after.steps.length && after.board.length);
+      assert.notDeepEqual(after.steps,before.steps);
+    });
+
+    await t.test('大棋盘同步显示结论和目标高亮，关窗同帧清除',async()=>{
+      await loadGame('w%!!#!$',undefined,()=>page(`(() => {
+        const post=Worker.prototype.postMessage;
+        Worker.prototype.postMessage=function(data,...rest) {
+          if(data.kind==='hint' && data.preview) return;
+          if(data.kind==='shortest') {
+            const receive=this.onmessage;
+            this.onmessage=event=>{if(!event.data.progress) window.releaseExact=()=>receive.call(this,event);};
+          }
+          return post.call(this,data,...rest);
+        };
+      })()`));
+      await page("q('reasonMenu').click();q('hint').click();q('proofChain').click()");
+      await until(()=>page("typeof releaseExact==='function'"),'未取到精确证明');
+      const shown=await page(`(()=>{
+        const count=()=>q('board').querySelectorAll('.target-safe').length;
+        return new Promise(resolve=>{
+          const observer=new MutationObserver(()=>{
+            if(q('proofContent').querySelector('.targets.safe') && q('proofContent').querySelector('.formula')) {
+              observer.disconnect(); resolve(count());
+            }
+          });
+          observer.observe(q('proofContent'),{childList:true,subtree:true});
+          window.releaseExact();
+        });
+      })()`,true);
+      assert.equal(shown,525,'推导公式出现时棋盘上的结论应全部可见');
+      const closed=await page(`(() => {
+        q('closeProof').click();
+        return {closed:q('proofPane').inert,count:q('board').querySelectorAll('.target-safe,.target-mine').length};
+      })()`);
+      assert.deepEqual(closed,{closed:true,count:0},'面板关闭后棋盘仍然显示旧结论');
+    });
+
+    await t.test('最少线索摘要和对应的推导同时更新',async()=>{
+      await loadGame('J:eVyiz!}',undefined,()=>page(`(() => {
+        const post=Worker.prototype.postMessage;
+        Worker.prototype.postMessage=function(data,...rest) {
+          const receive=this.onmessage;
+          if('hasVerification' in data) this.onmessage=event=>{
+            if(!event.data.current) receive.call(this,event);
+          };
+          if(data.kind==='shortest') this.onmessage=event=>{
+            if(!event.data.progress) window.releaseVerified=()=>{
+              window.holdVerifiedChain=true; receive.call(this,event);
+            };
+          };
+          if(data.kind==='proof-chain' && window.holdVerifiedChain) {
+            window.releaseVerifiedChain=()=>post.call(this,data,...rest);
+            return;
+          }
+          return post.call(this,data,...rest);
+        };
+      })()`));
+      await page("q('reasonMenu').click();q('hint').click();q('proofChain').click()");
+      const panel="q('proofContent')";
+      await until(()=>page(`window.releaseVerified && ${panel}.querySelector('.targets') &&
+        ${panel}.querySelector('.formula') && q('proofProgress').textContent.includes('尚未确认最短')`),'未显示候选');
+      const snapshot=()=>page(`({clues:q('currentClues').textContent,status:q('currentStatus').textContent,
+        pending:q('proofProgress').textContent,caption:${panel}.querySelector('.proof-caption')?.textContent})`);
+      const before=await snapshot();
+      await page('releaseVerified()');
+      await until(()=>page("typeof releaseVerifiedChain==='function'"),'未继续请求新链');
+      const pending=await snapshot();
+      await page('releaseVerifiedChain()');
+      await until(()=>page(`${panel}.querySelector('.proof-caption')?.textContent.includes('已验证')`),'未展示新链');
+      const after=await snapshot();
+      assert.equal(before.clues,'—');
+      assert.deepEqual(pending,before);
+      assert.equal(after.clues,'6');
+      assert.equal(after.pending,'');
+    });
+
+    for(const phase of ['open','primary','final']) {
+      const title=phase==='open' ? '核验同一候选时等共享域公式就绪再更新标题与摘要' :
+        `关窗期间收到${phase==='primary'?'主证明':'完整证明'}后复用已生成的共享域链`;
+      await t.test(title,async()=>{
+        await loadGame('B^,8zg&',undefined,()=>page(`(() => {
+          const post=Worker.prototype.postMessage;
+          window.chainRequestsSeen=0;
+          Worker.prototype.postMessage=function(data,...rest) {
+            const receive=this.onmessage;
+            if('hasVerification' in data) this.onmessage=event=>{
+              if(!event.data.current) receive.call(this,event);
+            };
+            if(data.kind==='hint' && data.preview) return;
+            if(data.kind==='shortest') this.onmessage=event=>{
+              if(event.data.progress?.move.provisional) receive.call(this,event);
+              else if(event.data.progress?.batchPending) window.releasePrimary=()=>receive.call(this,event);
+              else if(!event.data.progress) window.releaseExact=()=>receive.call(this,event);
+            };
+            if(data.kind==='proof-chain') {
+              window.chainRequestsSeen++;
+              window.releaseChain=()=>post.call(this,data,...rest);
+              return;
+            }
+            return post.call(this,data,...rest);
+          };
+        })()`));
+        await page("q('reasonMenu').click();q('hint').click();q('proofChain').click()");
+        const caption="q('proof').querySelector('.proof-caption')?.textContent";
+        const summary=()=>page(`({caption:${caption},clues:q('currentClues').textContent,progress:q('proofProgress').textContent})`);
+        await until(()=>page(`window.releaseExact && window.releasePrimary && window.releaseChain && ${caption}?.includes('已找到的最佳推导')`),'未展示待链的候选');
+        const steps=()=>page("q('proof').querySelector('.proof-steps')?.outerHTML");
+        const ready=()=>page(`q('proof').querySelector('.proof-caption')?.dataset.style==='chain' && !!q('proof').querySelector('.proof-transfer')`);
+        if(phase!=='open') {
+          await page('releaseChain()');
+          await until(ready,'候选的共享域链未完成');
+          const candidateSteps=await steps();
+          await page("q('closeProof').click();releasePrimary()");
+          if(phase==='final') await page('releaseExact()');
+          await until(()=>page("q('currentClues').textContent==='2'"),'关窗期间核验未完成');
+          await page("q('hint').click()");
+          await until(steps,'重开时未显示已核验证明');
+          assert.equal(await page('chainRequestsSeen'),1,'关窗期间核验同一证书后重复请求了链');
+          assert.equal(await steps(),candidateSteps,'重开时应直接恢复同一证书的共享域公式');
+          if(phase==='primary') {
+            assert.match((await summary()).progress,/正在补齐同组结论/);
+            await page('releaseExact()');
+          }
+          await until(()=>page(`${caption}?.includes('已验证') && !q('proofProgress').textContent`),'最终核验未显示');
+          assert.equal(await page('chainRequestsSeen'),1);
+          return;
+        }
+        const candidate=await summary();
+        await page('(async()=>{releasePrimary();await new Promise(requestAnimationFrame);releaseExact();await new Promise(requestAnimationFrame);})()',true);
+        assert.deepEqual(await summary(),candidate,'共享域公式就绪前仍显示候选状态');
+        assert.equal(await page('chainRequestsSeen'),1,'核验同一证书应复用正在计算的链');
+        await page('releaseChain()');
+        await until(()=>page(`${caption}?.includes('共享域推导链') && q('currentClues').textContent==='2' &&
+          !q('proofProgress').textContent && !!q('proof').querySelector('.proof-transfer')`),'核验摘要与共享域公式未一起更新');
+
+        const verifiedSteps=await steps();
+        await page("q('closeProof').click();q('hint').click()");
+        await until(steps,'重开时未显示已核验证明');
+        assert.equal(await page('chainRequestsSeen'),1,'重开同一证书时重复请求了共享域推导链');
+        assert.equal(await steps(),verifiedSteps,'重开后应直接显示已生成的共享域推导链');
+      });
+    }
+
+    await t.test('手动求解一步在等待棋盘核对时采用已展示的最新结论',async()=>{
+      await loadGame('B<PHKp1',undefined,()=>page(`(() => {
+        const post=Worker.prototype.postMessage;
+        Worker.prototype.postMessage=function(data,...rest) {
+          const receive=this.onmessage;
+          if(data.kind==='shortest' && !window.releasedExact) this.onmessage=event=>{
+            if(!event.data.progress) window.releaseExact=()=>{
+              window.releasedExact=true; receive.call(this,event);
+            };
+          };
+          if(data.kind==='classify') {
+            window.releaseJudgment=()=>post.call(this,data,...rest);
+            return;
+          }
+          return post.call(this,data,...rest);
+        };
+      })()`));
+      await page("q('reasonMenu').click();q('hint').click();q('proofChain').click()");
+      const targetCells="[...q('board').querySelectorAll('.target-safe,.target-mine')].map(cell=>cell.dataset.cell)";
+      await until(()=>page(`window.releaseExact && ${targetCells}.length && q('proofProgress').textContent.includes('尚未确认最短')`),
+        '未展示待核验的推导');
+      const initial=await page(targetCells);
+      await page("q('apply').click()");
+      await until(()=>page("typeof releaseJudgment==='function'"),'未进入棋盘核对');
+      await page('releaseExact()');
+      await until(()=>page("!q('proofProgress').textContent && q('proofContent').querySelector('.targets.safe') && q('proofContent').querySelector('.targets.mine')"),
+        '未更新为完整推导');
+      const verified=await page(targetCells);
+      assert.notDeepEqual(verified,initial,'需覆盖候选结论和核验结论不相同的棋局');
+      await page('releaseJudgment()');
+      await until(()=>page("q('roundProgress').value>0 && !q('operationRound').hidden"),'未确认棋格');
+      const marked=await page("[...q('board').querySelectorAll('[data-cell]')].filter(cell=>cell.getAttribute('aria-label').includes('已确认')).map(cell=>cell.dataset.cell)");
+      assert.deepEqual(marked,verified,'应确认刚才显示的已核验结论');
+    });
+
+    await t.test('首份推导尚未显示时启动自动求解，仍按随后显示的结论落标',async()=>{
+      await loadGame('B<PHKp1',undefined,()=>page(`(() => {
+        const post=Worker.prototype.postMessage;
+        Worker.prototype.postMessage=function(data,...rest) {
+          const receive=this.onmessage;
+          if(data.kind==='shortest') this.onmessage=event=>{
+            if(!event.data.progress) window.deliverFirstVerified=()=>receive.call(this,event);
+          };
+          if(data.kind==='hint' && data.preview) return;
+          if(data.kind==='classify' && !window.deliverAutoJudgment) {
+            window.deliverAutoJudgment=()=>post.call(this,data,...rest);
+            return;
+          }
+          return post.call(this,data,...rest);
+        };
+      })()`));
+      await page("q('reasonMenu').click();q('hint').click();q('proofChain').click()");
+      await until(()=>page("typeof deliverFirstVerified==='function' && !!q('proof').querySelector('.proof-pending')"),
+        '未等到尚未发布的第一份证明');
+      await page("q('solve').click()");
+      await until(()=>page("typeof deliverAutoJudgment==='function'"),'自动求解未开始核对其普通提示');
+      await page('deliverFirstVerified()');
+      const targets="[...q('board').querySelectorAll('.target-safe,.target-mine')].map(cell=>cell.dataset.cell)";
+      await until(()=>page(`q('proof').querySelector('.proof-caption')?.textContent.includes('共享域推导链 · 已验证') &&
+        ${targets}.length===4`),'自动求解等待核对时未显示已核验的另一组结论');
+      const expected=await page(targets);
+      await page('deliverAutoJudgment()');
+      await until(()=>page("q('roundProgress').value>0"),'自动求解未落标');
+      assert.deepEqual(await page("[...q('board').querySelectorAll('[data-cell]')].filter(cell=>cell.getAttribute('aria-label').includes('已确认')).map(cell=>cell.dataset.cell)"),
+        expected,'自动求解应确认已展示的四格结论');
+      await page("q('solve').click()");
+    });
+
+    await t.test('首份证明仍在等待时，自动求解显示并落标所用普通提示的结论',async()=>{
+      await loadGame('B<PHKp1',undefined,()=>page(`(() => {
+        const post=Worker.prototype.postMessage;
+        let ordinaryHints=0;
+        Worker.prototype.postMessage=function(data,...rest) {
+          const receive=this.onmessage;
+          if(data.kind==='shortest') this.onmessage=event=>{
+            if(!event.data.progress) window.deliverFirstVerified=()=>receive.call(this,event);
+          };
+          if(data.kind==='hint' && (data.preview || ++ordinaryHints>1)) return;
+          if(data.kind==='classify' && !window.deliverAutoJudgment) {
+            window.deliverAutoJudgment=()=>post.call(this,data,...rest);
+            return;
+          }
+          return post.call(this,data,...rest);
+        };
+      })()`));
+      await page("q('reasonMenu').click();q('hint').click();q('proofChain').click()");
+      await until(()=>page("typeof deliverFirstVerified==='function' && !!q('proof').querySelector('.proof-pending')"),
+        '未等到尚未发布的第一份证明');
+      await page("q('solve').click()");
+      await until(()=>page("typeof deliverAutoJudgment==='function'"),'自动求解未开始核对其普通提示');
+      await page('deliverAutoJudgment()');
+      await until(()=>page("q('roundProgress').value>0"),'后台核验未结束时普通提示没有落标');
+      const marked=await page("[...q('board').querySelectorAll('[data-cell]')].filter(cell=>cell.getAttribute('aria-label').includes('已确认')).map(cell=>cell.dataset.cell)");
+      assert.deepEqual(marked,['11','13']);
+      const proofState=`({formula:q('proof').querySelector('.proof-steps')?.textContent,
+        targets:q('proof').querySelector('.proof-top .targets')?.textContent,
+        board:[...q('board').querySelectorAll('.target-safe,.target-mine')].map(cell=>cell.dataset.cell)})`;
+      const shown=await page(proofState);
+      assert.ok(shown.formula,'没有显示用于落标的公式');
+      assert.match(shown.targets??'',/必雷/,'面板丢失了本步结论');
+      assert.deepEqual(shown.board,marked,'棋盘高亮与落标的结论不同');
+      await page("q('solve').click();deliverFirstVerified()");
+      await page('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))',true);
+      assert.deepEqual(await page(proofState),shown,'迟到的上一份证明覆盖了本步结论');
+      const resumed=await page(`(() => {
+        q('solve').click();
+        return {pending:!!q('proofContent').querySelector('.proof-pending'),
+          targets:q('board').querySelectorAll('.target-safe,.target-mine').length,
+          clueLabel:q('currentClueLabel').textContent};
+      })()`);
+      assert.deepEqual(resumed,{pending:true,targets:0,clueLabel:'本步最少线索'},'正在等待新一步时仍显示上一步的结论或线索数');
+      await page("q('solve').click()");
+    });
+
+    await t.test('提交后答案核对未完成时，下一步推导仍可显示',async()=>{
+      await loadGame('B<PHKp1',undefined,()=>page(`(() => {
+        const post=Worker.prototype.postMessage;
+        let classifications=0;
+        Worker.prototype.postMessage=function(data,...rest) {
+          if(data.kind==='classify' && ++classifications===2) {
+            window.releaseAnswers=()=>post.call(this,data,...rest);
+            return;
+          }
+          return post.call(this,data,...rest);
+        };
+      })()`));
+      await page("q('reasonMenu').click();q('answers').click()");
+      await until(()=>page("q('board').querySelectorAll('.target-safe,.target-mine').length && q('board').getAttribute('aria-busy')==='false'"),'未显示本轮答案');
+      await page(`(async()=>{
+        const targets=[...q('board').querySelectorAll('.target-safe,.target-mine')]
+          .map(cell=>({cell,mine:cell.classList.contains('target-mine')}));
+        for(const {cell,mine} of targets) {
+          if(mine) cell.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2}));
+          else cell.click();
+          await Promise.resolve();
+        }
+      })()`,true);
+      await until(()=>page("q('roundProgress').hasAttribute('data-complete')"),'未确认本轮');
+      await page("q('hint').click();q('proofChain').click()");
+      await until(()=>page("q('proofContent').textContent.includes('本轮已标记完毕')"),'未显示待提交状态');
+      await page("q('commitMarks').click()");
+      await until(()=>page("typeof releaseAnswers==='function'"),'开格后未开始核对答案');
+      const proofState=`({conclusion:q('proof').querySelector('.proof-top .targets')?.textContent,
+        formula:q('proof').querySelector('.proof-steps')?.textContent,
+        caption:q('proof').querySelector('.proof-caption')?.textContent,
+        progress:q('proofProgress').textContent})`;
+      let before;
+      await until(async()=>{
+        before=await page(proofState);
+        return before.conclusion && before.formula && before.caption?.includes('已验证') &&
+          !before.progress.includes('正在补齐');
+      },'答案核对阻塞了新局面经验证的结论或公式');
+      assert.equal(await page("q('roundProgress').value"),0);
+      await page('releaseAnswers()');
+      await until(()=>page("q('board').getAttribute('aria-busy')==='false'"),'答案核对未结束');
+      assert.deepEqual(await page(proofState),before,'答案核对完成时覆盖了新局面的推导');
+    });
+
+    await t.test('核对答案期间可从推导切换到相关线索，并继续完成核验',async()=>{
+      await loadGame('B<PHKp1',undefined,()=>page(`(() => {
+        const post=Worker.prototype.postMessage;
+        window.heldQuick=[];
+        Worker.prototype.postMessage=function(data,...rest) {
+          const receive=this.onmessage;
+          if(data.kind==='hint' && data.preview) {
+            this.onmessage=event=>heldQuick.push(()=>receive.call(this,event));
+          } else if(data.kind==='shortest') {
+            this.onmessage=event=>{if(!event.data.progress) window.releaseShortest=()=>receive.call(this,event);};
+          } else if(data.kind==='classify') {
+            window.releaseAnswers=()=>post.call(this,data,...rest);
+            return;
+          }
+          return post.call(this,data,...rest);
+        };
+      })()`));
+      await page("q('reasonMenu').click();q('hint').click();q('answers').click()");
+      await until(()=>page("heldQuick.length===1 && typeof releaseShortest==='function' && typeof releaseAnswers==='function'"),
+        '未建立提示、最短证明和答案核对的并发状态');
+      assert.equal(await page("q('focus').disabled"),false,'相关线索入口应可用');
+      await page("q('focus').click()");
+      assert.equal(await page("q('focus').getAttribute('aria-pressed')"),'true','选择线索没有切换窗口');
+      await page("q('hint').click();q('focus').click();heldQuick[0]();releaseShortest()");
+      await until(()=>page("q('proofContent').querySelector('.proof-top h3')?.textContent==='相关线索' && q('proofContent').querySelector('.clues .proof-cell')"),
+        '旧窗口取消后，新窗口没有收到核验结果');
+      assert.equal(await page("q('proofContent').querySelector('.proof-steps')===null && q('board').getAttribute('aria-busy')==='true'"),true);
+      assert.equal(await page("q('board').querySelectorAll('.target-safe,.target-mine').length"),0);
+      await page('releaseAnswers()');
+      await until(()=>page("q('board').getAttribute('aria-busy')==='false' && q('board').querySelectorAll('.target-safe,.target-mine').length"),'答案未正常显示');
+      const answers="[...q('board').querySelectorAll('.target-safe,.target-mine')].map(cell=>cell.dataset.cell)";
+      const visibleAnswers=await page(answers);
+      await page("q('closeProof').click()");
+      assert.deepEqual(await page(answers),visibleAnswers,'关窗不应移除独立的答案高亮');
+    });
+
+    await t.test('等待自动求解核对时继续同步展示后台核验与推导',async()=>{
+      await loadGame('J:eVyiz!}',undefined,()=>page(`(() => {
+        const post=Worker.prototype.postMessage;
+        Worker.prototype.postMessage=function(data,...rest) {
+          const receive=this.onmessage;
+          if('hasVerification' in data) this.onmessage=event=>{
+            if(!event.data.current) receive.call(this,event);
+          };
+          if(data.kind==='shortest') this.onmessage=event=>{
+            if(!event.data.progress) window.releaseVerified=()=>{
+              window.holdVerifiedChain=true; receive.call(this,event);
+            };
+          };
+          if(data.kind==='proof-chain' && window.holdVerifiedChain) {
+            window.releaseVerifiedChain=()=>post.call(this,data,...rest);
+            return;
+          }
+          if(data.kind==='classify' && !window.resumeJudgment) {window.judgmentWaiting=true; return;}
+          return post.call(this,data,...rest);
+        };
+      })()`));
+      await page("q('reasonMenu').click();q('hint').click();q('proofChain').click()");
+      const caption="q('proofContent').querySelector('.proof-caption')?.textContent";
+      const snapshot=()=>page(`({clues:q('currentClues').textContent,caption:${caption},
+        progress:q('proofProgress').textContent})`);
+      await until(()=>page(`window.releaseVerified && ${caption} && q('proofProgress').textContent.includes('尚未确认最短')`),
+        '未展示后台核验前的推导');
+      const before=await snapshot();
+      await page('releaseVerified()');
+      await until(()=>page("typeof releaseVerifiedChain==='function'"),'未取得待展示的新链');
+      await page("q('solve').click()");
+      await until(()=>page('window.judgmentWaiting'),'自动求解未开始核对当前棋盘');
+      assert.deepEqual(await snapshot(),before,'自动求解核对期间推进了摘要或清除了核验状态');
+      await page('releaseVerifiedChain()');
+      await until(()=>page(`q('currentClues').textContent==='6' && ${caption}?.includes('共享域推导链') &&
+        !q('proofProgress').textContent`),'自动求解等待期间未同时展示已核验的新链及摘要');
+      const verified=await snapshot();
+      await page("q('solve').click()");
+      assert.deepEqual(await snapshot(),verified,'停止自动求解后丢失了已经核验的推导');
+      await page("window.resumeJudgment=true;q('solve').click()");
+      await until(()=>page("q('roundProgress').value>0 && !q('operationRound').hidden"),'恢复自动求解后没有确认格子');
+    });
+
+    await t.test('完整结论已到达时跳过尚未展示的旧主证明链',async()=>{
+      await loadGame('B<PHKp1',undefined,()=>page(`(() => {
+        const post=Worker.prototype.postMessage;
+        Worker.prototype.postMessage=function(data,...rest) {
+          const receive=this.onmessage;
+          if(data.kind==='shortest') this.onmessage=event=>{
+            if(event.data.progress?.batchPending) window.releasePrimary=()=>{
+              window.holdPrimary=true; receive.call(this,event);
+            };
+            if(!event.data.progress) window.releaseBatch=()=>{
+              receive.call(this,event);
+            };
+          };
+          if(data.kind==='proof-chain' && window.holdPrimary) {
+            if(data.conclusions.length===1) {window.primaryWaiting=true; return;}
+            window.finalRequested=true;
+          }
+          return post.call(this,data,...rest);
+        };
+      })()`));
+      await page("q('reasonMenu').click();q('hint').click();q('proofChain').click()");
+      await until(()=>page("window.releasePrimary && window.releaseBatch && q('proofContent').querySelector('.formula')"),'未取得快速和精确证明');
+      await page('releasePrimary()');
+      await until(()=>page('window.primaryWaiting'),'未开始计算主证明链');
+      await page('releaseBatch()');
+      await until(()=>page('window.finalRequested'),'旧链未结束时没有开始请求完整结论的推导',3000);
+      await until(()=>page("!q('proofProgress').textContent && q('proofContent').querySelector('.targets.safe') && q('proofContent').querySelector('.targets.mine')"),
+        '完整推导和结论未展示');
+    });
 
     await t.test('后台核验更新时保留公式按钮焦点和阅读位置',async()=>{
       await loadGame('J:eVyiz!}');

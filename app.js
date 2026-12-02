@@ -89,9 +89,9 @@
     }
   }
 
-  function renderProof() {
+  function renderProof(options) {
     batchControls();
-    boardView.renderProof(game,proof.highlight,proof.selectionClues);
+    boardView.renderProof(game,proof.highlight,proof.selectionClues,options);
   }
 
   function ready() { return !editing && game?.state === 'playing' && !generation.searching; }
@@ -158,7 +158,7 @@
   const getGame=()=>game, isEditing=()=>editing, isAuto=()=>round.auto, isProofVisible=()=>proof.visible;
   const verification=makeVerificationController({getGame,isEditing,minimumRequests,
     canUseDraftTotal:()=>editor.canUseDraftTotal(),getDraftTotals:()=>editor.totals,
-    calculateDraftTotals:g=>editor.calculateDraftTotals(g),showVerification:()=>proof.showVerification(),controls,openWorker:openGameWorker,makeWorkerCode:makeVerificationWorkerCode});
+    calculateDraftTotals:g=>editor.calculateDraftTotals(g),showVerification:previous=>proof.showVerification(previous),controls,openWorker:openGameWorker,makeWorkerCode:makeVerificationWorkerCode});
   const {scheduleVerification,verificationSummary}=verification;
   const {generation,showDifficultyDefaults,dismissSearchResult,setDifficultyOpen}=makeGenerationFlow({
     $,engine,readDimensions,getGame,isAuto,isProofVisible,openWorker:openGameWorker,onChange:controls,gameRequests,say,saySearch,
@@ -188,7 +188,7 @@
     getGame,isEditing,canUseDraftTotal,isAuto,getRun:()=>round.run,getSelectionPreview:()=>selection.preview,
     getDefaultSelection:()=>selection.hasWeights?selection.selectionPreview():null,
     ready,gameRequests,shortestRequests,chainRequests,buildChain:buildProofChain,verification,next:()=>round.next(),
-    previewNext:()=>round.next(false,shortestRequests.ask,true),stageStep:a=>round.stageStep(a),
+    previewNext:()=>round.next(false,shortestRequests.ask,true),stageStep:(a,latestProof)=>round.stageStep(a,latestProof),
     controls,render,renderProof,dismissSearchResult,clearSelection,closeReason:()=>showReason(false),closeInk:()=>input.close(),
     document,makeHoverView:makeProofHoverView,
     compactReason:matchMedia('(max-width: 760px), (pointer: coarse) and (max-width: 1000px)'),

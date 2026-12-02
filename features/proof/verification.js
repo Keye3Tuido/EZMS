@@ -3,9 +3,10 @@
 function makeVerificationController({getGame,isEditing,canUseDraftTotal,getDraftTotals,calculateDraftTotals,showVerification,controls,openWorker,makeWorkerCode,minimumRequests}) {
   let verificationWorker, verificationTimer, minimumJob;
   const parkedProofs=new WeakMap();
-  function verificationSummary({status,steps,averageClues,clues,advancedDensity}) {
+  const checkedCurrents=new WeakSet();
+  function verificationSummary({status,steps,averageClues,clues,advancedDensity,atLeast}) {
     return {status,...(status==='passed' && steps>0 && Number.isFinite(averageClues)?
-      {averageClues,peakClues:clues,multiClueRatio:advancedDensity}:{})};
+      {averageClues,peakClues:clues,multiClueRatio:advancedDensity,...(atLeast?{atLeast}:{})}:{})};
   }
 
   const workerCode=makeWorkerCode(verificationSummary);
@@ -20,13 +21,14 @@ function makeVerificationController({getGame,isEditing,canUseDraftTotal,getDraft
     // 主证明通过核验时，同组其余结论可能仍在计算，或者补齐已经失败。
     const verified=result?.move ? result : candidate?.batchPending ? candidate : undefined;
     const verifiedClues=verified?.move.sources.length;
-    const verifiedCurrent=verified?.position?.status==='deducible' && (!current || current.status==='error' ||
-      current.status==='deducible' && (current.partial || current.clues!==verifiedClues));
+    const exactPosition=verified?.position??result?.position;
+    const verifiedCurrent=!current && (exactPosition || result?.status==='invalid') ||
+      verified?.position?.status==='deducible' && (current?.status==='error' ||
+        current?.status==='deducible' && (current.partial || current.clues!==verifiedClues));
     // 候选可恢复盘面判定和推导入口，线索数仍由最短性核验决定。
     const candidatePosition=(!current || current.status==='budget') && candidate?.position?.status==='deducible'
       ? candidate.position : undefined;
     if (!needsMinimum(current) && !verifiedCurrent && !candidatePosition) return;
-    const exactPosition=verified?.position??result?.position;
     if (exactPosition && game.opened===game.visible.length-game.p.mines) {
       game.current={status:'finished'};
     } else if (verified) {
@@ -36,7 +38,9 @@ function makeVerificationController({getGame,isEditing,canUseDraftTotal,getDraft
     } else {
       game.current={...current,...candidatePosition,minimumStatus:result?'error':'searching'};
     }
-    showVerification();
+    const checked=verified || result && result.status!=='error';
+    if(checked) checkedCurrents.add(game.current);
+    showVerification(checked || candidatePosition ? {current,waitForFirstProof:!checked} : undefined);
     controls();
   }
 
@@ -64,6 +68,20 @@ function makeVerificationController({getGame,isEditing,canUseDraftTotal,getDraft
     if(!previous || previous.move.provisional && compareProofs(candidate,previous)<0) job.candidate=candidate;
   }
 
+  function sameProof(a,b) {
+    if(a===b) return true;
+    if(!a || !b || typeof a!=='object' || typeof b!=='object' || Array.isArray(a)!==Array.isArray(b)) return false;
+    const keys=Object.keys(a);
+    return keys.length===Object.keys(b).length && keys.every(key=>Object.hasOwn(b,key) && sameProof(a[key],b[key]));
+  }
+
+  function reuseVerifiedCertificate(result,previous) {
+    const shortest=previous?.move?.shortest;
+    if(!result.verifiedCandidate || !shortest || !sameProof(shortest,result.move?.shortest)) return result;
+    // 核验任务独立于推导窗口。缓存保留同一证书，窗口重开时仍能使用已有的链。
+    return {...result,move:{...result.move,shortest}};
+  }
+
   function findMinimumProof(game,onCandidate) {
     if(game!==getGame()) return Promise.resolve(null);
     if(minimumJob?.game===game && minimumJob.result?.status!=='error') {
@@ -88,16 +106,16 @@ function makeVerificationController({getGame,isEditing,canUseDraftTotal,getDraft
         const difference=compareProofs(candidate,previous);
         if(difference!==null && difference>=0) return;
       }
-      job.candidate=candidate;
+      job.candidate=reuseVerifiedCertificate(candidate,previous);
       if(candidate.batchPending || game.current?.status==='budget') updateMinimum(job);
-      job.onCandidate?.(candidate);
+      job.onCandidate?.(job.candidate);
     }).then(result=>{
       if(minimumJob!==job || game!==getGame() || !result) return null;
-      job.result=result;
+      job.result=reuseVerifiedCertificate(result,job.candidate);
       if(result.status!=='error') job.candidate=undefined;
       job.onCandidate=undefined;
       updateMinimum(job);
-      return result;
+      return job.result;
     });
     updateMinimum(job);
     return job.promise;
@@ -161,7 +179,11 @@ function makeVerificationController({getGame,isEditing,canUseDraftTotal,getDraft
           const {current,witness,verification,openingVerification,error,done}=message;
           if(done) {task.terminate(); verificationWorker=null;}
           if(Object.hasOwn(message,'witness')) g.witness=witness;
-          if(current) {g.current=current;continueMinimum(g);}
+          // 摘要随当前盘面重置。晚到的初查仍可提供整局指标和可行雷图。
+          if(current && !checkedCurrents.has(g.current)) {
+            g.current=current;
+            continueMinimum(g);
+          }
           if(verification) g.verification=verification;
           if(openingVerification) g.openingVerification=openingVerification;
           if(error) recoverInspection();
@@ -188,7 +210,7 @@ function makeVerificationController({getGame,isEditing,canUseDraftTotal,getDraft
   }
 
   return {scheduleVerification,verificationSummary,findMinimumProof,cachedMinimumProof,detachMinimumProof,
-    rememberQuickProof,proofClueCount,compareProofs};
+    rememberQuickProof,proofClueCount,compareProofs,sameProof};
 }
 
 if(typeof module!=='undefined') module.exports=makeVerificationController;

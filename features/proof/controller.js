@@ -3,9 +3,24 @@
 function makeProofController({$,element,viewport,reasonView,proofTargets,proofRows,boardView,boardOverlays,feedback,
   getGame,isEditing,canUseDraftTotal,isAuto,getRun,getSelectionPreview,getDefaultSelection,ready,gameRequests,shortestRequests,chainRequests,buildChain,
   verification,next,previewNext,stageStep,controls,render,renderProof=render,dismissSearchResult,clearSelection,closeReason,closeInk,document,compactReason,makeLayout,makeHoverView}) {
-  const {findMinimumProof,cachedMinimumProof,detachMinimumProof,rememberQuickProof,proofClueCount,compareProofs}=verification;
+  const {findMinimumProof,cachedMinimumProof,detachMinimumProof,rememberQuickProof,proofClueCount,compareProofs,sameProof}=verification;
   let shownProofClues, proofHighlight=null;
-  function showVerification() {reasonView.showVerification(getGame(),isEditing(),shownProofClues);}
+  function showVerification(previous) {
+    const game=getGame(), session=activePreview;
+    const previewing=currentPreview(session);
+    if(previewing && previous && (!previous.waitForFirstProof || !session.result?.move)) {
+      session.previousCurrent??=previous;
+    }
+    const displayGame=previewing && session.previousCurrent
+      ? {...game,current:session.previousCurrent.current} : game;
+    reasonView.showVerification(displayGame,isEditing(),shownProofClues);
+  }
+
+  function publishVerification(session) {
+    if(!session.previousCurrent) return;
+    session.previousCurrent=undefined;
+    showVerification();
+  }
 
   const proofPanel=$('proof'), proofContent=$('proofContent'), proofProgress=$('proofProgress');
   const reasonSlot=proofPanel.closest('.reason-slot');
@@ -31,7 +46,9 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
 
   function cancelProofRequest() {
     if(activePreview?.onCandidate) detachMinimumProof(activePreview.game,activePreview.onCandidate);
+    const previousCurrent=activePreview?.previousCurrent;
     activePreview=undefined;
+    if(previousCurrent) showVerification();
     proofProgress.textContent='';
     shortestRequests.cancel();
     cancelChain();
@@ -52,13 +69,12 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
     }
     clearProofHover();
     setProofVisible(keepProof);
-    if(keepProof) showPendingProof();
+    if(keepProof) proofContent.replaceChildren(element('p','proof-pending','正在推理…'));
   }
 
   function showPendingProof() {
-    cancelChain();
-    renderedProof=undefined;
-    proofContent.replaceChildren(element('p','proof-pending','正在推理…'));
+    clearHint(true);
+    renderProof();
   }
   function canPreviewProof() {
     if(!isEditing()) return ready();
@@ -91,24 +107,34 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
     if(!proof || !chainRequests || chainTraces.has(proof)) return;
     const job=chainJob={proof};
     const {rows,conclusions}=proof;
-    // 超时取消后台请求，保留当前任务以便用同一份证明恢复计算。
-    job.timer=setTimeout(()=>{
-      if(chainJob===job) chainRequests.cancel();
-    },chainTimeout);
-    job.ready=chainRequests.ask('proof-chain',{rows,conclusions}).then(reply=>{
-      if(chainJob!==job) return;
-      clearTimeout(job.timer);
-      chainJob=undefined;
-      let traces=reply?.traces;
-      if(!Array.isArray(traces) || traces.length!==conclusions.length) {
-        try { traces=buildChain(rows,conclusions); }
-        catch { traces=[]; } // The checked certificate still provides the derivation.
+    const complete=traces=>Array.isArray(traces) && traces.length===conclusions.length;
+    async function computeTraces() {
+      for(let attempt=0;attempt<2;attempt++) {
+        job.timer=setTimeout(()=>{
+          if(chainJob===job) chainRequests.cancel();
+        },chainTimeout);
+        const reply=await chainRequests.ask('proof-chain',{rows,conclusions});
+        if(chainJob!==job) return;
+        clearTimeout(job.timer);
+        if(complete(reply?.traces)) return reply.traces;
+        try {
+          const traces=buildChain(rows,conclusions);
+          if(complete(traces)) return traces;
+        } catch {
+          // 后台与本地计算都失败时，再发起一次请求。
+        }
       }
+      return null; // 本次计算失败，关闭再打开可重试。
+    }
+    job.ready=computeTraces().then(traces=>{
+      if(chainJob!==job) return;
+      chainJob=undefined;
       chainTraces.set(proof,traces);
       if(renderedProof?.move?.shortest!==proof) return;
       const session=activePreview;
       function refresh() {
-        if(!proofVisible || proofMode!=='hint' || proofStyle!=='chain' || renderedProof?.move?.shortest!==proof) return;
+        if(!proofVisible || proofMode!=='hint' || proofStyle!=='chain' ||
+          renderedProof?.move?.shortest!==proof || renderedTraces===traces) return;
         if(currentPreview(session)) return publishPreview(session,renderedProof,true,true);
         display(renderedProof,false,true,undefined,true);
       }
@@ -123,7 +149,7 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
     const traces=chainTraces.get(a.move?.shortest);
     const replace=()=>prepared ? reasonView.showPrepared(prepared,preserveReading) :
       reasonView.display(getGame(),a,weak,{preserveReading,style:proofStyle,traces});
-    if(keepPin) proofHighlight=hover.replaceKeepingPin(replace);
+    if(keepPin) proofHighlight=hover.replaceKeepingPin(replace,proofStyle==='chain');
     else {
       clearProofHover();
       proofHighlight=replace();
@@ -134,7 +160,7 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
     proofMode=weak?'focus':'hint';
     updateProofButtons();
     updateShownProofClues(a);
-    renderProof();
+    renderProof({atomic:!a.move?.provisional});
     prepareChain(a,weak);
   }
 
@@ -147,22 +173,21 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
   }
 
   function toggleHint(mode) {
-    if(!ready() || isAuto() || gameRequests.busy && !proofRequest) return;
+    if(!ready() || isAuto() || gameRequests.busy && !proofVisible) return;
     if(proofVisible && proofMode===mode) {
       closeProof();
       return;
     }
-    cancelProofRequest();
     void requestHint($(mode),mode);
   }
 
   function currentPreview(session) {
-    return session && activePreview===session && session.run===getRun() && session.game===getGame() &&
+    return session && activePreview===session && session.game===getGame() &&
       session.visible===getGame().visible && proofVisible;
   }
 
-  function currentShownStep() {
-    const result=currentPreview(activePreview) && activePreview.result;
+  function currentShownStep(session=activePreview) {
+    const result=currentPreview(session) && session.result;
     return result?.move ? result : undefined;
   }
 
@@ -180,33 +205,48 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
     proofProgress.textContent=[session.improvement,status].filter(Boolean).join('。');
   }
 
-  function publishPreview(session,result,preserveReading=false,keepPin=false) {
+  function publishPreview(session,result,preserveReading=false,keepPin=false,onShown) {
     const weak=session.mode==='focus';
+    const superseded=()=>session.result!==result && (
+      result.batchPending && session.minimumSettled ||
+      result.move?.provisional && (session.minimumVerified || session.minimumSettled));
+    if(superseded()) return;
     function commit(prepared) {
       display(result,weak,preserveReading,prepared,keepPin);
       session.result=result;
+      onShown?.();
     }
     const proof=result.move?.shortest;
-    if(keepPin && renderedStyle==='chain' && renderedTraces && proofStyle==='chain') {
-      // 补齐期间保留已展示的公式和应用范围，等新链就绪后一起更新。
+    if(proof && !result.move.provisional && proofStyle==='chain' && renderedProof?.move && renderedProof!==result) {
+      // 已有可读的推导时，等核验结果的链就绪再一起替换公式、结论和应用范围。
       const pending=prepareChain(result,weak);
-      if(pending) return pending.then(()=>{
-        if(currentPreview(session)) return publishPreview(session,result,preserveReading,keepPin);
-      });
+      if(pending) {
+        const job=chainJob;
+        if(result.batchPending) session.primaryChain=job;
+        return pending.then(()=>{
+          if(session.primaryChain===job) session.primaryChain=undefined;
+          if(currentPreview(session)) return publishPreview(session,result,preserveReading,keepPin,onShown);
+        });
+      }
     }
     if(!reasonView.prepare || !proof || weak ||
       (session.visible.length<512 && proof.rows.length<=16 && proof.steps<=16 && proof.conclusions.length<=8)) {
       commit();
       return;
     }
+    const style=proofStyle;
     return new Promise((resolve,reject)=>{
-      let style, traces, work;
+      let traces, work;
       function frame() {
-        if(!currentPreview(session)) { resolve(); return; }
+        if(!currentPreview(session) || superseded()) { resolve(); return; }
         try {
+          // 切换模式后重新检查新公式是否需要等待后台推导链。
+          if(proofStyle!==style) {
+            resolve(publishPreview(session,result,preserveReading,keepPin,onShown));
+            return;
+          }
           const latestTraces=chainTraces.get(proof);
-          if(!work || proofStyle!==style || latestTraces!==traces) {
-            style=proofStyle;
+          if(!work || latestTraces!==traces) {
             traces=latestTraces;
             work=reasonView.prepare(session.game,result,weak,style,traces);
           }
@@ -224,7 +264,7 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
   }
 
   async function previewNextProof(mode) {
-    const session=activePreview=proofRequest={game:getGame(),visible:getGame().visible,run:getRun(),mode};
+    const session=activePreview=proofRequest={game:getGame(),visible:getGame().visible,mode};
     const updates=[];
     let updating=false;
     async function drain() {
@@ -250,6 +290,8 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
     try {
       const cached=cachedMinimumProof(session.game);
       if(cached) {
+        const proof=cached.move.shortest;
+        if(mode==='hint' && chainTraces.get(proof)===null) chainTraces.delete(proof);
         session.enqueue(()=>publishPreview(session,cached));
         if(cached.move.provisional || cached.batchPending) void previewShortestProof(session,cached);
         return;
@@ -260,7 +302,7 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
       if(result && currentPreview(session) && (isEditing() || ready())) {
         session.enqueue(()=>{
           const previous=session.result;
-          if(session.minimumSettled || previous?.move?.shortest && !previous.move.provisional) return;
+          if(session.minimumSettled || session.minimumVerified || previous?.move?.shortest && !previous.move.provisional) return;
           if(!result.move) {
             if(!previous && ['confirmed','invalid'].includes(result.status)) return publishPreview(session,result);
             return;
@@ -269,8 +311,9 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
           if(previous?.move && (difference===null || difference>=0)) return;
           const candidate={...result,move:{...result.move,provisional:true}};
           rememberQuickProof(session.game,candidate);
-          announceImprovement(session,candidate,difference);
-          return afterPresentation(session,publishPreview(session,candidate,!!previous),()=>{
+          return publishPreview(session,candidate,!!previous,false,()=>{
+            if(session.result!==candidate) return;
+            announceImprovement(session,candidate,difference);
             showMinimumProgress(session,session.minimumError || minimumPending);
           });
         });
@@ -285,46 +328,74 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
     }
   }
 
-  function afterPresentation(session,presentation,callback) {
-    if(presentation) return presentation.then(()=>{if(currentPreview(session)) callback();});
-    callback();
-  }
-
   async function previewShortestProof(session,cached) {
     const {game:g}=session;
     showMinimumProgress(session,cached?.batchPending?batchPending:minimumPending);
     function publishVerified(result) {
+      if(result.batchPending && session.minimumSettled) return;
       const previous=session.result;
       const difference=compareProofs(result,previous);
-      const done=()=>showMinimumProgress(session,result.batchPending?batchPending:null);
-      if(result.verifiedCandidate && previous?.move?.shortest && difference===0) {
-        const shortest=previous.move.shortest;
-        session.result=renderedProof={...result,move:{...result.move,shortest}};
-        reasonView.updateCaption(result.move);
-        updateShownProofClues(result);
-        done();
-        return;
+      const done=()=>{
+        if(result.batchPending && session.minimumSettled) return;
+        publishVerification(session);
+        showMinimumProgress(session,result.batchPending?batchPending:null);
+      };
+      const shortest=previous?.move?.shortest;
+      // 核验标记对应本次后台搜索的候选，面板也可能显示的是缓存中的另一份证明。
+      const sameCertificate=result.verifiedCandidate && shortest && difference===0 && sameProof(shortest,result.move.shortest);
+      if(sameCertificate) {
+        const traces=chainTraces.get(result.move.shortest);
+        if(session.mode==='focus' || proofStyle==='core' || traces && renderedTraces===traces) {
+          session.result=renderedProof=result;
+          reasonView.updateCaption(result.move);
+          updateShownProofClues(result);
+          renderProof({atomic:true});
+          done();
+          return;
+        }
       }
       announceImprovement(session,result,difference);
-      const supplementOnly=previous?.batchPending && !result.batchPending && difference===0;
-      return afterPresentation(session,publishPreview(session,result,true,supplementOnly),done);
+      const nextProof=result.move.shortest;
+      // 完整结果可能直接补齐候选的同组结论，中间的已核验主证明未必单独显示。
+      const extendsCandidate=proofStyle==='chain' && previous?.move?.provisional && difference===0 &&
+        shortest?.conclusions.length===1 && nextProof?.conclusions.length>1 &&
+        sameProof(shortest,{...nextProof,conclusions:nextProof.conclusions.slice(0,1)});
+      const keepPin=sameCertificate || extendsCandidate || previous?.batchPending && !result.batchPending && difference===0;
+      return publishPreview(session,result,true,keepPin,done);
     }
     session.onCandidate=candidate=>{
       if(!currentPreview(session)) return;
       // 主证明已经核验，快速提示无法再改善结果。
-      if(candidate.batchPending && proofRequest===session) shortestRequests.cancel();
+      if(candidate.batchPending) {
+        session.minimumVerified=true;
+        if(proofRequest===session) shortestRequests.cancel();
+      }
       session.enqueue(()=>{
         if(candidate===session.result) return;
         if(candidate.batchPending) return publishVerified(candidate);
+        if(session.minimumVerified || session.minimumSettled) return;
         const difference=compareProofs(candidate,session.result);
-        if(difference!==null && difference>=0) return;
-        announceImprovement(session,candidate,difference);
-        return afterPresentation(session,publishPreview(session,candidate,true),()=>showMinimumProgress(session,minimumPending));
+        if(difference!==null && difference>=0) {
+          publishVerification(session);
+          return;
+        }
+        return publishPreview(session,candidate,true,false,()=>{
+          publishVerification(session);
+          announceImprovement(session,candidate,difference);
+          showMinimumProgress(session,minimumPending);
+        });
       });
     };
     const result=await findMinimumProof(g,session.onCandidate);
     if(!currentPreview(session) || !result) return;
-    if(result.status!=='error' && proofRequest===session) shortestRequests.cancel();
+    if(result.status!=='error') {
+      session.minimumSettled=true;
+      if(proofRequest===session) shortestRequests.cancel();
+      // 完整证明若沿用同一证书，也沿用正在计算的链。
+      const primaryChain=session.primaryChain;
+      if(primaryChain && chainJob===primaryChain &&
+        !(result.verifiedCandidate && sameProof(primaryChain.proof,result.move?.shortest))) cancelChain();
+    }
     session.enqueue(()=>{
       if(result.status==='error') {
         session.minimumError=session.result?.batchPending
@@ -333,15 +404,19 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
         if(!session.result) return publishPreview(session,result,true);
         return;
       }
-      session.minimumSettled=true;
       if(result.move) return publishVerified(result);
-      proofProgress.textContent='';
-      return publishPreview(session,result.position?.status==='blocked' ? {...result,status:'blocked'} : result,true);
+      const noMove=result.position?.status==='blocked' ? {...result,status:'blocked'} : result;
+      return publishPreview(session,noMove,true,false,()=>{
+        publishVerification(session);
+        proofProgress.textContent='';
+      });
     });
   }
 
   async function requestHint(trigger,mode) {
-    if(!(mode?canPreviewProof():ready()) || isAuto() || gameRequests.busy) return;
+    // 线索和推导走独立的请求通道，答案核对期间仍可切换已打开的面板。
+    const switching=mode && proofVisible && !isEditing();
+    if(!(mode?canPreviewProof():ready()) || isAuto() || gameRequests.busy && !switching) return;
     dismissSearchResult();
     clearSelection();
     const preview=mode ? undefined : activePreview;
@@ -367,7 +442,9 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
     if(task!==getRun() || g!==getGame() || !ready() || !a) return;
     // 普通求解等待期间，同一个推导窗口可能已经展示了可用证明。
     if(!a.move && previewing && currentPreview(preview)) a=currentShownStep() ?? a;
-    const staged=await stageStep(a);
+    // 棋盘核对期间，同一窗口可能已完整展示更晚的核验结果。
+    const latestProof=previewing?()=>currentShownStep(preview):undefined;
+    const staged=await stageStep(a,latestProof);
     if(task!==getRun() || g!==getGame() || !ready() || !proofVisible) return;
     if(!staged) {
       if(!previewing && !currentPreview(activePreview)) display(a,proofMode==='focus');
@@ -448,7 +525,7 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
 
   function closeProof() {
     clearHint();
-    if(isEditing()) controls();
+    controls();
     renderProof();
     focusProofReturn();
   }
@@ -469,7 +546,7 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
     $('draftProof').disabled=!editing || locked || !(proofVisible || canPreviewProof());
     $('expandPosition').disabled=locked;
     $('answers').disabled=locked || !live;
-    for(const id of ['focus','hint']) $(id).disabled=searching || auto || !live || busy && !proofRequest;
+    for(const id of ['focus','hint']) $(id).disabled=searching || auto || !live || busy && !proofVisible;
     $('reasonMenu').disabled=editing || !game || searching;
     $('answers').setAttribute('aria-pressed',String(!!game?.answers));
     $('answers').querySelector('span').textContent=game?.answers ? '隐藏答案' : '展示答案';
@@ -479,6 +556,7 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
   return {controls:refreshControls,showMode,showVerification,updateProofPreview,cancelProofRequest,clearHint,showPendingProof,showAutoStopped,displayAutoStep,currentShownStep,
     requestHint,previewNextProof,closeProof,layoutRadial,positionProofWindow,
     get visible(){return proofVisible;},get mode(){return proofMode;},get pending(){return !!proofRequest;},
+    get previewing(){return !!currentPreview(activePreview);},
     get highlight(){return proofHighlight;},get areaPreview(){return hover.areaPreview;},get selectionClues(){return hover.selectionClues;}};
 }
 

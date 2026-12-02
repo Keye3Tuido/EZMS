@@ -136,6 +136,15 @@ function buildProofChain(rows,conclusions) {
       for(const next of area.links) queued.add(next);
       return false;
     }
+    // 两个覆盖式先在共同区域合界，随后再把定值代回两侧。
+    for(const id of [...queued]) {
+      const equation=equations[id];
+      if(remaining<=0) break;
+      if(equation.sharedCover) {
+        remaining--;
+        if(linearBounds(equation,tighten,equation.sharedCover)) return true;
+      }
+    }
     for(const id of queued) {
       queued.delete(id);
       if(remaining--<=0) break;
@@ -182,6 +191,13 @@ function buildProofChain(rows,conclusions) {
       partition(clues[i],[area,rest]);
     }
   }
+  function registerLinearEquation(terms,rhs,factors,sharedCover) {
+    if(!terms.length || equations.length>=maxEquations) return false;
+    const id=equations.length;
+    equations.push({terms,rhs,factors,sharedCover});
+    for(const {area} of terms) area.links.push(id);
+    return true;
+  }
   function addLinearEquation(input) {
     const factors=input.slice().sort(([a],[b])=>a-b);
     const key=factors.map(([i,k])=>`${i}:${factors[0][1]<0n?-k:k}`).join(',');
@@ -207,15 +223,50 @@ function buildProofChain(rows,conclusions) {
       if(parts.length>1) linkClues(area);
       terms.push({area,coefficient});
     }
-    if(!terms.length || equations.length>=maxEquations) return false;
-    const id=equations.length;
-    equations.push({terms,rhs,factors});
-    for(const {area} of terms) area.links.push(id);
-    return true;
+    return registerLinearEquation(terms,rhs,factors);
+  }
+
+  const sharedCovers=new Set();
+  function addSharedCoverEquations(factors) {
+    if(factors.length<3) return false;
+    const weight=factors[0][1];
+    if(!weight || factors.some(([,k])=>k!==weight && k!==-weight)) return false;
+    const covers=[{atoms:new Set(),factors:[],rhs:0},{atoms:new Set(),factors:[],rhs:0}];
+    for(const [i,k] of factors) {
+      const cover=covers[Number(k!==weight)];
+      cover.factors.push([i,1n]);
+      cover.rhs+=rows[i].rhs;
+      // 每一侧内部必须互斥，才能把两侧重复覆盖的格子作为同一个区域。
+      for(const atom of clueAtoms[i]) {
+        if(cover.atoms.has(atom)) return false;
+        cover.atoms.add(atom);
+      }
+    }
+    const [left,right]=covers;
+    const common=[...left.atoms].filter(atom=>right.atoms.has(atom));
+    if(!common.length) return false;
+    const shared=new Set(common);
+    for(const cover of covers) {
+      cover.exclusive=[...cover.atoms].filter(atom=>!shared.has(atom));
+      cover.capacity=cover.exclusive.reduce((sum,atom)=>sum+atom.cells.length,0);
+    }
+    const size=common.reduce((sum,atom)=>sum+atom.cells.length,0);
+    const lower=Math.max(0,left.rhs-left.capacity,right.rhs-right.capacity);
+    const upper=Math.min(size,left.rhs,right.rhs);
+    // 只有同一共享区的两侧格数界能闭合，才先走这条回代路径。
+    if(lower!==upper || lower<=0 || upper>=size || covers.some(cover=>!cover.capacity)) return false;
+    const key=covers.map(cover=>cover.factors.map(([i])=>i).sort((a,b)=>a-b).join(',')).sort().join('|');
+    if(sharedCovers.has(key)) return false;
+    sharedCovers.add(key);
+    const area=groupAtoms(common);
+    const sides=covers.map(cover=>groupAtoms(cover.exclusive));
+    if(equations.length+2>maxEquations) return false;
+    return covers.every(({rhs,factors},i)=>registerLinearEquation(
+      [{area,coefficient:1n},{area:sides[i],coefficient:1n}],BigInt(rhs),factors,area));
   }
 
   // 从核心证书只取公开等式的系数，不使用分支条件或假设后的常数。
-  function addCertificateEquations(trees) {
+  function addCertificateEquations(trees,add) {
     const pending=trees.slice(), visited=new Set();
     let added=0;
     while(pending.length && added<maxLinearEquations && equations.length<maxEquations) {
@@ -226,7 +277,7 @@ function buildProofChain(rows,conclusions) {
         pending.push(node.upper,node.lower);
         continue;
       }
-      if(node.factors.length>=2 && addLinearEquation(node.factors)) added++;
+      if(node.factors.length>=2 && add(node.factors)) added++;
     }
   }
 
@@ -256,12 +307,13 @@ function buildProofChain(rows,conclusions) {
     }
   }
 
-  function linearBounds({terms,rhs,factors},tighten) {
+  function linearBounds({terms,rhs,factors,sharedCover},tighten,target) {
     for(const extreme of ['low','high']) {
       const endpoints=terms.map(({area,coefficient})=>
         limits[area.id][coefficient>0n?extreme:extreme==='low'?'high':'low']);
       const sum=terms.reduce((total,{coefficient},i)=>total+coefficient*BigInt(endpoints[i].value),0n);
       for(const [i,{area,coefficient}] of terms.entries()) {
+        if(target && area!==target) continue;
         const direction=coefficient>0n?1n:-1n, divisor=direction*coefficient;
         const side=(extreme==='low')===(direction>0n)?'high':'low';
         const dividend=direction*(rhs-sum)+divisor*BigInt(endpoints[i].value);
@@ -275,6 +327,7 @@ function buildProofChain(rows,conclusions) {
         const inputs=terms.flatMap((term,j)=>j===i?[]:[{coefficient:-direction*term.coefficient,from:endpoints[j]}]);
         const fact={kind:'linear',cells:area.cells,side,value:Number(value),terms:inputs,
           factors,constant:direction*rhs,divisor,rounded,shared:sharedClues(area)};
+        if(area===sharedCover) fact.sharedCover=true;
         if(tighten(area,side,fact)) return true;
       }
     }
@@ -304,9 +357,9 @@ function buildProofChain(rows,conclusions) {
   }
   const related=needsComparison.size?compareSharedRegions(rows,overlapping,atoms,needsComparison):new Map();
   let pending=conclusions.filter(({cell})=>needsComparison.has(cell) && !related.has(cell));
-  if(pending.length && remaining>0) {
+  for(const add of [addSharedCoverEquations,addLinearEquation]) if(pending.length && remaining>0) {
     const first=equations.length;
-    addCertificateEquations(pending.map(({tree})=>tree));
+    addCertificateEquations(pending.map(({tree})=>tree),add);
     if(propagateNew(first)) return conclusions.map(()=>null);
     pending=pending.filter(conclusion=>!goalFact(conclusion));
   }
