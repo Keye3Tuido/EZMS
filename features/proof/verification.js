@@ -4,9 +4,9 @@ function makeVerificationController({getGame,isEditing,canUseDraftTotal,getDraft
   let verificationWorker, verificationTimer, minimumJob;
   const parkedProofs=new WeakMap();
   const checkedCurrents=new WeakSet();
-  function verificationSummary({status,steps,averageClues,clues,advancedDensity,atLeast}) {
+  function verificationSummary({status,steps,averageClues,clues,advancedDensity,multiSets,multiSteps,atLeast}) {
     return {status,...(status==='passed' && steps>0 && Number.isFinite(averageClues)?
-      {averageClues,peakClues:clues,multiClueRatio:advancedDensity,...(atLeast?{atLeast}:{})}:{})};
+      {averageClues,peakClues:clues,multiClueRatio:advancedDensity,multiSets,multiSteps,...(atLeast?{atLeast}:{})}:{})};
   }
 
   const workerCode=makeWorkerCode(verificationSummary);

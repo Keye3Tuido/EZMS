@@ -1034,6 +1034,20 @@ test('后台核验的最少线索同步更新推理状态，关闭推导后恢�
   assert.equal(clues(),'—');
 });
 
+test('最少线索未能证出时，推理指标显示已证下界',()=>{
+  const {$}=controllerTestElements();
+  const {showVerification}=makeReasonView({$});
+  const bounded={status:'passed',averageClues:1.5,peakClues:3,multiClueRatio:.1,atLeast:{averageClues:true,clues:true}};
+  showVerification({current:{status:'deducible',safe:1,mines:0,cluesAtLeast:3},verification:bounded,openingVerification:bounded},false);
+  assert.equal($('currentClues').textContent,'≥ 3');
+  assert.equal($('averageClues').textContent,'≥ 1.50');
+  assert.equal($('peakClues').textContent,'≥ 3');
+  const exact={...bounded,atLeast:{averageClues:true,clues:false}};
+  showVerification({current:{status:'deducible',safe:1,mines:0},verification:exact,openingVerification:exact},false);
+  assert.equal($('currentClues').textContent,'—');
+  assert.equal($('peakClues').textContent,3);
+});
+
 test('快速检查无证明时自动搜索，打开推导复用搜索，换盘忽略旧结果',async t=>{
   t.mock.timers.enable({apis:['setTimeout']});
   const tasks=[];

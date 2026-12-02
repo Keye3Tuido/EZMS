@@ -11,16 +11,16 @@ function makeMinesEngine(factories) {
   const {adj,candidate,opening,reveal,numberAction}=board;
   const {equivalentGroups,classify,transfer,possibleMineTotals,selectionTotals,gate}=model;
   const {analyze,minimumProof,enumerateNoGuess,confirmationTargets,advance,verify,verifyPlayable,hint,playableHint,shortestHint,inspect,expand,publicBoard,materialize}=inference;
-  const {composeClues,difficultyDefaults,generationRanking,generationSchedule,composeClueSearch,generate}=generation;
+  const {growClues,difficultyDefaults,generationRanking,generationSchedule,generate}=generation;
   return {version:22,adj,candidate,opening,reveal,numberAction,analyze,equivalentGroups,minimumProof,classify,transfer,
-    enumerateNoGuess,composeClues,possibleMineTotals,selectionTotals,confirmationTargets,gate,advance,verify,verifyPlayable,hint,playableHint,shortestHint,inspect,expand,
-    publicBoard,materialize,difficultyDefaults,generationRanking,generationSchedule,composeClueSearch,generate};
+    enumerateNoGuess,growClues,possibleMineTotals,selectionTotals,confirmationTargets,gate,advance,verify,verifyPlayable,hint,playableHint,shortestHint,inspect,expand,
+    publicBoard,materialize,difficultyDefaults,generationRanking,generationSchedule,generate};
 }
 
 function minesEngineWorkerSource() {
   // 直接打开 index.html 时，Blob Worker 也能获得与页面相同的模块。
   return [makeMinesBoard,makeSelectionTotals,makeMinesConstraints,makeMinesShortestProof,makeProofTechniques,makeMinesInference,
-    makeClueComposition,makeCompactCancellation,makeMinesGeneration,makeMinesEngine].map(factory=>factory.toString()).join('\n');
+    makeClueGrowth,makeCompactCancellation,makeMinesGeneration,makeMinesEngine].map(factory=>factory.toString()).join('\n');
 }
 
 if(typeof module!=='undefined') module.exports=makeMinesEngine({

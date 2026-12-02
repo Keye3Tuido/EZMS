@@ -1,11 +1,7 @@
 'use strict';
 
 const generationWorkerCode=`
-const options={};
-onmessage = async ({data:{p,seed,originalTarget,candidateFallback}}) => {
-  options.candidateFallback=candidateFallback;
-  if(!p) return;
-  options.originalTarget=originalTarget;
+onmessage = async ({data:{p,seed,originalTarget}}) => {
   try {
     let updated = -Infinity, sentCandidate;
     const sendProgress=({candidate,...progress})=>{
@@ -13,10 +9,10 @@ onmessage = async ({data:{p,seed,originalTarget,candidateFallback}}) => {
       sentCandidate=candidate;
       updated=performance.now();
     };
-    for (const result of makeMinesEngine().generate(p,seed,sendProgress,options)) {
+    for (const result of makeMinesEngine().generate(p,seed,sendProgress,{originalTarget})) {
       if (result.board) { postMessage({result}); return; }
       if (performance.now() - updated >= 100) sendProgress(result);
-      // 原目标线程在轮次之间接收实际并发变化。
+      // 原目标线程在轮次之间让出事件循环。
       if(originalTarget) await new Promise(resolve=>setTimeout(resolve,0));
     }
   }

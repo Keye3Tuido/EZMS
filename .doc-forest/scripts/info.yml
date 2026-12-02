@@ -4,6 +4,9 @@ contents_summary: 复制网页源码和资源，将构建或沿用的 APK 一并
 files:
 - name: android-version-name.sh
   purpose: 使用 Git 标签记录各 APK 版本系列的构建起点，并计算显示版本的第三位
+- name: build-junction-table.cjs
+  purpose: 枚举 1～8 集合的全部数字摆法，分析每个摆法作为独立模块的钉死、部分钉死、全可接取值和交换方向，生成 engine/junction-table.js
+  details: --check 校验表与枚举一致，--report 打印各模块统计。
 - name: build-site.sh
   purpose: 生成 GitHub Pages 发布目录，发布按版本命名的签名 APK 和兼容下载入口
 - name: plan-apk-release.py

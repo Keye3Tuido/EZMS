@@ -19,10 +19,10 @@ function makeGenerationController({rank,scheduleFor,logicalCores,randomSeed,open
   }
 
   function start(p) {
-    const {target,compareClosest}=rank(p);
+    const {target,compareCandidates}=rank(p);
     const schedule=scheduleFor(p,logicalCores());
     closestCandidate=undefined;
-    let canStartMore=true, originalLane, replacedOriginal=false, originalFallback;
+    let canStartMore=true, originalLane, replacedOriginal=false;
     const task=activeSearch={lanes:new Map(),active:new Set()};
     function progress() {
       let tried=0,passed=0;
@@ -36,14 +36,11 @@ function makeGenerationController({rank,scheduleFor,logicalCores,randomSeed,open
       lane.terminate();
       if(lane===originalLane) {
         if(!replacedOriginal) {
-          replacedOriginal=true;
-          try { startLane(true); return; }
-          catch { /* 补位失败，结束整组搜索。 */ }
+          try { startLane(true); replacedOriginal=true; return; }
+          catch { /* 已运行的辅助线程仍可完成搜索。 */ }
         }
-      } else if(task.active.size) {
-        updateCandidateFallback();
-        return;
       }
+      if(task.active.size) return;
       stop(true);
       onFailure(kind,detail,closestCandidate);
     }
@@ -55,7 +52,7 @@ function makeGenerationController({rank,scheduleFor,logicalCores,randomSeed,open
         if(data.error) {failed(lane,'search',data.error);return;}
         if(data.progress) {
           task.lanes.set(lane,data.progress);
-          if(data.candidate && (!closestCandidate || compareClosest(data.candidate.report,closestCandidate.report)<0)) {
+          if(data.candidate && (!closestCandidate || compareCandidates(data.candidate,closestCandidate)<0)) {
             closestCandidate={...data.candidate,p};
             onCandidate();
           }
@@ -66,37 +63,43 @@ function makeGenerationController({rank,scheduleFor,logicalCores,randomSeed,open
           return;
         }
         const result=data.result;
+        if(schedule.continuous) {
+          // 持续搜索：达标局作为候选参与比较，该线程换新种子继续，直到玩家开局。
+          const finished=task.lanes.get(lane)??{tried:0,passed:0};
+          task.lanes.set(lane,{tried:Math.max(finished.tried,result.tried??0),passed:Math.max(finished.passed,result.passed??0)});
+          task.active.delete(lane);
+          lane.terminate();
+          if(!closestCandidate || compareCandidates(result,closestCandidate)<0) {
+            closestCandidate={...result,p};
+            onCandidate();
+          }
+          const merged=progress();
+          closestCandidate.progress=merged;
+          try { startLane(lane===originalLane); }
+          catch { /* 其余线程继续搜索。 */ }
+          onProgress(merged,closestCandidate.report);
+          if(!task.active.size) {stop(true);onFailure('worker',undefined,closestCandidate);}
+          return;
+        }
         task.lanes.set(lane,result);
         const {tried}=progress();
         stop();
         onResult(result,p,tried);
       };
       lane.onerror=()=>failed(lane,'worker');
-      const candidateFallback=originalTarget && !task.active.size;
-      try { lane.postMessage({p,seed,originalTarget,candidateFallback}); }
+      try { lane.postMessage({p,seed,originalTarget}); }
       catch(error) { lane.terminate(); throw error; }
       task.lanes.set(lane,{tried:0,passed:0});
       task.active.add(lane);
-      if(originalTarget) {
-        originalLane=lane;
-        originalFallback=candidateFallback;
-      }
-    }
-    function updateCandidateFallback() {
-      if(!task.active.has(originalLane)) return;
-      const enabled=task.active.size===1;
-      if(enabled===originalFallback) return;
-      originalLane.postMessage({candidateFallback:enabled});
-      originalFallback=enabled;
+      if(originalTarget) originalLane=lane;
     }
     function startLanes(desired) {
-      // 退役线程仍计入累计进度，补位只占原有的一个并发名额。
-      const scheduled=task.lanes.size-Number(replacedOriginal);
+      // 退役线程仍计入累计进度，补位只占原有的一个并发名额。持续搜索按正在运行的线程计数。
+      const scheduled=schedule.continuous ? task.active.size : task.lanes.size-Number(replacedOriginal);
       for(let count=scheduled;canStartMore && count<desired;count++) {
         try { startLane(!originalLane); }
         catch { canStartMore=false; }
       }
-      updateCandidateFallback();
     }
     startLanes(schedule.initial);
     if(!task.active.size) {

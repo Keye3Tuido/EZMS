@@ -50,6 +50,7 @@
   overflow: auto;
   padding: 4px calc(var(--split-dock-width) + 2 * var(--split-dock-gap)) 4px 8px;
 }
+.mobile-proof-split .board-stage { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .mobile-proof-split .board-scroll {
   --board-pad-top: 8px;
   --board-pad-bottom: 10px;

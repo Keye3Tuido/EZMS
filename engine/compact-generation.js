@@ -22,9 +22,9 @@ function makeCompactCancellation({range,random},{constraints},{elementary,verify
     return rows.map(row=>row[size]);
   }
 
-  return function compactCancellation(p,ns,seed) {
+  return function compactCancellation(p,ns,seed,growWithin,near,topologyVariants) {
     const cells=range(ns.length), draw=random(seed), marks=new Set();
-    function sample(values,size) {
+    function sample(values,size,draw) {
       const pool=values.slice();
       for(let i=0;i<size;i++) {
         const j=i+draw(pool.length-i);
@@ -33,19 +33,29 @@ function makeCompactCancellation({range,random},{constraints},{elementary,verify
       return pool.slice(0,size);
     }
     return function* samplePosition() {
-      const size=8+draw(2), givens=sample(cells,size), opened=new Set(givens);
+      const size=8+draw(3), givens=growWithin(near,cells,size,draw,{ns,width:p.w});
+      if(!givens) return;
+      let original=true;
+      for(const variant of topologyVariants(givens,seed^givens[0]^givens.at(-1))) {
+        const placementDraw=original ? draw : random(seed^Math.imul(variant.givens.at(-1),0x9e3779b9));
+        original=false;
+        yield* fit(variant.givens,size,placementDraw);
+      }
+    };
+    function* fit(givens,size,draw) {
+      const opened=new Set(givens);
       const covered=cells.filter(v=>!opened.has(v));
       if(givens.some(v=>ns[v].filter(u=>!opened.has(u)).length<2)) return;
       const rows=covered.map(u=>givens.map(v=>Number(ns[u].includes(v))));
       const neighborhoods=[...new Map(rows.map(row=>[row.join(''),row])).values()].filter(row=>row.some(Boolean));
       if(neighborhoods.length<size) return;
-      for(let attempt=0;attempt<4;attempt++) {
-        const weights=cancellationWeights(sample(neighborhoods,size));
+      for(let attempt=0;attempt<6;attempt++) {
+        const weights=cancellationWeights(sample(neighborhoods,size,draw));
         if(!weights || weights.filter(x=>Math.abs(x)>tolerance).length<7 || weights.some(x=>Math.abs(x)>4)) continue;
         const coefficients=rows.map(row=>1+row.reduce((sum,x,i)=>sum+x*weights[i],0));
         const free=covered.filter((_,i)=>Math.abs(coefficients[i])<tolerance);
-        if(free.length<8 || free.length===covered.length) continue;
-        for(let trial=0;trial<24;trial++) {
+        if(free.length<7 || free.length===covered.length) continue;
+        for(let trial=0;trial<30;trial++) {
           const sign=draw(2)?1:-1, bombs=cells.map(()=>false);
           for(const [i,v] of covered.entries()) if(Math.abs(coefficients[i])>=tolerance) bombs[v]=sign*coefficients[i]<0;
           for(const v of free) bombs[v]=Boolean(draw(2));
@@ -62,7 +72,7 @@ function makeCompactCancellation({range,random},{constraints},{elementary,verify
           if(preview.status==='passed' && preview.clues>=7) yield board;
         }
       }
-    };
+    }
   };
 }
 

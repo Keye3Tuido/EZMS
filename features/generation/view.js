@@ -1,13 +1,11 @@
 'use strict';
 
 function makeGenerationView({$,fields}) {
-  function saySearch(text,tone='',shortfall='') {
-    const status=$('status'), summary=$('candidateShortfall');
+  function saySearch(text,tone='') {
+    const status=$('status');
     $('searchCard').hidden=!text;
     status.textContent=text;
     status.dataset.tone=tone;
-    if(summary.textContent!==shortfall) summary.textContent=shortfall;
-    summary.hidden=!shortfall;
   }
 
   function showSearchControls(searching,candidate) {
@@ -15,9 +13,7 @@ function makeGenerationView({$,fields}) {
     cancel.classList.toggle('is-inactive',!searching);
     cancel.setAttribute('aria-hidden',String(!searching));
     cancel.disabled=!searching;
-    const useCandidate=$('useCandidate');
-    useCandidate.disabled=!candidate;
-    useCandidate.textContent=searching?'停止并采用候选':'采用候选';
+    $('useCandidate').disabled=!candidate;
   }
 
   function controls({searching,busy,auto,candidate}) {

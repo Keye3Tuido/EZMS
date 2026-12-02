@@ -606,51 +606,114 @@ test('generates a qualified opening that remains solvable by techniques alone', 
   assert.ok(hint.vs.every(v=>judgment.state[v]===(hint.value?'mine':'safe')));
 });
 
-test('seed routes produce different first-proof overlap graphs without history', () => {
-  const p={w:12,h:12,...largeFloors}, totals=new Set(), fiveShapes=new Set(), edge=new Set();
-  for(const [seed,route,expected] of [
-    [0,'five-chain',[1,1,2,2,2]], [1,'fork',[1,1,1,3]], [2,'long-chain',[1,1,2,2]],
-    [42,'five-chain',[1,1,2,2,2]],
-  ]) {
-    const {board,report,route:actual}=search(p,seed);
+test('独立的随机种子生成不同的首步线索图', () => {
+  const p={w:12,h:12,...largeFloors}, shapes=new Set(), totals=new Set();
+  for(const seed of [0,1,2,42]) {
+    const {board,report}=search(p,seed);
     assert.ok(board,`seed ${seed}`);
-    assert.equal(actual,route);
-    assert.equal(report.status,'passed');
-    assert.ok(report.openingMinimum);
-    const visible=engine.opening(board), move=engine.hint({...p,mines:board.mines},visible,new Set(),new Set(),{opening:true}).move;
-    assert.ok(move.sources.every(v=>visible[v]>=0));
-    if(seed===1) {
-      const roots=move.proofs.map(x=>x.inequality);
-      assert.ok(roots.every(r=>r.kind==='sum'));
-      const [r]=roots;
-      const input=format.summands(r);
-      assert.equal(input.length,4);
-      assert.ok(input.every(n=>n.row));
-      assert.equal(input.reduce((sum,n)=>sum+n.rhs,0),r.rhs);
-      const geometry=format.cancellation(input.map(n=>n.terms));
-      assert.ok(geometry.cancelled.length>0);
-      for(const [name,sign] of [['positive',1],['negative',-1]]) {
-        assert.deepEqual(geometry[name].sort((a,b)=>a-b),r.terms.filter(([,k])=>Math.sign(k)===sign).map(([v])=>v));
-      }
-      assert.equal(roots.length,1,'both conclusions share the same combined equation');
-      assert.ok(move.safe.length && move.mines.length);
-      assert.ok(roots.every(r=>format.fixedCells(r.terms,'=',r.rhs).length===r.terms.length),
-        'one combined equation is the conclusion for both safe and mined cells');
-    }
-    edge.add(move.sources.some(v=>board.ns[v].length<8));
-    const groups=engine.equivalentGroups(move.sources.map(v=>({vs:board.ns[v].filter(u=>visible[u]<0)})));
-    const links=new Map(move.sources.map(v=>[v,new Set()]));
-    for(const [cell] of groups) {
-      const members=move.sources.filter(v=>board.ns[v].includes(cell));
-      for(const v of members) for(const u of members) if(u!==v) links.get(v).add(u);
-    }
-    assert.deepEqual([...links.values()].map(xs=>xs.size).sort(),expected);
-    if(route==='five-chain') fiveShapes.add(groups.map(g=>g.length).sort().join(','));
+    assert.ok(engine.generationRanking(p).fits(report));
+    const replay=engine.verify(board,p,{certify:true,trace:true});
+    assert.deepEqual({...replay,trace:[]},report);
+    const [move]=replay.trace;
+    const visible=engine.opening(board);
+    assert.ok(move.positionMinimum && move.sources.every(v=>v<0 || visible[v]>=0));
+    const sources=move.sources.filter(v=>v>=0);
+    const groups=engine.equivalentGroups(sources.map(v=>({vs:board.ns[v].filter(u=>visible[u]<0)})));
+    const degrees=sources.map(v=>sources.filter(u=>u!==v && groups.some(([cell])=>
+      board.ns[v].includes(cell) && board.ns[u].includes(cell))).length);
+    shapes.add(degrees.sort().join(',')+'|'+groups.map(group=>group.length).sort().join(','));
     totals.add(board.mines);
   }
-  assert.equal(fiveShapes.size,2,'two seeds on the same route can have different shared regions');
-  assert.deepEqual(edge,new Set([false,true]));
+  assert.ok(shapes.size>=3);
   assert.ok(totals.size>1);
+});
+
+test('20×20 默认难度成品包含多处交汇，并经常出现恰好三线索的交汇', () => {
+  const p={w:20,h:20}, origins=new Set();
+  let withExact=0, withSeveralExact=0, withSeveralFour=0, withSkew=0, tripleGroups=0, mixedContact=false;
+  for(const seed of [0,1,2,3,4,21,23]) {
+    const search=engine.generate(p,seed,undefined,{originalTarget:true});
+    let result;
+    for(let round=0;round<12 && !result?.board;round++) result=search.next().value;
+    assert.ok(result.board,`种子 ${seed} 未在 12 轮内生成达标局`);
+    const {board,report}=result;
+    const opened=new Set(board.opening);
+    const covers=board.ns.map((row,v)=>opened.has(v)?[]:row.filter(u=>opened.has(u)));
+    const exact=new Map(), four=new Map();
+    for(const owners of covers) if(owners.length===3 || owners.length===4) {
+      const key=owners.join(',');
+      const groups=owners.length===3 ? exact : four;
+      groups.set(key,(groups.get(key)??0)+1);
+    }
+    tripleGroups+=exact.size;
+    const skew=[...exact.keys()].filter(key=>{
+      const owners=key.split(',').map(Number);
+      const x=new Set(owners.map(v=>v%p.w)).size, y=new Set(owners.map(v=>Math.floor(v/p.w))).size;
+      if(x<=1 || y<=1 || x<3 && y<3) return false;
+      let edge=false, corner=false;
+      for(const [i,u] of owners.entries()) for(const v of owners.slice(i+1)) {
+        if(!board.ns[u].includes(v)) continue;
+        if(u%p.w===v%p.w || Math.floor(u/p.w)===Math.floor(v/p.w)) edge=true;
+        else corner=true;
+      }
+      mixedContact ||= edge && corner;
+      return true;
+    });
+    if(skew.length) withSkew++;
+    const intersections=[...exact.values()].filter(cells=>cells>=2).length;
+    if(intersections) withExact++;
+    if(intersections>=2) withSeveralExact++;
+    if([...four.values()].filter(cells=>cells>=2).length>=2) withSeveralFour++;
+    const pairs=[];
+    for(let a=0;a<covers.length;a++) if(covers[a].length>=3) {
+      for(let b=a+1;b<covers.length;b++) {
+        if(covers[a].filter(u=>covers[b].includes(u)).length>=3) pairs.push([a,b]);
+      }
+    }
+    assert.ok(pairs.some(([a,b])=>pairs.some(pair=>!pair.includes(a) && !pair.includes(b))),`种子 ${seed} 交汇不足两处`);
+    assert.ok(engine.generationRanking(p).fits(report));
+    assert.deepEqual(engine.verify(board,p,{certify:true}),report);
+    origins.add(board.first);
+  }
+  assert.equal(origins.size,7);
+  assert.ok(withSkew>=2,`开局有错位三集合的成品只有 ${withSkew} 局`);
+  assert.ok(mixedContact,'至少一组三线索兼有数字边接、角接和共同盖格');
+  assert.ok(tripleGroups>=32,`真三集合只有 ${tripleGroups} 组`);
+  assert.ok(withExact>=4,`出现恰好三线索交汇的成品只有 ${withExact} 局`);
+  assert.ok(withSeveralExact>=2,`有多处恰好三线索交汇的成品只有 ${withSeveralExact} 局`);
+  assert.ok(withSeveralFour>=4,`有多处恰好四线索交汇的成品只有 ${withSeveralFour} 局`);
+});
+
+test('50×50 默认难度单路搜索逐点生长出不同的连通开局并完整认证', () => {
+  const p={w:50,h:50}, shapes=new Set();
+  assert.equal(engine.generationSchedule(p,2).limit,1);
+  for(const seed of [3,5,6]) {
+    const search=engine.generate(p,seed,undefined,{originalTarget:true});
+    let result;
+    for(let i=0;i<12 && !result?.board;i++) result=search.next().value;
+    assert.ok(result?.board,`种子 ${seed} 未在 12 轮内达到默认难度`);
+    const {board,report}=result;
+    assert.ok(['connected-transfer','linked-rounds'].includes(result.route));
+    const givens=new Set(board.opening), grown=new Set([board.opening[0]]);
+    assert.ok(givens.size>=engine.difficultyDefaults().minPeakClues);
+    for(const v of board.opening.slice(1)) {
+      assert.ok(board.ns[v].some(u=>!givens.has(u) && board.ns[u].some(w=>grown.has(w))),
+        `线索 ${v} 与此前开局断开`);
+      grown.add(v);
+    }
+    const points=board.opening.map(v=>[v%p.w,Math.floor(v/p.w)]), transforms=[];
+    for(const swap of [false,true]) for(const sx of [-1,1]) for(const sy of [-1,1]) {
+      const coords=points.map(([x,y])=>[sx*(swap?y:x),sy*(swap?x:y)]);
+      const left=Math.min(...coords.map(([x])=>x)), top=Math.min(...coords.map(([,y])=>y));
+      transforms.push(coords.map(([x,y])=>`${x-left},${y-top}`).sort().join(' '));
+    }
+    shapes.add(transforms.sort()[0]);
+    assert.ok(report.openingMinimum);
+    assert.ok(board.mines>=400 && board.mines<=775);
+    assert.ok(engine.generationRanking(p).fits(report));
+    assert.deepEqual(engine.verify(board,p,{certify:true}),report);
+  }
+  assert.equal(shapes.size,3,'平移、旋转和镜像归并后，三个成品开局应各有不同形状');
 });
 
 test('fixed seeds replay the same certified board', () => {
@@ -669,6 +732,10 @@ test('minimum proof replaces an overlong opening certificate and reports exhaust
   }
   const m=engine.analyze(p,visible,marks).move;
   assert.equal(m.kind,'resolution');
+  assert.deepEqual(m.vs,[73]);
+  assert.deepEqual(m.sources,[87,86,63,62,90,66,82,69,70,93,94,67,64,91,88]);
+  assert.equal(engine.minimumProof(p,visible,marks,m,{budget:16}).minimum,false);
+  assert.deepEqual(engine.minimumProof(p,visible,marks,m,{budget:64}),{...m,minimum:true});
   assert.equal(engine.minimumProof(p,visible,marks,m,{budget:0}).minimum,false);
   const limited=engine.hint(p,visible,marks,new Set(),{opening:true,minimumBudget:0});
   assert.equal(limited.status,'minimum-unavailable');
@@ -1013,10 +1080,13 @@ test('progress keeps the full certified candidate and publishes each improvement
 });
 
 test('a candidate meeting the peak target outranks one meeting only the multi-clue target', () => {
-  const p={w:8,h:8,minAverage:18,minMultiPercent:20,minPeakClues:6};
-  const {closest}=search(p,2,6);
-  assert.ok(closest.peak>=p.minPeakClues);
-  assert.ok(closest.multiPercent<p.minMultiPercent);
+  const p={w:8,h:8,minAverage:18,minMultiPercent:50,minPeakClues:6};
+  const {candidate}=search(p,5,6);
+  assert.ok(candidate.report.clues>=p.minPeakClues);
+  assert.ok(candidate.report.advancedDensity<p.minMultiPercent/100);
+  const multiOnly={clues:5,advancedDensity:.55,averageClues:2};
+  const {compareClosest}=engine.generationRanking(p);
+  assert.ok(compareClosest(candidate.report,multiOnly)<0);
 });
 
 test('below the peak target, a higher peak wins even if only the other candidate meets the multi-clue target', () => {
@@ -1033,7 +1103,9 @@ test('once the peak target is met, higher multi-clue density wins even with a lo
   const {board,candidate}=search(p,0,2);
   assert.equal(board,undefined);
   assert.equal(candidate.report.clues,3);
-  assert.equal(candidate.report.advancedDensity,2/13);
+  assert.deepEqual(engine.verify(candidate.board,p,{certify:true}),candidate.report);
+  const strongerPeak={...candidate.report,clues:4,advancedDensity:candidate.report.advancedDensity/2};
+  assert.ok(engine.generationRanking(p).compareClosest(candidate.report,strongerPeak)<0);
 });
 
 test('default generation uses staged clues and does not accept an inflated ten-clue replay', () => {
@@ -1076,11 +1148,12 @@ test('live verification replays the actual staged hints and exact manual commits
   const replay=engine.verify(board,p,{trace:true,certify:true});
   const visible=engine.opening(board), proven=new Set();
   const config={...p,mines:board.mines};
-  let manual, opened=board.opening.length, grouped=false;
+  const firstOpened=visible.filter(v=>v>=0).length;
+  let manual, opened=firstOpened, grouped=false;
   for(const move of replay.trace) {
     manual??=makeManualBatch(engine.classify(config,visible,{nodeBudget:Infinity}).state,proven,engine.confirmationTargets);
     const {move:next}=engine.hint(config,visible,proven,proven,{
-      opening:opened===board.opening.length,confirmed:manual.marked});
+      opening:opened===firstOpened,confirmed:manual.marked});
     const {commit,...proof}=move;
     assert.deepEqual(proof,next);
     assert.equal(manual.record(move.safe,'safe').wrong,undefined);
@@ -1092,6 +1165,7 @@ test('live verification replays the actual staged hints and exact manual commits
       const advanced=engine.advance(board,config,visible,commit.safe,proven,
         {allowUnsolved:true,exact:true,flags:proven});
       assert.ok(advanced);
+      assert.equal(advanced.board,board);
       visible.splice(0,visible.length,...advanced.visible);
       opened=visible.filter(value=>value>=0).length;
       manual=undefined;
@@ -1102,7 +1176,7 @@ test('live verification replays the actual staged hints and exact manual commits
 });
 
 test('higher floors guide compact and medium boards to certified multi-clue paths', () => {
-  for(const [w,limit,minAverage,minMultiPercent,minPeakClues] of [[5,32,2,30,3],[8,12,1.6,14,4]]) {
+  for(const [w,limit,minAverage,minMultiPercent,minPeakClues] of [[5,32,2,30,3],[8,32,1.6,14,4]]) {
     const p={w,h:w,minAverage,minMultiPercent,minPeakClues};
     const {board,report}=search(p,2,limit);
     assert.ok(board,`${w} x ${w}`);
@@ -1136,6 +1210,163 @@ test('峰值或平均线索门槛超出可用线索上界时立即拒绝搜索',
   }
 });
 
+test('20×20 目标峰值 399 从一个随机线索长出交汇并保留高峰候选', () => {
+  const p={w:20,h:20,minPeakClues:399};
+  const origins=new Set(), layouts=new Set();
+  for(const seed of [3,8]) {
+    const progress=[];
+    const rounds=engine.generate(p,seed,next=>progress.push(next.closest.peak),{originalTarget:true});
+    let result;
+    for(let i=0;i<18;i++) result=rounds.next().value;
+    assert.equal(result.target.peak,399);
+    assert.equal(result.board,undefined);
+    assert.ok(result.closest?.peak>=50,JSON.stringify(result.closest));
+    assert.ok(progress.every((peak,i)=>i===0 || peak>=progress[i-1]));
+    const {board}=result.candidate;
+    const replay=engine.verify(board,p,{certify:true,trace:true});
+    assert.equal(replay.status,'passed');
+    assert.equal(replay.clues,result.closest.peak);
+    assert.ok(replay.openingClues<=replay.clues,'认证按整局最高轮次计量');
+    assert.equal(board.opening[0],board.first);
+    const grown=new Set(), openingCells=new Set(board.opening);
+    const owners=board.ns.map((row,cell)=>openingCells.has(cell)?[]:row.filter(v=>openingCells.has(v)));
+    const exact=new Map();
+    for(const members of owners) if(members.length===3) {
+      const key=members.join(',');
+      exact.set(key,(exact.get(key)??0)+1);
+    }
+    assert.ok([...exact.values()].filter(cells=>cells>=2).length>=2,'高峰候选应有多处真正的三线索共同覆盖');
+    const edges=new Set(owners.flatMap(members=>members.flatMap((v,i)=>members.slice(i+1).map(u=>`${v},${u}`))));
+    assert.ok(edges.size>=board.opening.length,'实际相交关系应包含闭环');
+    const parents=new Map(board.opening.map(v=>[v,v]));
+    function root(v) {
+      while(parents.get(v)!==v) v=parents.get(v);
+      return v;
+    }
+    let joinedAt, closedAt;
+    for(const [i,point] of board.opening.entries()) {
+      const adjacent=board.ns[point].flatMap(cell=>owners[cell].filter(v=>grown.has(v)));
+      if(i) assert.ok(adjacent.length,'每个新点都与已生长的部分相接');
+      if(board.ns[point].some(cell=>owners[cell].filter(v=>grown.has(v)).length===2)) joinedAt??=i;
+      // 单独的双数字接缝才计入环，排除三线索共享同一格形成的假环。
+      const branches=new Set(board.ns[point].filter(cell=>owners[cell].length===2)
+        .flatMap(cell=>owners[cell].filter(v=>grown.has(v))));
+      for(const branch of branches) {
+        if(root(point)===root(branch)) closedAt??=i;
+        else parents.set(root(point),root(branch));
+      }
+      grown.add(point);
+    }
+    assert.ok(joinedAt>=3,'两条数字线索的共享格在多步生长后参与交汇');
+    assert.ok(closedAt>=3,'两条已生长的支路由新线索合成环');
+    assert.ok(rounds.return().done);
+    origins.add(board.first);
+    layouts.add(board.bombs.map(Number).join(''));
+  }
+  assert.equal(origins.size,2);
+  assert.equal(layouts.size,2);
+});
+
+test('20×20 可在目标 399 时认证峰值 60 和多处三线索共同覆盖', () => {
+  const p={w:20,h:20,minPeakClues:399};
+  const rounds=engine.generate(p,8,undefined,{originalTarget:true});
+  let result;
+  for(let i=0;i<18;i++) {
+    result=rounds.next().value;
+    if(result.closest?.peak>=60 && result.candidate.sharedGrowth) break;
+  }
+  rounds.return();
+  assert.ok(result.closest?.peak>=60,JSON.stringify(result.closest));
+  assert.equal(result.target.peak,399);
+  const {board}=result.candidate;
+  const verified=engine.verify(board,p,{certify:true});
+  assert.equal(verified.status,'passed');
+  assert.equal(verified.clues,result.closest.peak);
+  assert.ok(verified.openingClues<verified.clues);
+  const given=new Set(board.opening), coverage=new Map();
+  for(const [v,neighbors] of board.ns.entries()) {
+    if(given.has(v)) continue;
+    const owners=neighbors.filter(u=>given.has(u));
+    if(owners.length!==3) continue;
+    const key=owners.join(',');
+    coverage.set(key,(coverage.get(key)??0)+1);
+  }
+  assert.ok([...coverage.values()].filter(count=>count>=2).length>=2);
+});
+
+test('20×20 高峰候选从已生长的共享区继续长出三重覆盖，峰值在后续轮达到', () => {
+  const p={w:20,h:20,minPeakClues:399,minAverage:1,minMultiPercent:0};
+  const result=engine.generate(p,0,undefined,{originalTarget:true}).next().value;
+  const {board}=result.candidate;
+  const newPoint=board.opening.at(-1), previous=new Set(board.opening.slice(0,-1));
+  const pairs=new Map();
+  for(const cell of board.ns[newPoint]) {
+    if(previous.has(cell)) continue;
+    const owners=board.ns[cell].filter(v=>previous.has(v));
+    for(let i=0;i<owners.length;i++) for(let j=i+1;j<owners.length;j++) {
+      const key=owners[i]+','+owners[j];
+      pairs.set(key,(pairs.get(key)??0)+1);
+    }
+  }
+  assert.ok([...pairs.values()].some(count=>count>=2),'最后一个生长点应延续同一片共享区的至少两个盖格');
+  const replay=engine.verify(board,p,{certify:true,trace:true});
+  assert.equal(replay.status,'passed');
+  assert.ok(replay.clues>=34 && replay.openingClues<replay.clues);
+});
+
+test('高峰搜索能在不同随机棋局中重复生长出多格三线索交汇', () => {
+  const p={w:20,h:20,minPeakClues:399,minAverage:1,minMultiPercent:0};
+  let multiple=0;
+  const starts=new Set();
+  for(let seed=0;seed<12;seed++) {
+    const {candidate}=engine.generate(p,seed,undefined,{originalTarget:true}).next().value;
+    if(!candidate) continue;
+    assert.ok(candidate.report.clues>=36);
+    const {board}=candidate;
+    starts.add(board.first);
+    const opened=new Set(board.opening), byOwners=new Map();
+    for(const [cell,neighbors] of board.ns.entries()) {
+      if(opened.has(cell)) continue;
+      const owners=neighbors.filter(v=>opened.has(v));
+      for(let i=0;i<owners.length;i++) for(let j=i+1;j<owners.length;j++) for(let k=j+1;k<owners.length;k++) {
+        const key=[owners[i],owners[j],owners[k]].join(',');
+        if(!byOwners.has(key)) byOwners.set(key,[]);
+        byOwners.get(key).push(cell);
+      }
+    }
+    const regions=new Set([...byOwners.values()].filter(cells=>cells.length>=2).map(cells=>cells.join(',')));
+    if(regions.size>=2 && candidate.sharedGrowth>=2) multiple++;
+  }
+  assert.ok(starts.size>=8);
+  assert.ok(multiple>=7,`12 个随机种子中至少 7 局应连续长出多个交汇，实测 ${multiple}`);
+});
+
+test('同峰且其余难度达标的候选按真实交汇区排序', () => {
+  const {compareCandidates}=engine.generationRanking({minPeakClues:20});
+  const {countSharedIntersections}=require('../engine/clue-growth')({});
+  const ns=engine.adj(8,8);
+  const report={clues:15,averageClues:1.6,advancedDensity:.1,sections:[]};
+  const one={report,sharedGrowth:4,board:{ns,opening:[2,10,18]}};
+  const two={report,sharedGrowth:0,board:{ns,opening:[2,10,18,45,53,61]}};
+  assert.ok(compareCandidates(two,one)<0);
+  assert.ok(compareCandidates(one,two)>0);
+  assert.equal(countSharedIntersections(one.board),1);
+  assert.equal(countSharedIntersections(two.board),2);
+  assert.equal(countSharedIntersections({ns,opening:[25,33,41,28,35,22,40]}),1,'重叠的交汇盖格只计一个区域');
+  assert.ok(compareCandidates({...two,report:{...report,advancedDensity:.05}},one)>0,'未达密度时仍优先难度');
+});
+
+test('高峰搜索在初始线索网无法配平雷数时仍找到较小的认证候选', () => {
+  const p={w:8,h:8,mines:37,minPeakClues:22,minAverage:1,minMultiPercent:0};
+  const search=engine.generate(p,3,undefined,{originalTarget:true});
+  let result;
+  for(let i=0;i<24 && !result?.candidate;i++) result=search.next().value;
+  assert.ok(result.candidate,'搜索需要换用较小的线索网，不能一直构造失败');
+  assert.equal(result.target.peak,22);
+  assert.equal(result.candidate.board.mines,37);
+  assert.equal(engine.verify(result.candidate.board,p,{certify:true}).status,'passed');
+});
+
 test('未触及线索上界的搜索可超过旧轮次限制，也可手动停止', () => {
   const rounds=engine.generate({w:2,h:3,mines:4,minPeakClues:2,minAverage:2,minMultiPercent:0},12345);
   for(let i=1;i<=3001;i++) {
@@ -1148,7 +1379,7 @@ test('未触及线索上界的搜索可超过旧轮次限制，也可手动停�
   assert.equal(rounds.next().done,true);
 });
 
-test('closed-ring generation meets a six-clue floor with a minimum cancellation proof', () => {
+test('随机生长的六线索开局通过最少线索与整局认证', () => {
   const p={w:8,h:8,minAverage:1.2,minMultiPercent:5,minPeakClues:6};
   const {board,report,target}=search(p,0,4);
   assert.ok(board);
@@ -1163,13 +1394,9 @@ test('closed-ring generation meets a six-clue floor with a minimum cancellation 
   const inputs=format.summands(move.inequality);
   assert.equal(inputs.length,move.sources.length);
   assert.deepEqual(new Set(move.sources),new Set(board.opening));
-  assert.ok(inputs.every((input,i)=>input.kind==='equation' && input.k===-inputs[(i+1)%inputs.length].k));
-  for(const [i,input] of inputs.entries()) {
-    const adjacent=inputs.flatMap((other,j)=>i!==j && input.row.vs.some(v=>other.row.vs.includes(v))?[j]:[]);
-    assert.deepEqual(adjacent.sort((a,b)=>a-b),[(i+1)%inputs.length,(i+inputs.length-1)%inputs.length].sort((a,b)=>a-b));
-  }
   const cancelled=format.cancellation(inputs.map(input=>input.terms)).cancelled;
-  assert.ok(cancelled.length>=2*inputs.length);
+  assert.ok(cancelled.length>0);
+  assert.ok(move.proofs.every(proof=>proof.sources.length===move.sources.length));
 });
 
 test('interchangeable variables require identical clue memberships and coefficients', () => {
@@ -1604,26 +1831,26 @@ test('生成每到一个轮数阈值增加一个种子，并遵守棋盘尺寸�
   assert.equal(engine.generationSchedule({w:2,h:2},18).lanesAt(1000),1);
 });
 
-test('单路和并行生成都保留原目标，辅助线程失效时启用候选拼接',async()=>{
+test('单路和并行生成在辅助线程失效后仍保留原目标',async()=>{
   const {runInNewContext}=require('node:vm');
   const makeGenerationFlow=require('../features/generation/controller');
   const makePool=require('../features/generation/worker-pool');
   const makeGenerationView=require('../features/generation/view');
   const makeDimensionsReader=require('../board/dimensions-input');
-  const p={w:5,h:5,minAverage:2,minMultiPercent:30,minPeakClues:15};
+  const p={w:5,h:5,level:'hard'};
   for(const [hardwareConcurrency,failStartup] of [[2,false],[18,false],[18,true]]) {
     const launched=[], mounted=[], errors=[], elements=new Map();
-    const values={width:p.w,height:p.h,minAverage:p.minAverage,minMultiPercent:p.minMultiPercent,minPeakClues:p.minPeakClues};
+    const values={width:p.w,height:p.h};
     let submit, startupAttempted=false, draws=0;
     const $=id=>{
       if(!elements.has(id)) elements.set(id,{valueAsNumber:values[id],value:String(values[id]),
         addEventListener(name,handler){if(id==='settings' && name==='submit') submit=handler;},
-        querySelector:()=>null,classList:{toggle(){}},setAttribute(){}});
+        querySelector:()=>id==='settings'?{value:p.level}:null,classList:{toggle(){}},setAttribute(){}});
       return elements.get(id);
     };
     const searchView=makeGenerationView({$});
     const {generation}=makeGenerationFlow({
-      $,engine,makePool,document:{addEventListener(){}},readDimensions:makeDimensionsReader({$,dimensionsOk:()=>true}),
+      $,engine,makePool,readDimensions:makeDimensionsReader({$,dimensionsOk:()=>true}),
       getGame:()=>undefined,isAuto:()=>false,isProofVisible:()=>false,gameRequests:{busy:false},
       stopAuto(){},say(){},logicalCores:()=>hardwareConcurrency,randomSeed:()=>[0xffffffff,0xffffffff,0x31415926][draws++]??draws,
       positionGame:result=>result,verificationSummary:()=>({}),mount:result=>mounted.push({result}),
@@ -1636,7 +1863,6 @@ test('单路和并行生成都保留原目标，辅助线程失效时启用候�
         }
         const lane={code,postMessage(message){
           if(message.p) this.message=message;
-          this.candidateFallback=message.candidateFallback;
         },terminate(){this.terminated=true;}};
         launched.push(lane);
         return lane;
@@ -1648,7 +1874,6 @@ test('单路和并行生成都保留原目标，辅助线程失效时启用候�
     assert.equal(launched.length,initial);
     assert.deepEqual(launched.map(lane=>lane.message.originalTarget),[true,...Array(initial-1).fill(false)]);
     const original=launched[0];
-    assert.equal(original.candidateFallback,initial===1);
     original.onerror();
     assert.ok(original.terminated);
     assert.equal(launched.length,initial+1);
@@ -1656,31 +1881,29 @@ test('单路和并行生成都保留原目标，辅助线程失效时启用候�
     assert.equal(replacement.message.originalTarget,true);
     const modes=[];
     await runInNewContext(`${replacement.code}
-const started=onmessage({data:message});
-onmessage({data:{candidateFallback:!message.candidateFallback}});
-started;`,{
+onmessage({data:message});`,{
       message:replacement.message, postMessage(){}, setTimeout, performance,
       makeMinesEngine:()=>({*generate(settings,_seed,_onCandidate,options) {
         assert.deepEqual(settings,p);
         assert.equal(options.originalTarget,true);
-        modes.push(options.candidateFallback);
+        modes.push(options.originalTarget);
         yield {tried:1};
-        modes.push(options.candidateFallback);
+        modes.push(options.originalTarget);
       }})
     });
-    assert.deepEqual(modes,[initial===1,initial!==1]);
+    assert.deepEqual(modes,[true,true]);
     const candidate={report:{averageClues:2,advancedDensity:.3,clues:8,openingMinimum:true}};
     const candidateLane=initial===1?replacement:launched[1];
     candidateLane.onmessage({data:{progress:{tried:1000,passed:1},candidate}});
     assert.equal(generation.candidate.report.clues,8);
-    assert.deepEqual(mounted,[]);
+    // 新的最优候选立即以只读方式显示在棋盘上。
+    assert.equal(mounted.length,1);
+    assert.equal(mounted[0].result.board,candidate.board);
     const active=launched.filter(lane=>!lane.terminated);
     const limit=failStartup?1:schedule.limit;
     assert.equal(active.length,limit);
     assert.deepEqual(active.filter(lane=>lane.message.originalTarget),[replacement]);
-    assert.equal(replacement.candidateFallback,limit===1);
     for(const lane of active) if(lane!==replacement) lane.onerror();
-    assert.equal(replacement.candidateFallback,true);
     assert.equal(draws,launched.length+Number(failStartup));
     assert.deepEqual(launched.slice(0,2).map(lane=>lane.message.seed),[0xffffffff,failStartup?0x31415926:0xffffffff]);
     assert.deepEqual(errors,[]);
@@ -1692,14 +1915,61 @@ started;`,{
     assert.equal(generation.candidate.report,candidate.report);
     const useCandidate=elements.get('useCandidate');
     assert.equal(useCandidate.disabled,false);
-    assert.equal(useCandidate.textContent,'采用候选');
     useCandidate.onclick();
-    assert.equal(mounted.length,1);
-    assert.equal(mounted[0].result.board,candidate.board);
-    assert.match(mounted[0].text,/^已采用候选/);
+    assert.equal(mounted.length,2);
+    assert.equal(mounted[1].result.board,candidate.board);
+    assert.match(mounted[1].text,/^已开局/);
     assert.equal(generation.candidate,undefined);
     assert.equal(useCandidate.disabled,true);
   }
+});
+
+test('三档难度按各自第一指标比较候选',()=>{
+  const report=(clues,multiSets,multiSteps)=>({clues,multiSets,multiSteps,advancedDensity:.1,averageClues:1.5});
+  const longer=report(9,1,2), frequent=report(4,2,12), tangled=report(5,6,3), tied=report(9,3,1);
+  const order=level=>[longer,frequent,tangled,tied].sort(engine.generationRanking({w:20,h:20,level}).compareClosest);
+  assert.deepEqual(order('normal'),[frequent,tangled,longer,tied]);
+  assert.deepEqual(order('hard'),[tied,longer,tangled,frequent]);
+  assert.deepEqual(order('extreme'),[tangled,tied,frequent,longer]);
+  assert.equal(engine.generationRanking({w:20,h:20,level:'hard'}).target.peak,399);
+  assert.equal(engine.generationSchedule({w:20,h:20,level:'normal'},4).continuous,true);
+  assert.equal(engine.generationSchedule({w:20,h:20},4).continuous,false);
+});
+
+test('认证报告记录单步推导牵涉的多集合数',()=>{
+  // 用户反馈的 20×20 棋局含 8 组恰好三条数字共同覆盖的区域。
+  const {board,visible,flags}=positionSeeds.decode("_%/U:wf8?bk(%}h@X3dTT?4R)[/62v{mRSsDs6Y>t]ww(xlFhzBE@6Eqw>8MT|p/I,aKK/iW2P!?+z'A=wTw=Rnr/hsoItHE;");
+  const report=engine.verifyPlayable(board,board,{visible,marks:flags,flags,opening:true});
+  assert.equal(report.status,'passed');
+  assert.ok(Number.isInteger(report.multiSets) && report.multiSets>=1);
+  const plain=engine.verify({w:3,h:1,ns:engine.adj(3,1),bombs:[false,false,true],clues:[0,1,0],opening:[0],first:0,mines:1},{w:3,h:1},{certify:true});
+  assert.equal(plain.multiSets,0);
+});
+
+test('持续搜索在线程找到达标局后换新种子，并保留最优候选直到开局',()=>{
+  const makePool=require('../features/generation/worker-pool');
+  const lanes=[], candidates=[];
+  const pool=makePool({rank:engine.generationRanking,scheduleFor:engine.generationSchedule,logicalCores:()=>2,
+    randomSeed:()=>lanes.length+1,onChange(){},onStart(){},onProgress(){},onFailure(){},onCandidate:()=>candidates.push(pool.candidate),
+    onResult:()=>assert.fail('持续搜索不应结束'),
+    openWorker:code=>{const lane={code,postMessage(message){this.message=message;},terminate(){this.terminated=true;}};lanes.push(lane);return lane;}});
+  pool.start({w:8,h:8,level:'normal'});
+  const first=lanes[0];
+  const result=report=>({data:{result:{board:{},report,tried:3,passed:1}}});
+  first.onmessage(result({clues:4,advancedDensity:.2,averageClues:1.5,multiSets:1}));
+  assert.ok(first.terminated);
+  assert.equal(pool.searching,true);
+  assert.equal(candidates.length,1);
+  const next=lanes.at(-1);
+  assert.notEqual(next,first);
+  next.onmessage(result({clues:6,advancedDensity:.1,averageClues:1.5,multiSets:1}));
+  assert.equal(pool.candidate.report.advancedDensity,.2);
+  lanes.at(-1).onmessage(result({clues:3,advancedDensity:.3,averageClues:1.5,multiSets:0}));
+  assert.equal(pool.candidate.report.advancedDensity,.3);
+  assert.equal(candidates.length,2);
+  pool.stop(true);
+  assert.equal(pool.searching,false);
+  assert.ok(lanes.every(lane=>lane.terminated));
 });
 
 test('跨种子比较最接近候选时保留峰值优先规则',()=>{
@@ -1814,209 +2084,6 @@ test('修改筛选回调或返回值收到的棋盘，不影响后续逆向枚�
   assert.deepEqual(consumed,expected);
 });
 
-function simulatedClues(accept) {
-  const attempts=new Map();
-  return {attempts,compose(_p,count,seed,{balanced,exploreSplit,blocks}) {
-    if(balanced) attempts.set(count,[...(attempts.get(count)??[]),{seed,exploreSplit,blocks:new Map(blocks)}]);
-    if(!accept(count,attempts.get(count).length,exploreSplit)) return null;
-    return {givens:Array(count).fill(0),geometry:{},id:seed};
-  }};
-}
-
-test('原目标拼接在多轮失败后仍持续尝试用户指定的峰值', () => {
-  const p={w:5,h:5,minPeakClues:15};
-  const sample=simulatedClues((count,attempt)=>count<15 || count===15 && attempt===15);
-  const next=engine.composeClueSearch(p,2,sample.compose,{originalTarget:true});
-  const rounds=Array.from({length:20},next);
-  assert.deepEqual([...sample.attempts.keys()],[15]);
-  assert.ok(rounds.every(result=>result.target===15));
-  assert.equal(rounds[13].shape,undefined);
-  assert.equal(rounds[14].shape.givens.length,15);
-  assert.equal(rounds.at(-1).shape,rounds[14].shape);
-});
-
-test('单路搜索在原峰值超出拼接上限时仍能拼接并认证候选', () => {
-  const p={w:5,h:5,minPeakClues:22,minAverage:1,minMultiPercent:0};
-  const rounds=engine.generate(p,0,undefined,{originalTarget:true,candidateFallback:true});
-  let candidate;
-  for(let round=0;round<80;round++) {
-    const result=rounds.next().value;
-    assert.equal(result.target.peak,p.minPeakClues);
-    assert.equal(result.board,undefined);
-    candidate=result.candidate;
-    if((candidate?.report.clues??0)>=5) break;
-  }
-  assert.ok(candidate?.report.clues>=5);
-  assert.deepEqual(engine.verify(candidate.board,p,{certify:true}),candidate.report);
-});
-
-test('8×8 的峰值 16 候选按二分递增并复用已拼结构', () => {
-  const p={w:8,h:8,minPeakClues:16};
-  const sample=simulatedClues(()=>true);
-  const next=engine.composeClueSearch(p,2,sample.compose);
-  const rounds=Array.from({length:5},next);
-  assert.deepEqual(rounds.map(({target})=>target),[8,12,14,15,16]);
-  for(let i=1;i<rounds.length;i++) {
-    const previous=rounds[i-1];
-    assert.equal(sample.attempts.get(rounds[i].target)[0].blocks.get(previous.target),previous.shape);
-  }
-});
-
-test('候选二分搜索在中点反复抽样失败后缩小上界', () => {
-  const sample=simulatedClues(count=>count!==12);
-  const next=engine.composeClueSearch({w:8,h:8,minPeakClues:16},2,sample.compose);
-  const rounds=Array.from({length:8},next);
-  assert.deepEqual(rounds.map(({target})=>target),[8,12,12,12,12,10,13,15]);
-  assert.ok(rounds.slice(1,5).every(({shape})=>shape===rounds[0].shape));
-  const probes=sample.attempts.get(12);
-  assert.equal(probes.filter(({exploreSplit})=>exploreSplit).length,11);
-  assert.equal(new Set(probes.map(({seed})=>seed)).size,12);
-});
-
-test('候选成功时向上取整，失败时按原方式折半且保留成功结构', () => {
-  const sample=simulatedClues((count,attempt)=>count!==14 && (count!==11 || attempt>1));
-  const next=engine.composeClueSearch({w:8,h:8,minPeakClues:18},2,sample.compose);
-  const rounds=Array.from({length:8},next);
-  assert.deepEqual(rounds.map(({target})=>target),[9,14,14,14,14,11,15,17]);
-  assert.ok(rounds.slice(1,5).every(({shape})=>shape===rounds[0].shape));
-  assert.equal(sample.attempts.get(14).length,12);
-  assert.deepEqual(sample.attempts.get(11).map(({exploreSplit})=>exploreSplit),[false,true]);
-});
-
-test('候选向上取整不会探测超出拼接容量的峰值', () => {
-  const sample=simulatedClues(()=>true);
-  const next=engine.composeClueSearch({w:5,h:5,minPeakClues:20,mines:14},2,sample.compose);
-  const rounds=Array.from({length:32},next);
-  assert.deepEqual(rounds.slice(0,3).map(({target})=>target),[10,10,10]);
-  assert.ok(rounds.every(({target})=>target<=10));
-});
-
-test('二分收敛后可复查原峰值且候选档不超过峰值要求', () => {
-  const sample=simulatedClues(count=>count<=8 || count>=18);
-  const next=engine.composeClueSearch({w:5,h:5,minPeakClues:18,mines:5},2,sample.compose);
-  const rounds=Array.from({length:48},next);
-  const first=rounds.findIndex(result=>result.shape?.givens.length===18);
-  assert.ok(first>0);
-  assert.equal(rounds[first-1].shape.givens.length,8);
-  assert.ok(rounds.slice(first).every(result=>result.shape.givens.length===18));
-  assert.ok(rounds.every(result=>result.target<=18));
-});
-
-test('二分收敛后用不同拆分复查先前失手的更高档', () => {
-  const sample=simulatedClues((count,attempt,exploreSplit)=>count<=8 || count===9 && attempt>12 && exploreSplit);
-  const next=engine.composeClueSearch({w:5,h:5,minPeakClues:10,mines:14},2,sample.compose);
-  const rounds=Array.from({length:80},next);
-  const missed=sample.attempts.get(9);
-  assert.equal(missed.slice(0,12).filter(({exploreSplit})=>exploreSplit).length,11);
-  assert.ok(rounds.some(({shape})=>shape?.givens.length===9));
-});
-
-test('候选回退使用认证峰值并复查二分跳过的档位', () => {
-  const sample=simulatedClues(()=>true);
-  const next=engine.composeClueSearch({w:10,h:10,minPeakClues:30},2,sample.compose);
-  const rounds=[];
-  for(let round=0;round<60;round++) {
-    const result=next(18);
-    rounds.push(result);
-    if(result.useCertifiedTarget && result.target===20) break;
-  }
-  const measured=rounds.filter(({useCertifiedTarget})=>useCertifiedTarget).map(({target})=>target);
-  assert.deepEqual(measured,[...Array(11).fill(24),...Array(11).fill(21),...Array(11).fill(19),20]);
-  assert.equal(next(20).target,25);
-});
-
-test('即使从未拼出最高档，停滞后也按实际认证峰值二分', () => {
-  const sample=simulatedClues(count=>count<=24);
-  const next=engine.composeClueSearch({w:10,h:10,minPeakClues:40},2,sample.compose);
-  const rounds=Array.from({length:24},()=>next(18));
-  const certified=rounds.filter(round=>round.useCertifiedTarget);
-  assert.ok(certified.length>=12);
-  assert.equal(certified[0].target,29);
-  assert.equal(certified[0].shape,undefined);
-  assert.equal(certified[11].target,23);
-  assert.equal(next(23).target,32);
-});
-
-test('认证峰值提高但未追上当前探测档时，从新下界向原目标二分', () => {
-  const sample=simulatedClues(()=>true);
-  const next=engine.composeClueSearch({w:10,h:10,minPeakClues:40},2,sample.compose);
-  let probe;
-  for(let k=0;k<12;k++) probe=next(30);
-  assert.equal(probe.useCertifiedTarget,true);
-  assert.equal(probe.target,35);
-  assert.equal(next(32).target,36);
-});
-
-test('认证探测未拼出新结构时继续尝试同档已拼好的结构', () => {
-  const sample=simulatedClues((count,attempt)=>count!==35 || attempt===1);
-  const next=engine.composeClueSearch({w:10,h:10,minPeakClues:40},2,sample.compose);
-  let assembled, probe;
-  for(let k=0;k<12;k++) {
-    probe=next(30);
-    if(!probe.useCertifiedTarget && probe.target===35 && probe.shape?.givens.length===35) assembled=probe.shape;
-  }
-  assert.ok(assembled);
-  assert.equal(probe.useCertifiedTarget,true);
-  assert.equal(probe.target,35);
-  assert.equal(probe.shape,assembled);
-});
-
-test('棋盘边缘截断接缝时重新放置同一结构', () => {
-  const shape=engine.composeClues({w:3,h:6},4,3302644519,{balanced:true,preferLoops:true});
-  assert.ok(shape);
-  const {givens}=shape;
-  const ns=engine.adj(3,6), opened=new Set(givens);
-  const rows=givens.map(v=>ns[v].filter(u=>!opened.has(u)));
-  assert.equal(givens.length,4);
-  assert.ok(givens.every(v=>v>=3 && v<15));
-  assert.ok(rows.every(row=>rows.some(other=>other!==row && row.filter(v=>other.includes(v)).length>=2)));
-});
-
-test('长方形棋盘可以转置左块以找到可行接缝', () => {
-  const shape=engine.composeClues({w:5,h:6},6,1936384585,{balanced:true});
-  assert.deepEqual(shape,{givens:[0,10,14,21,24,27],split:[2,4]});
-});
-
-test('候选结构在所有偏移均不连通时继续检查其他接缝', () => {
-  const shape=engine.composeClues({w:2,h:3},4,3576916120);
-  assert.deepEqual(shape,{givens:[0,2,4,5],split:[1,3]});
-});
-
-test('十线索递归拼接考虑五种拆分，并能在同一图中得到环和分支', () => {
-  const histogram=Array(5).fill(0), identities=new Set();
-  let mixed=false;
-  const w=16,h=16,ns=engine.adj(w,h);
-  for(let seed=0;seed<60;seed++) {
-    const shape=engine.composeClues({w,h},10,seed);
-    assert.ok(shape);
-    const {givens,split}=shape;
-    histogram[split[0]-1]++;
-    assert.equal(split[0]+split[1],10);
-    assert.equal(new Set(givens).size,10);
-    assert.ok(givens.every(v=>Number.isInteger(v) && v>=0 && v<w*h));
-    const opened=new Set(givens), covered=givens.map(v=>ns[v].filter(u=>!opened.has(u)));
-    const edges=covered.map((a,i)=>covered.flatMap((b,j)=>i!==j && a.some(v=>b.includes(v))?[j]:[]));
-    const queue=[0], seen=new Set(queue);
-    for(const i of queue) for(const j of edges[i]) if(!seen.has(j)) { seen.add(j);queue.push(j); }
-    assert.equal(seen.size,10);
-    const terminals=edges.some(a=>a.length===1), branching=edges.some(a=>a.length>=3);
-    mixed||=terminals && branching && edges.reduce((sum,a)=>sum+a.length,0)>=2*givens.length;
-    const x=Math.min(...givens.map(v=>v%w)),y=Math.min(...givens.map(v=>Math.floor(v/w)));
-    identities.add(givens.map(v=>v-x-y*w).sort((a,b)=>a-b).join(','));
-  }
-  assert.ok(histogram.every(n=>n>=5 && n<=20),JSON.stringify(histogram));
-  assert.ok(identities.size>=40);
-  assert.ok(mixed);
-});
-
-test('近半拆分将偶数线索等分，奇数线索两边只差一条', () => {
-  for(const count of [10,11]) {
-    const shape=engine.composeClues({w:20,h:20},count,0,{splitNearHalf:true});
-    assert.deepEqual(shape.split,[5,count-5]);
-    assert.equal(new Set(shape.givens).size,count);
-  }
-});
-
 test('逆向构造与独立的 3×2 穷举回放得到同一批可通关开局', () => {
   const w=3,h=2,ns=engine.adj(w,h),size=w*h;
   const layouts=Array.from({length:1<<size},(_,mask)=>ns.map((_,i)=>Boolean(mask>>i&1)));
@@ -2045,7 +2112,7 @@ test('逆向构造与独立的 3×2 穷举回放得到同一批可通关开局',
   assert.deepEqual([...engine.enumerateNoGuess({w,h},{accept:()=>false})],[]);
 });
 
-test('拼接和闭环都没有开局时继续通用棋局构造', () => {
+test('高峰值生长未达标时继续搜索并保留已认证候选', () => {
   const p={w:5,h:13,minPeakClues:24,minAverage:1,minMultiPercent:0};
   const generator=engine.generate(p,9);
   const results=Array.from({length:6},()=>generator.next().value);
@@ -2067,7 +2134,7 @@ test('数字草稿精确列出总雷数，包括取值之间有空档的局面',
 
 test('5×5 高峰值搜索从随机相消结构得到已认证的强候选', () => {
   const p={w:5,h:5,minPeakClues:11,minAverage:1,minMultiPercent:0};
-  const rounds=engine.generate(p,1,undefined,{originalTarget:true,candidateFallback:true});
+  const rounds=engine.generate(p,1,undefined,{originalTarget:true});
   let result;
   for(let round=0;round<100;round++) {
     result=rounds.next().value;
@@ -2135,7 +2202,7 @@ test('10×10 峰值 30 优先认证首步没有短解的密排棋局', () => {
 test('10×10 密排搜索保留峰值 30 的认证候选，同时继续搜索原目标', () => {
   const p={w:10,h:10,minPeakClues:40,minAverage:3,minMultiPercent:30};
   const updates=[];
-  const generator=engine.generate(p,3,progress=>updates.push(progress),{originalTarget:true});
+  const generator=engine.generate(p,2,progress=>updates.push(progress),{originalTarget:true});
   let progress;
   for(let round=0;round<20;round++) {
     progress=generator.next().value;
@@ -2162,24 +2229,36 @@ test('峰值已达标时，搜索会发布同峰值且多线索步骤占比更�
   const rounds=engine.generate(p,2,progress=>{
     if(progress.closest.peak===p.minPeakClues) updates.push(progress.candidate);
   },{originalTarget:true});
-  for(let i=0;i<50 && updates.length<2;i++) assert.equal(rounds.next().value.board,undefined);
-  assert.ok(updates.length>=2,'缺少达到峰值下限的多次候选更新');
-  assert.ok(updates[1].report.advancedDensity>updates[0].report.advancedDensity);
-  for(const {board,report} of updates.slice(0,2)) assert.deepEqual(engine.verify(board,p,{certify:true}),report);
+  const improved=()=>updates.length>=2 && updates.at(-1).report.advancedDensity>updates[0].report.advancedDensity;
+  for(let i=0;i<50 && !improved();i++) assert.equal(rounds.next().value.board,undefined);
+  assert.ok(improved(),'缺少同峰值且多线索步骤占比更高的候选');
+  for(const {board,report} of [updates[0],updates.at(-1)]) assert.deepEqual(engine.verify(board,p,{certify:true}),report);
 });
 
-test('二分搜索保留已验证候选，达标后采用合成棋局', () => {
+test('原目标高峰值搜索同时保留已认证的中间档候选', () => {
+  const cases=[[16,2,undefined,12],[18,1,20,9]];
+  for(const [peak,seed,mines,expected] of cases) {
+    const p={w:8,h:8,mines,minPeakClues:peak,minAverage:1,minMultiPercent:0};
+    const rounds=engine.generate(p,seed,undefined,{originalTarget:true});
+    let best;
+    for(let round=0;round<25;round++) {
+      const result=rounds.next().value;
+      assert.equal(result.target.peak,peak);
+      best=result.board ? result : result.candidate;
+      if(result.board) break;
+    }
+    assert.ok(best?.report.clues>=expected,`目标 ${peak} 的最佳候选峰值为 ${best?.report.clues}`);
+    assert.deepEqual(engine.verify(best.board,p,{certify:true}),best.report);
+  }
+});
+
+test('高峰值搜索采用通过认证的十五线索生长棋局', () => {
   const p={w:20,h:20,minAverage:1,minMultiPercent:0,minPeakClues:15};
   const generator=engine.generate(p,2);
-  const before=Array.from({length:3},()=>generator.next().value);
-  assert.ok(before.every(result=>!result.board));
-  const {candidate}=before.at(-1);
-  assert.ok(candidate.report.clues<p.minPeakClues);
-  assert.deepEqual(engine.verify(candidate.board,p,{certify:true}),candidate.report);
   let accepted;
-  for(let i=before.length;i<12 && !accepted?.board;i++) accepted=generator.next().value;
+  for(let i=0;i<12 && !accepted?.board;i++) accepted=generator.next().value;
   const {board,report,route}=accepted;
-  assert.ok(['composed-transfer','grown-transfer','shared-transfer'].includes(route));
+  assert.ok(['grown-transfer','junction-transfer','cycle-transfer'].includes(route));
   assert.ok(engine.generationRanking(p).fits(report));
   assert.deepEqual(engine.verify(board,p,{certify:true}),report);
 });
@@ -2218,93 +2297,209 @@ test('20×20 的十五线索混合图开局，去掉任何一条后都没有固�
 test('高峰值生成续接困难回合，新揭示的数字使原本不确定的格可推导', () => {
   const p={w:20,h:20,minPeakClues:15,minAverage:2,minMultiPercent:30};
   const candidates=[];
-  const generator=engine.generate(p,2,({candidate})=>candidates.push(candidate),{originalTarget:true});
+  const generator=engine.generate(p,1,({candidate})=>candidates.push(candidate),{originalTarget:true});
   for(let round=0;round<4;round++) generator.next();
-  const anchor=candidates.find(({report})=>report.clues>=p.minPeakClues);
-  assert.ok(anchor);
-  const linked=candidates.find(({board,report})=>board.mines===anchor.board.mines &&
-    engine.opening(board).join()===engine.opening(anchor.board).join() && report.clues===anchor.report.clues &&
-    report.advancedDensity>anchor.report.advancedDensity);
+  const linked=candidates.find(({board,report},i)=>candidates.slice(0,i).some(earlier=>
+    report.clues>=p.minPeakClues && report.clues===earlier.report.clues &&
+    report.advancedDensity>earlier.report.advancedDensity && board.mines===earlier.board.mines &&
+    engine.opening(board).join()===engine.opening(earlier.board).join()));
   assert.ok(linked);
   const {board}=linked, rounds=[];
   const {trace,...report}=engine.verify(board,p,{certify:true,trace:true,observeRound:(visible,flags,state)=>{
     rounds.push({visible:visible.slice(),flags:new Set(flags),state});
   }});
   assert.deepEqual({...report,trace:[]},linked.report);
-  const source=72, target=52;
-  const firstCommit=trace.findIndex(move=>move.commit);
-  const followUp=trace.slice(firstCommit+1,trace.findIndex((move,i)=>i>firstCommit && move.commit)+1);
-  assert.ok(trace[0].safe.includes(source) && trace[0].sources.length===15);
-  assert.equal(rounds[0].state[target],'either');
-  assert.ok(followUp.some(move=>move.safe.includes(target) && move.sources.includes(source) && move.sources.length===3));
-  const {visible,flags}=rounds[1];
-  assert.ok(visible[source]>=0);
-  visible[source]=-1;
-  const withoutDigit=engine.transfer(board,visible,{knownSafe:new Set([source]),proven:flags});
-  assert.equal(withoutDigit.status,'complete');
-  assert.equal(withoutDigit.state[target],'either');
+  let round=0, dependencyFound=false;
+  for(const move of trace) {
+    if(round && move.sources.length>=3) for(const target of move.safe) {
+      if(rounds[round-1].state[target]!=='either') continue;
+      for(const source of move.sources) {
+        if(source<0 || rounds[round-1].visible[source]>=0) continue;
+        const {visible,flags}=rounds[round], without=visible.slice();
+        without[source]=-1;
+        const weakened=engine.transfer(board,without,{knownSafe:new Set([source]),proven:flags});
+        if(weakened.status==='complete' && weakened.state[target]==='either') dependencyFound=true;
+      }
+    }
+    if(move.commit) round++;
+  }
+  assert.ok(dependencyFound);
 });
 
-test('随机生长能让十五条必要线索形成多分叉、闭环及三或四线索共享区', () => {
+test('随机生长的分叉和闭环可在首步之后达到十五条必要线索', () => {
   const p={w:20,h:20,minPeakClues:15,minAverage:1,minMultiPercent:0};
-  for(const [seed,route,sharedCount] of [[0,'grown-transfer',2],[9,'shared-transfer',4],[17,'shared-transfer',3]]) {
-    const result=engine.generate(p,seed,undefined,{originalTarget:true}).next().value;
-    assert.equal(result.route,route,`种子 ${seed}`);
+  const origins=new Set();
+  let multiple=0;
+  for(const seed of [1,20,26]) {
+    const run=engine.generate(p,seed,undefined,{originalTarget:true});
+    let result;
+    for(let i=0;i<4 && !result?.board;i++) result=run.next().value;
+    assert.equal(result.route,'junction-transfer');
     const {board}=result;
     const report=engine.verify(board,p,{certify:true,trace:true});
     assert.equal(report.status,'passed');
     assert.ok(engine.generationRanking(p).fits(report));
-    const opening=new Set(board.opening), {sources,positionMinimum}=report.trace[0];
-    assert.equal(sources.length,15);
-    assert.deepEqual(new Set(sources),opening);
+    assert.ok(report.openingClues<report.clues);
+    origins.add(board.first);
+
+    const base={...board,opening:board.opening.slice(0,15)};
+    const baseReport=engine.verify(base,p,{certify:true,trace:true});
+    assert.equal(baseReport.status,'passed');
+    const {sources,positionMinimum}=baseReport.trace[0];
+    assert.deepEqual(new Set(sources),new Set(base.opening));
     assert.ok(positionMinimum);
-    const groups=new Map(), links=new Map(sources.map(v=>[v,new Set()]));
-    for(const [v,row] of board.ns.entries()) {
-      if(opening.has(v)) continue;
-      const owners=row.filter(u=>opening.has(u));
-      if(owners.length<2) continue;
-      const key=owners.join(',');
-      if(!groups.has(key)) groups.set(key,{owners,count:0});
-      groups.get(key).count++;
-      for(const a of owners) for(const b of owners) if(a!==b) links.get(a).add(b);
-    }
-    const degrees=[...links.values()].map(neighbors=>neighbors.size);
-    const shared=[...groups.values()].filter(group=>group.count>=2);
-    assert.equal(Math.max(...shared.map(group=>group.owners.length)),sharedCount);
-    // 把共享区缩成一个节点，只统计生长后产生的闭环。
-    const core=new Set(shared.find(group=>group.owners.length>2)?.owners);
-    const connected=new Map(sources.map(v=>[v,core.has(v)?core.values().next().value:v]));
-    function root(v) {
-      while(connected.get(v)!==v) v=connected.get(v);
-      return v;
-    }
-    let cycle=false;
-    for(const {owners:[a,b]} of shared.filter(group=>group.owners.length===2)) {
-      if(core.has(a) && core.has(b)) continue;
-      if(root(a)===root(b)) cycle=true;
-      else connected.set(root(a),root(b));
-    }
-    assert.ok(cycle,`种子 ${seed} 的生长支路形成闭环`);
-    if(sharedCount===4) {
-      assert.ok(degrees.filter(n=>n===1).length>4);
-      assert.ok(degrees.filter(n=>n>=3).length>=2);
-    }
-    if(sharedCount>2) for(const v of sources) {
-      const visible=engine.opening(board);
+    for(const v of sources) {
+      const visible=engine.opening(base);
       visible[v]=-1;
-      // 去掉数字仍知道这格安全，也仍知道全盘雷数。
       const weakened=engine.transfer(board,visible,{knownSafe:new Set([v])});
       assert.equal(weakened.status,'complete');
       assert.ok(weakened.state.every(state=>state!=='mine' && state!=='safe'),`种子 ${seed} 去掉线索 ${v}`);
     }
+
+    const opened=new Set(board.opening), groups=new Map(), links=new Map(board.opening.map(v=>[v,new Set()]));
+    for(const [cell,row] of board.ns.entries()) {
+      if(opened.has(cell)) continue;
+      const owners=row.filter(v=>opened.has(v));
+      if(owners.length<2) continue;
+      for(const a of owners) for(const b of owners) if(a!==b) links.get(a).add(b);
+      if(owners.length===3 && owners.some(v=>!base.opening.includes(v))) {
+        const key=owners.join(',');
+        groups.set(key,(groups.get(key)??0)+1);
+      }
+    }
+    const reached=new Set([board.first]);
+    for(const v of reached) for(const u of links.get(v)) reached.add(u);
+    assert.equal(reached.size,opened.size);
+    const degrees=[...links.values()].map(neighbors=>neighbors.size);
+    assert.ok(degrees.reduce((sum,n)=>sum+n,0)/2>=opened.size);
+    assert.ok(degrees.some(n=>n>=3));
+    const intersections=[...groups.values()].filter(count=>count>=2).length;
+    assert.ok(intersections>=1);
+    multiple+=Number(intersections>=2);
+  }
+  assert.equal(origins.size,3);
+  assert.ok(multiple>=2);
+});
+
+test('20×20 同时达到峰值 15 与多线索步骤占比 10%', () => {
+  const p={w:20,h:20,minPeakClues:15,minAverage:1.5,minMultiPercent:10};
+  const result=search(p,7,12);
+  assert.ok(result.board);
+  assert.ok(engine.generationRanking(p).fits(result.report));
+  assert.deepEqual(engine.verify(result.board,p,{certify:true}),result.report);
+});
+
+test('棋局引擎只公开逐点增长，不再提供线索块拼接', () => {
+  assert.equal(typeof engine.growClues,'function');
+  assert.equal('composeClues' in engine,false);
+  assert.equal('composeClueSearch' in engine,false);
+});
+
+test('逐点增长的每个新点与已有线索相接，融合保留各接缝的相消关系', () => {
+  const p={w:20,h:20}, ns=engine.adj(p.w,p.h);
+  const shapes=new Set();
+  let fusions=0, alternativeSourceCount=0;
+  for(let seed=0;seed<12;seed++) {
+    const steps=[];
+    const shape=engine.growClues(p,ns,15,seed,0,{onStep:(point,direction,contacts)=>{
+      steps.push({point,direction,contacts});
+    }});
+    assert.ok(shape);
+    assert.equal(new Set(shape.givens).size,15);
+    const grown=[];
+    for(const [i,v] of shape.givens.entries()) {
+      const contacts=grown.filter(u=>ns[v].filter(cell=>ns[u].includes(cell)).length>=2);
+      if(i) {
+        assert.ok(contacts.length);
+        const step=steps[i-1];
+        assert.equal(step.point+step.direction,v);
+        assert.ok(contacts.includes(step.point));
+        if(step.contacts.length>1 && step.contacts[0]!==step.point) alternativeSourceCount++;
+      }
+      if(contacts.length>1) fusions++;
+      for(const u of contacts) assert.equal(shape.weights[shape.givens.indexOf(u)],-shape.weights[i]);
+      grown.push(v);
+    }
+    shapes.add(shape.givens.join(','));
+  }
+  assert.equal(shapes.size,12);
+  assert.ok(fusions>0);
+  assert.ok(alternativeSourceCount>0);
+});
+
+test('共享线索从第二个线索起逐步选择来源和方向', () => {
+  const p={w:20,h:20}, ns=engine.adj(p.w,p.h);
+  for(const sharedCount of [3,4]) {
+    const firstDirections=new Set(), laterSources=new Set();
+    for(let seed=0;seed<16;seed++) {
+      const steps=[];
+      const shape=engine.growClues(p,ns,sharedCount,seed,sharedCount,{start:210,onStep:(point,direction,contacts)=>{
+        steps.push({point,direction,contacts});
+      }});
+      assert.ok(shape);
+      assert.equal(steps.length,sharedCount-1);
+      for(const [i,{point,direction,contacts}] of steps.entries()) {
+        assert.equal(point+direction,shape.givens[i+1]);
+        assert.ok(shape.givens.slice(0,i+1).includes(point));
+        assert.ok(contacts.includes(point));
+        assert.deepEqual(new Set(contacts),new Set(shape.givens.slice(0,i+1)));
+      }
+      firstDirections.add(steps[0].direction);
+      laterSources.add(steps[1].point);
+      const shared=ns[shape.givens[0]].filter(v=>shape.givens.every(u=>ns[u].includes(v)));
+      assert.equal(shared.length,2);
+      assert.equal(shape.weights.reduce((sum,weight)=>sum+weight,0),sharedCount===4?0:-1);
+    }
+    assert.ok(firstDirections.size>4,'第一步可以沿短边或长边生长');
+    assert.ok(laterSources.size>1,'同一共享区有多个可选来源');
   }
 });
 
-test('首个共享开局通过局部检查但未达标时，同一轮尝试另一种共享开局', () => {
-  const p={w:12,h:12,minPeakClues:12,minAverage:1.25,minMultiPercent:10};
-  const result=engine.generate(p,21,undefined,{originalTarget:true}).next().value;
-  assert.equal(result.route,'shared-transfer');
-  assert.ok(engine.generationRanking(p).fits(result.report));
+test('逐点增长的第一格在整个棋盘上抽取', () => {
+  const p={w:5,h:4}, ns=engine.adj(p.w,p.h);
+  const origins=new Set(Array.from({length:256},(_,seed)=>engine.growClues(p,ns,1,seed,0).givens[0]));
+  assert.deepEqual([...origins].sort((a,b)=>a-b),ns.map((_,v)=>v));
+});
+
+test('紧凑开局可从大棋盘的任意格逐点扩展', () => {
+  const board=require('../engine/board')();
+  const {growDenseClues}=require('../engine/clue-growth')(board);
+  const p={w:50,h:50};
+  const ns=board.adj(p.w,p.h);
+  for(const start of [0,24,1249,1275,2499]) {
+    const next=board.random(start);
+    let draws=0;
+    const {givens}=growDenseClues(p,18,n=>{
+      if(draws++!==0) return next(n);
+      assert.equal(n,ns.length);
+      return start;
+    });
+    assert.equal(givens[0],start);
+    const open=new Set(givens);
+    assert.equal(open.size,18);
+    const grown=new Set([start]);
+    for(const v of givens.slice(1)) {
+      assert.ok(ns[v].some(cell=>!open.has(cell) && ns[cell].some(u=>grown.has(u))));
+      grown.add(v);
+    }
+  }
+});
+
+test('共享线索生长支持共同盖格周围的所有可构造数量', () => {
+  const p={w:20,h:20}, ns=engine.adj(p.w,p.h);
+  for(const sharedCount of [1,2,3,4,5,6,7,8]) {
+    const shape=engine.growClues(p,ns,sharedCount,5,sharedCount,{start:210});
+    assert.equal(shape?.givens.length,sharedCount);
+    assert.equal(shape.givens[0],210);
+    assert.ok(ns[210].some(v=>!shape.givens.includes(v) && shape.givens.every(u=>ns[u].includes(v))));
+  }
+  for(const sharedCount of [5,6,7,8]) {
+    assert.equal(engine.growClues(p,ns,9,5,sharedCount,{start:210})?.givens.length,9);
+  }
+  for(const sharedCount of [-1,1.5,9,NaN]) assert.equal(engine.growClues(p,ns,9,5,sharedCount),undefined);
+  const narrow={w:3,h:2}, neighbors=engine.adj(narrow.w,narrow.h);
+  assert.equal(engine.growClues(narrow,neighbors,5,5,5,{start:0})?.givens.length,5);
+  assert.equal(engine.growClues(narrow,neighbors,6,5,6,{start:0}),undefined);
 });
 
 test('随机生长的预算不会在第 72 个线索处耗尽', () => {
@@ -2413,6 +2608,21 @@ test('宽边界回合缩窄后恢复完整证明及整局难度统计', () => {
   assert.equal(report.advancedDensity,2/147);
 });
 
+test('宽边界局面通过精确回退后仍可补齐余局线索统计', () => {
+  const seed='_%zO1Wkf)*]QbfZk.nQjTzM>dS7A%QXP[JA3sK_$Q&*,8izGWcNx3(Pe@9jUb.o@2OuE+-jy6_q.TEwjq+bh7UR$oP>=k/KzFg(';
+  const {board,visible,flags}=positionSeeds.decode(seed);
+  const options={visible,marks:flags,flags,opening:true};
+  const report=engine.verifyPlayable(board,board,options);
+  assert.equal(report.status,'passed');
+  assert.equal(report.steps,137);
+  assert.equal(report.averageClues,221/137);
+  assert.equal(report.clues,66);
+  assert.equal(report.advancedDensity,3/137);
+  const playable=engine.verifyPlayable(board,board,{...options,measureDifficulty:false});
+  assert.equal(playable.status,'passed');
+  assert.equal(playable.averageClues,undefined);
+});
+
 test('宽边界可用单线索时保留局面和通关难度统计', () => {
   const w=20,h=20,ns=engine.adj(w,h),bombs=ns.map((_,i)=>i===0);
   const clues=ns.map(row=>row.filter(v=>bombs[v]).length);
@@ -2462,4 +2672,258 @@ test('有可行雷图但没有确定开局时仍可载入数字草稿', () => {
   assert.equal(status,'complete');
   assert.deepEqual(board,engine.publicBoard(config,visible).board);
   assert.equal(report.status,'stuck');
+});
+
+test('主搜索及其替补失败后，仍接收健康辅助线程的达标棋局', () => {
+  const makePool=require('../features/generation/worker-pool');
+  const lanes=[], failures=[], results=[];
+  const pool=makePool({rank:()=>({target:{}}),scheduleFor:()=>({initial:2}),logicalCores:()=>3,
+    randomSeed:()=>1,openWorker:()=>{
+      const lane={postMessage(){},terminate(){this.terminated=true;}};
+      lanes.push(lane);
+      return lane;
+    },onChange(){},onStart(){},onFailure:kind=>failures.push(kind),onResult:value=>results.push(value)});
+  pool.start({w:50,h:50});
+  lanes[0].onerror();
+  lanes[2].onerror();
+  assert.equal(pool.searching,true);
+  assert.equal(lanes[1].terminated,undefined);
+  const result={tried:2,passed:1};
+  lanes[1].onmessage({data:{result}});
+  assert.deepEqual(results,[result]);
+  assert.deepEqual(failures,[]);
+  assert.equal(pool.searching,false);
+});
+
+test('续长 5 至 8 条共享线索保留已经相消的盖格', () => {
+  const p={w:20,h:20}, ns=engine.adj(p.w,p.h), start=210;
+  for(const [sharedCount,seed] of [[5,5],[6,1],[7,0],[8,0]]) {
+    const shape=engine.growClues(p,ns,sharedCount+1,seed,sharedCount,{start});
+    assert.ok(shape,`共享数 ${sharedCount} 未能续长`);
+    const {givens,weights}=shape;
+    for(const cell of ns[givens.at(-1)]) {
+      if(givens.includes(cell)) continue;
+      const previous=weights.slice(0,-1).reduce((sum,weight,i)=>sum+(ns[givens[i]].includes(cell)?weight:0),0);
+      assert.ok(previous || givens.slice(0,-1).every(v=>!ns[v].includes(cell)),`格 ${cell} 的既有相消被破坏`);
+    }
+  }
+});
+
+
+test('数字与共享区域等权抽选，再抽选该节点的延伸方向', () => {
+  const p={w:20,h:20}, ns=engine.adj(p.w,p.h);
+  const {pickGrowthNode}=require('../engine/clue-growth')({});
+  const choices=[{v:208,contacts:[209]},{v:231,contacts:[209,211]},{v:212,contacts:[211]}];
+  const expected=[[209],[209,211],[211]];
+  for(let i=0;i<expected.length;i++) {
+    const limits=[];
+    const step=pickGrowthNode(choices,n=>{limits.push(n);return limits.length===1?i:0;},ns,
+      v=>v===209 || v===211,p.w);
+    assert.deepEqual(step.source.owners,expected[i]);
+    assert.deepEqual(limits,[3,i===1?3:2]);
+  }
+  // 231 从已有共享格提出，且没有可以单独提出它的数字节点。
+  const direct=[];
+  const step=pickGrowthNode([{v:208,contacts:[209]},{v:212,contacts:[211]}],n=>{
+    direct.push(n);
+    return direct.length===1?2:0;
+  },ns,v=>v===209 || v===211,p.w,[{v:231,contacts:[]}]);
+  assert.deepEqual(direct,[3,1]);
+  assert.equal(step.v,231);
+  assert.deepEqual(step.source,{owners:[209,211],cells:[210,230],junction:true});
+  const corners=new Set([26,28,66,68]), regionDraws=[];
+  const sameRegion=pickGrowthNode([],n=>{
+    regionDraws.push(n);
+    return regionDraws.length===1?2:0;
+  },ns,v=>corners.has(v),p.w,[{v:27,contacts:[]}]);
+  // 四条边各有一片共享区，两条对角线的交集同为一格，只占一个节点。
+  assert.deepEqual(regionDraws,[5,1]);
+  assert.deepEqual(sameRegion.source,{owners:[26,28,66,68],cells:[47],junction:true});
+  let fromRegion=false;
+  for(let seed=0;seed<30;seed++) {
+    const steps=[];
+    const shape=engine.growClues(p,ns,9,seed,0,{
+      start:210,onStep:(point,direction,contacts,source)=>steps.push({point,direction,contacts,source})
+    });
+    if(!shape) continue;
+    for(const [i,{point,direction,source}] of steps.entries()) {
+      const prefix=shape.givens.slice(0,i+1);
+      assert.ok(source);
+      const {owners,cells}=source;
+      assert.ok(owners.length>=1);
+      assert.ok(owners.every(v=>prefix.includes(v)));
+      assert.equal(point+direction,shape.givens[i+1]);
+      if(owners.length>=2) {
+        fromRegion=true;
+        assert.ok(cells.length>0);
+        assert.ok(cells.every(v=>!prefix.includes(v) && owners.every(u=>ns[u].includes(v))));
+      }
+    }
+  }
+  assert.ok(fromRegion);
+});
+
+test('已形成的多格三线索交汇可以作为节点向外侧继续生长', () => {
+  const ns=engine.adj(8,8), {sharedGrowthRegions,pickGrowthNode}=require('../engine/clue-growth')({});
+  const owners=[2,10,18], isOpen=v=>owners.includes(v), v=0;
+  const common=ns[owners[0]].filter(cell=>!isOpen(cell) && owners.every(owner=>ns[owner].includes(cell)));
+  assert.deepEqual(common,[9,11]);
+  const regions=sharedGrowthRegions(v,ns,isOpen);
+  assert.deepEqual(regions.get('2,10,18'),{owners,cells:[9]});
+  const step=pickGrowthNode([],n=>n-1,ns,isOpen,8,[{v,contacts:[],regions}]);
+  assert.equal(step.v,v);
+  assert.deepEqual(step.source,{owners,cells:[9],junction:true});
+  assert.ok(ns[v].some(cell=>!ns[cell].some(isOpen)), '新点需要把线索网延伸到外侧');
+});
+
+test('普通逐点生长从已有共同盖格直接延伸，形成三线索交汇', () => {
+  const p={w:20,h:20}, ns=engine.adj(p.w,p.h);
+  let direct=0, extendedJunction=0;
+  for(let seed=0;seed<24;seed++) {
+    const moves=[], placed=[];
+    const shape=engine.growClues(p,ns,18,seed,0,{
+      start:210,junctions:true,
+      onStep:(point,direction,contacts,source)=>{
+        assert.equal(placed.length,moves.length+1);
+        assert.ok(source.owners.every(v=>placed.includes(v)));
+        moves.push({v:point+direction,source});
+      },
+      onPlace:v=>placed.push(v)
+    });
+    if(!shape) continue;
+    assert.deepEqual(placed,shape.givens);
+    for(const [i,{v,source}] of moves.entries()) {
+      if(!source.junction) continue;
+      assert.ok(source.owners.length>=2);
+      const prefix=new Set(shape.givens.slice(0,i+1));
+      const joined=source.cells.filter(cell=>!prefix.has(cell) && ns[v].includes(cell) &&
+        source.owners.every(parent=>prefix.has(parent) && ns[parent].includes(cell)));
+      assert.ok(joined.length,'共享节点给出的落点必须接触该节点的共同盖格');
+      const covered=joined.filter(cell=>!shape.givens.includes(cell));
+      if(covered.length) direct++;
+      if(covered.some(cell=>ns[cell].filter(u=>prefix.has(u)).length>=3)) extendedJunction++;
+    }
+  }
+  assert.ok(direct>0,'至少一个开局实际从共享盖格延伸并留下三线索交汇');
+  assert.ok(extendedJunction>0,'已交汇的共享盖格还可以继续长出新线索');
+});
+
+test('逐点生长令同一组的三条线索共同覆盖至少两个盖格', () => {
+  const p={w:20,h:20}, ns=engine.adj(p.w,p.h);
+  const origins=new Set();
+  for(let seed=0;seed<20;seed++) {
+    const moves=[];
+    const shape=engine.growClues(p,ns,18,seed,0,{
+      junctions:true,
+      onStep:(point,direction,contacts,source)=>moves.push({v:point+direction,source})
+    });
+    if(!shape) continue;
+    const placed=new Set(shape.givens);
+    for(const [i,{v,source}] of moves.entries()) {
+      if(!source.junction || source.cells.length<2) continue;
+      assert.equal(v,shape.givens[i+1]);
+      assert.ok(source.owners.every(owner=>shape.givens.indexOf(owner)<=i));
+      const region=source.cells.filter(cell=>!placed.has(cell));
+      assert.ok(region.every(cell=>[v,...source.owners].every(owner=>ns[cell].includes(owner))));
+      if(region.length>=2) origins.add(shape.givens[0]);
+    }
+  }
+  assert.ok(origins.size>=2,'多个随机起点应能在生长过程中形成保留到最终形状的多盖格三线索交汇');
+});
+
+test('同局从早期反复生长三集合和四集合，并保留实际未开共同盖格', () => {
+  const p={w:8,h:8}, ns=engine.adj(p.w,p.h), joins=[];
+  const shape=engine.growClues(p,ns,20,1,0,{junctions:true,
+    onStep:(point,delta,_contacts,source)=>joins.push({v:point+delta,...source})});
+  const repeated=joins.filter(step=>step.junction && step.cells.length>=2);
+  assert.ok(joins.indexOf(repeated[0])<5,'首次交汇从生长早期就可参加抽选');
+  assert.ok(repeated.length>2,'一次交汇后还可反复从其他共享节点生长');
+  assert.ok(repeated.some(step=>step.owners.length===3),'已形成的三集合还能向四集合生长');
+  const {sharedGrowthRegions,pickGrowthNode}=require('../engine/clue-growth')({});
+  const open=new Set(shape.givens), isOpen=v=>open.has(v), fours=[];
+  for(let v=0;v<ns.length;v++) if(!isOpen(v)) {
+    for(const [key,region] of sharedGrowthRegions(v,ns,isOpen)) if(region.owners.length===4) {
+      const common=ns[region.owners[0]].filter(cell=>!isOpen(cell) && region.owners.every(u=>ns[u].includes(cell)));
+      assert.ok(common.length>=2);
+      const step=pickGrowthNode([],()=>0,ns,isOpen,p.w,[{v,contacts:[],regions:new Map([[key,region]])}]);
+      assert.equal(step.v,v);
+      assert.ok(step.source.owners.length>=4);
+      fours.push(key);
+    }
+  }
+  assert.ok(new Set(fours).size>=2,'同局四集合也能各自作为生长节点');
+});
+
+test('同峰候选先满足多线索占比，再满足均值', () => {
+  const {compareCandidates}=engine.generationRanking({w:20,h:20,minPeakClues:399,minMultiPercent:8,minAverage:1.5});
+  const entry=(clues,advancedDensity,averageClues)=>({report:{clues,advancedDensity,averageClues}});
+  assert.ok(compareCandidates(entry(60,.02,1.1),entry(59,.3,4))<0);
+  assert.ok(compareCandidates(entry(60,.09,1.1),entry(60,.07,3))<0);
+  assert.ok(compareCandidates(entry(60,.07,1.1),entry(60,.06,1.2))<0);
+  assert.ok(compareCandidates(entry(60,.07,1.1),entry(60,.01,1.5))<0);
+  assert.ok(compareCandidates(entry(60,.09,1.6),entry(60,.12,1.2))<0);
+  assert.ok(compareCandidates(entry(60,.09,1.6),entry(60,.09,1.2))<0);
+});
+
+test('按物理额外边数从多到少试探，在百分比下限处停止删边', () => {
+  const board=require('../engine/board')();
+  const {growClues,topologyOf,topologyTrials,reduceTopology}=require('../engine/generation')(board,{},{});
+  const p={w:8,h:8}, ns=board.adj(p.w,p.h);
+  const shape=growClues(p,ns,14,1,0,{junctions:true});
+  let original=topologyOf(ns,shape.givens);
+  assert.equal(original.components,1);
+  const dense={...shape,extraEdges:original.extraEdges};
+  const reductions=[...reduceTopology(ns,shape,1,0)];
+  assert.ok(reductions.length>=2);
+  for(const child of reductions) {
+    const graph=topologyOf(ns,child.givens);
+    assert.equal(graph.components,1);
+    assert.deepEqual(child.givens.slice(0,-1),shape.givens.slice(0,-1));
+    assert.ok(graph.extraEdges<original.extraEdges);
+    assert.ok(graph.neighbors.every((row,i)=>[...row].every(j=>original.neighbors[i].has(j))));
+    original=graph;
+  }
+  const choices=[...reductions.reverse(),dense], all=topologyTrials(choices,0);
+  assert.equal(all.minimum,0);
+  assert.deepEqual(all.ordered.map(x=>x.extraEdges),choices.map(x=>x.extraEdges).sort((a,b)=>b-a));
+  const top=topologyTrials(choices,100);
+  assert.equal(top.minimum,dense.extraEdges);
+  assert.deepEqual(top.ordered,[dense]);
+  const almost=topologyTrials(choices,97);
+  assert.equal(almost.minimum,Math.ceil(.97*dense.extraEdges));
+  assert.equal(almost.ordered.length,2);
+});
+
+
+test('末点无法删边时从此前的分支重试，并保持逐点连通', () => {
+  const board=require('../engine/board')();
+  const {growClues,topologyOf,reduceTopology}=require('../engine/generation')(board,{},{});
+  const p={w:8,h:8}, ns=board.adj(8,8);
+  const shape=growClues(p,ns,14,4,0,{junctions:true});
+  const [reduced]=reduceTopology(ns,shape,4,0);
+  assert.ok(reduced);
+  assert.equal(reduced.givens[0],shape.givens[0]);
+  const original=topologyOf(ns,shape.givens), next=topologyOf(ns,reduced.givens);
+  assert.ok(next.extraEdges<original.extraEdges);
+  assert.ok(next.neighbors.every((row,i)=>[...row].every(j=>original.neighbors[i].has(j))));
+  for(let i=2;i<=reduced.givens.length;i++) assert.equal(topologyOf(ns,reduced.givens.slice(0,i)).components,1);
+});
+
+test('三和四线索分别能唯一确定混配接缝的雷数，去掉任一线索后不能', () => {
+  const board=require('../engine/board')();
+  const model=require('../engine/constraints')(board);
+  const {sharedSeamTotals}=require('../engine/generation')(board,model,{});
+  const ns=board.adj(20,20);
+  const cases=[
+    {givens:[75,77,74,35,94,34,32,72,70,37,92,97],owners:[70,72,92],cells:[71,91],counts:[2,6,3]},
+    {givens:[310,350,312,352,353,313,293,292,290,308,288,348,252,250,248,253],
+      owners:[252,253,292,293],cells:[272,273],counts:[5,2,2,3]}
+  ];
+  for(const {givens,owners,cells,counts} of cases) {
+    const open=new Set(givens);
+    assert.ok(cells.every(v=>!open.has(v) && ns[v].filter(u=>open.has(u)).join()===owners.join()));
+    const rows=owners.map((v,i)=>({vs:ns[v].filter(u=>!open.has(u)),rhs:counts[i]}));
+    assert.deepEqual(sharedSeamTotals(rows,cells),[1]);
+    for(let i=0;i<rows.length;i++) assert.ok(sharedSeamTotals(rows.filter((_,j)=>i!==j),cells).length>1);
+  }
 });

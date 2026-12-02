@@ -8,14 +8,24 @@ const proofMarkup = {
         <section id="reasonStatus" class="reason-status" aria-labelledby="reason-status-title">
           <div class="reason-status-head"><h2 id="reason-status-title">当前推理</h2><div class="reason-panel-tools"><button id="expandPosition" type="button" hidden><svg class="icon" aria-hidden="true"><use href="#eye"/></svg>开扩</button><button type="button" class="icon-button" data-collapse-reason title="折叠当前推理" aria-label="折叠当前推理" aria-controls="reasonStatus" aria-expanded="true"><svg class="icon" aria-hidden="true"><use href="#panelChevron"/></svg></button></div></div>
           <p id="currentStatus" class="status" role="status">暂无棋局</p>
-          <dl class="metrics current-metrics">
+          <div class="metrics-card step-card">
+          <p class="metrics-caption">本步</p>
+          <dl class="metrics current-metrics" aria-label="本步推理">
             <div><dt>必安全</dt><dd id="currentSafe">—</dd></div>
             <div><dt>必雷</dt><dd id="currentMines">—</dd></div>
             <div><dt id="currentClueLabel" title="红标作为已知条件，不计入线索数">本步最少线索</dt><dd id="currentClues">—</dd></div>
-            <div><dt title="从当前盘面和已确认红标出发，各剩余推导步骤最少线索数的平均值">余局平均线索</dt><dd id="averageClues">—</dd></div>
-            <div><dt title="从初始盘面无猜通关的回放中，各步最少线索数的最大值">本局峰值最少线索数</dt><dd id="peakClues">—</dd></div>
-            <div><dt title="从初始盘面无猜通关的回放中，最少需要 3 条或更多线索的步骤占比">本局多线索推理占比</dt><dd id="multiClueRatio">—</dd></div>
           </dl>
+          </div>
+          <div class="metrics-card game-card">
+          <p class="metrics-caption">本局</p>
+          <dl class="metrics current-metrics" aria-label="本局推理指标">
+            <div><dt title="从初始盘面无猜通关的回放中，各步最少线索数的最大值">峰值线索数</dt><dd id="peakClues">—</dd></div>
+            <div><dt title="从初始盘面无猜通关的回放中，单步推导所用线索里，被至少 3 条线索共同覆盖的区域数的最大值">单步多集合数</dt><dd id="multiSets">—</dd></div>
+            <div><dt title="从初始盘面无猜通关的回放中，最少需要 3 条或更多线索的步骤数">多线索推理回合</dt><dd id="multiSteps">—</dd></div>
+            <div><dt title="从初始盘面无猜通关的回放中，最少需要 3 条或更多线索的步骤占比">多线索推理占比</dt><dd id="multiClueRatio">—</dd></div>
+            <div><dt title="从当前盘面和已确认红标出发，各剩余推导步骤最少线索数的平均值">余局平均线索</dt><dd id="averageClues">—</dd></div>
+          </dl>
+          </div>
           <p id="verificationStatus" class="muted" role="status"></p>
         </section>
         <section id="proofPane" class="proof-pane" aria-labelledby="proof-title" inert>

@@ -5,15 +5,30 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
   const {split,equivalentGroups,constraints,classify,transfer,transferRows,classifyRows}=model;
 
   const {weightedProof,resolution,elementary,overlapProof,totalProof,eachSubset}=makeTechniques({range,random,split,equivalentGroups});
+  // 最少线索证明的放大预算。实测错位交汇局面在 100 万节点内可证。
+  const escalatedBudget=1000000;
 
   function analyze(p,visible,marks,options={}) {
     const ns=options.ns??adj(p.w,p.h);
-    const {rows,local,frontier,invalid}=constraints(p,visible,marks,ns,options.knownSafe);
+    const context=constraints(p,visible,marks,ns,options.knownSafe);
+    const {rows,local,frontier,invalid}=context;
     const result=(status,move=null)=>({status,move,frontier:frontier.size});
     const step=(vs,value,level,proof)=>vs.some(v=>!options.skip?.has(v)) ? result('move',{vs,value,level,...proof}) : null;
     if(invalid) return result('invalid');
     const compact=options.compactOnly && isWideFrontier(frontier.size);
-    const move=elementary(rows,step) || overlapProof(local,step) || (!compact && (
+    const simple=elementary(rows,step);
+    if(simple) return simple;
+    if(!compact && Math.min(p.w,p.h)>=32 && local.length>=12 && hasIndependentFrontier(context)) {
+      const components=clueComponents(local);
+      let best;
+      if(components.length>1) for(const {rows} of components) {
+        const found=overlapProof(rows,step) || weightedProof(rows,step) || overlapProof(rows,step,true) ||
+          resolution(rows,step,{budget:9000});
+        if(found && (!best || found.move.sources.length<best.move.sources.length)) best=found;
+      }
+      if(best) return best;
+    }
+    const move=overlapProof(local,step) || (!compact && (
       weightedProof(local,step) || overlapProof(local,step,true) || resolution(local,step,{budget:9000}) ||
       (options.useTotal && totalProof(rows,step))));
     return move || result('stuck');
@@ -37,6 +52,7 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
     const withoutTarget=unknown.filter(v=>v!==target);
     const total=rows.at(-1)?.source===-1 ? rows.at(-1) : null;
     const totalBit=total ? bits.at(-1) : 0n;
+    const targetOutsideUnknown=Number(!unknown.includes(target));
     let witness;
     const checked=new Map();
     function possible(selected) {
@@ -51,9 +67,21 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
       const variables=order.filter(v=>v!==target && used.has(v));
       const unused=order.filter(v=>v!==target && !used.has(v)).concat(free);
       const values=new Int8Array(visible.length).fill(-1), trail=[];
-      function assign(v,x) {values[v]=x;trail.push(v);}
-      function undo(mark) {while(trail.length>mark) values[trail.pop()]=-1;}
+      let assignedMines=0;
+      function assign(v,x) {
+        values[v]=x;
+        trail.push(v);
+        assignedMines+=x;
+      }
+      function undo(mark) {
+        while(trail.length>mark) {
+          const v=trail.pop();
+          assignedMines-=values[v];
+          values[v]=-1;
+        }
+      }
       assign(target,1-value);
+      if(targetOutsideUnknown) assignedMines=0;
       let quickBudget=4096;
       function search() {
         if(quickBudget--<=0 || --left<0) return null;
@@ -63,7 +91,11 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
           changed=false;
           for(const row of active) {
             let left=row.rhs, free=0;
-            for(const v of row.vs) if(values[v]<0) free++; else left-=values[v];
+            // 全盘总雷数覆盖所有未知格，递归时直接使用当前赋值计数。
+            if(row===total) {
+              left-=assignedMines;
+              free=row.vs.length-trail.length+targetOutsideUnknown;
+            } else for(const v of row.vs) if(values[v]<0) free++; else left-=values[v];
             if(left<0 || left>free) {undo(mark);return false;}
             if(free && (left===0 || left===free)) {
               for(const v of row.vs) if(values[v]<0) assign(v,Number(left!==0));
@@ -73,7 +105,7 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
         } while(changed);
         const v=variables.find(v=>values[v]<0);
         if(v===undefined) {
-          let remaining=p.mines-marks.size-unknown.filter(v=>values[v]===1).length;
+          let remaining=p.mines-marks.size-assignedMines;
           for(const v of unused) if(values[v]<0) values[v]=Number(remaining-->0);
           witness=values;
           return true;
@@ -130,33 +162,36 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
     }
     if(!alternative && mandatory===support) return {...move,minimum:true};
     const count=mask=>{let n=0;for(;mask;mask&=mask-1n) n++;return n;};
-    function hit(selected,remaining) {
+    function hit(selected,remaining,uncovered) {
       if(--left<0) return null;
-      let choice=0n, width=Infinity;
-      const uncovered=conflicts.filter(c=>!(c&selected));
       if(!uncovered.length) return selected;
       if(!remaining) return null;
-      let disjoint=0, used=0n;
-      for(const c of uncovered) {
-        if(!(used&c)) {used|=c;disjoint++;}
+      let choice=0n, width=Infinity, disjoint=0, used=0n;
+      for(const {mask,size} of uncovered) {
+        if(!(used&mask)) {used|=mask;disjoint++;}
         if(disjoint>remaining) return null;
-        const size=count(c);
-        if(size<width) {width=size;choice=c;}
+        if(size<width) {width=size;choice=mask;}
       }
       for(let c=choice;c;c&=c-1n) {
-        const next=hit(selected|(c&-c),remaining-1);
+        const bit=c&-c;
+        const next=hit(selected|bit,remaining-1,uncovered.filter(({mask})=>!(mask&bit)));
         if(next!==null || left<0) return next;
       }
       return null;
     }
     const weight=count(mandatory);
+    let uncovered=conflicts.filter(mask=>!(mask&mandatory)).map(mask=>({mask,size:count(mask)}));
     for(let size=weight;size<move.sources.length && left>=0;size++) {
       while(left>=0) {
-        const selected=hit(mandatory,size-weight);
+        const selected=hit(mandatory,size-weight,uncovered);
         if(selected===null) break;
         const found=possible(selected);
         if(found===null) break;
-        if(found) {excludeWitness();continue;}
+        if(found) {
+          excludeWitness();
+          uncovered=conflicts.filter(mask=>!(mask&mandatory)).map(mask=>({mask,size:count(mask)}));
+          continue;
+        }
         const subset=rows.filter((_,i)=>selected&bits[i]);
         const shorter=targetProof(subset,target,value);
         return shorter ? {...shorter,minimum:true} : {...move,minimum:false,proofUnavailable:true};
@@ -186,19 +221,20 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
       memberships.get(v).push(i);
     }
     const inset=local.map(({rhs,source})=>({rhs,source,vs:[]})), joints=new Map();
+    const junctions=[];
     let fixed=0;
     for(const [v,ids] of memberships) {
-      if(ids.length===1) {
-        if(Math.abs(terms.get(v))!==1) return false;
-        const mine=Number(terms.get(v)<0);
-        fixed+=mine;
-        inset[ids[0]].rhs-=mine;
-      } else {
-        if(ids.length!==2 || terms.has(v)) return false;
+      if(ids.length===2 && !terms.has(v)) {
         const key=ids.join(',');
         if(!joints.has(key)) joints.set(key,{ids,size:0});
         joints.get(key).size++;
+        continue;
       }
+      if(Math.abs(terms.get(v))!==1 || ids.length!==1 && ids.length!==3) return false;
+      if(ids.length===3) junctions.push(ids);
+      const mine=Number(terms.get(v)<0);
+      fixed+=mine;
+      for(const i of ids) inset[i].rhs-=mine;
     }
     let length=0;
     const links=local.map(()=>[]);
@@ -210,6 +246,10 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
         inset[a].vs.push(length);inset[b].vs.push(length);length++;
       }
     }
+    // 三方交汇的三条线索若由两条可双向调整的接缝相连，就可把这两条边纳入生成树。
+    // 翻转交汇格时，沿靠近缺失线索的一端传递一次，另一条边补偿其余两条线索。
+    // 两条路径不共用边，补偿本身不改变总雷数，图外仍只需调整一格。
+    if(junctions.some(ids=>!ids.some(i=>ids.every(j=>j===i || links[i].includes(j))))) return false;
     const queue=[0], seen=new Set(queue);
     for(const i of queue) for(const j of links[i]) if(!seen.has(j)) {seen.add(j);queue.push(j);}
     if(seen.size!==local.length || inset.some(row=>row.rhs<0 || row.rhs>row.vs.length)) return false;
@@ -247,11 +287,64 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
     });
   }
 
-  function minimizeMove(p,visible,marks,move,ns,judgment,{minimumBudget=120000,skip,knownSafe}={}) {
+  function hasIndependentFrontier({rows,unknown,frontier}) {
+    const total=rows.at(-1);
+    // 无论边界怎样摆雷，图外都还能调整总雷数并给任一图外格保留两种取值。
+    return total?.source!==-1 || total.rhs>frontier.size && total.rhs<unknown.length-frontier.size;
+  }
+
+  function clueComponents(local) {
+    const byCell=new Map();
+    for(const row of local) for(const cell of row.vs) {
+      if(!byCell.has(cell)) byCell.set(cell,[]);
+      byCell.get(cell).push(row);
+    }
+    const remaining=new Set(local), components=[];
+    for(const row of remaining) {
+      remaining.delete(row);
+      const rows=[row], cells=new Set();
+      for(const member of rows) for(const cell of member.vs) if(!cells.has(cell)) {
+        cells.add(cell);
+        for(const neighbor of byCell.get(cell)) if(remaining.delete(neighbor)) rows.push(neighbor);
+      }
+      components.push({rows,cells:[...cells]});
+    }
+    return components;
+  }
+
+  function componentMinimum(visible,context,sourceCount,budget) {
+    if(context.local.length<12 || !hasIndependentFrontier(context)) return false;
+    const components=clueComponents(context.local);
+    if(components.length<2) return false;
+    // 较小的分区必须没有固定格。其余分区去掉任一线索后不得留下固定格。
+    for(const {rows,cells} of components) {
+      const smaller=rows.length<sourceCount;
+      for(const omitted of smaller?[null]:rows) {
+        const local=omitted ? rows.filter(row=>row!==omitted) : rows;
+        const check=transferRows(visible,{rows:local,local,unknown:cells},budget);
+        budget-=check.nodes;
+        if(check.status!=='complete' || cells.some(cell=>check.state[cell]!=='either')) return false;
+      }
+    }
+    return true;
+  }
+
+  function minimizeMove(p,visible,marks,move,ns,judgment,options={}) {
+    const best=minimizeWithin(p,visible,marks,move,ns,judgment,options);
+    // 交汇较多的局面常在常规预算内证不出最少线索数。调用方要求时放大预算重试一次，主动压低的预算保持不变。
+    const budget=options.minimumBudget??120000;
+    if(!options.escalate || best.positionMinimum || budget<120000 || budget>=escalatedBudget) return best;
+    return minimizeWithin(p,visible,marks,move,ns,judgment,{...options,minimumBudget:escalatedBudget});
+  }
+
+  function minimizeWithin(p,visible,marks,move,ns,judgment,{minimumBudget=120000,skip,knownSafe}={}) {
     // The elementary pass checks every one- and two-row deduction first.
     if(move.level<=1) return {...move,minimum:true,positionMinimum:true};
     const context=constraints(p,visible,marks,ns,knownSafe);
-    if(transferMinimum(context,move) || sharedTransferMinimum(visible,context,move,minimumBudget)) {
+    if(transferMinimum(context,move) || sharedTransferMinimum(visible,context,move,minimumBudget) ||
+      Math.min(p.w,p.h)>=32 && componentMinimum(visible,context,move.sources.length,minimumBudget) ||
+      move.sources.length===3 && !elementary(context.rows,vs=>vs.some(v=>!skip?.has(v)))) {
+      // 单条和两条线索（含总雷数）的推导已由基础检查完整枚举。没有这类推导时，三条线索即为最少。
       return {...move,minimum:true,positionMinimum:true};
     }
     let best=minimumProof(p,visible,marks,move,{ns,budget:minimumBudget,target:move.vs.find(v=>!skip?.has(v)),knownSafe});
@@ -363,6 +456,8 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
       return {board:witness,visible:next,opened:openedCells.length,cells:openedCells,wideFrontier};
     };
     const fallback=show(board);
+    // Generated layouts were certified with these exact mine positions.
+    if(board.fixedLayout) return cells.every(v=>fallback.visible[v]>=0) ? fallback : null;
     const base=verify(board,p,{visible:fallback.visible,marks,flags,certify:true});
     const unchanged=base.status==='passed' || (allowUnsolved && base.status!=='invalid') ? fallback : null;
     // Swap cells outside the frontier to preserve every public equation.
@@ -399,6 +494,15 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
     return new Map(state.flatMap((kind,v)=>kind==='safe' || kind==='mine' && !flags.has(v)?[[v,kind]]:[]));
   }
 
+  // 一步推导所用的数字中，至少三条共同覆盖的未知格按覆盖它的数字分组，每组算一个多集合。
+  function multiSets(sources,visible,marks,ns) {
+    const owners=new Map();
+    for(const source of sources) if(source>=0) for(const v of ns[source]) {
+      if(visible[v]<0 && !marks.has(v)) owners.set(v,(owners.get(v)??[]).concat(source));
+    }
+    return new Set([...owners.values()].filter(group=>group.length>=3).map(group=>group.join(','))).size;
+  }
+
   function summarizeSupports(supports) {
     const multiSteps=supports.filter(count=>count>=3).length;
     let shallowRun=0, longestShallowRun=0;
@@ -420,15 +524,16 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
     const report={steps:0,openingMinimum:true,trace:[]};
     const measureDifficulty=options.measureDifficulty!==false;
     if(measureDifficulty) Object.assign(report,{openingClues:0,openingDepth:0,clues:0,
-      averageClues:0,advancedDensity:0,multiSteps:0,longestShallowRun:0,sections:[]});
+      averageClues:0,advancedDensity:0,multiSteps:0,multiSets:0,longestShallowRun:0,sections:[]});
     let opened=visible.filter(v=>v>=0).length;
     const firstOpened=opened;
     if(measureDifficulty) report.firstOpened=firstOpened;
     if(!opened && !options.allowEmpty) return {...report,status:'invalid'};
-    let point, openingPoint, shallowRun=0, peak=0;
+    let point, openingPoint, shallowRun=0, peak=0, boundedUpper=0;
     const supports=[];
     const checkpoint=(cells)=>({visible:visible.slice(),marks:[...marks],cells});
     let round;
+    let openingMemo=options.certify && !compactForRound ? options.openingMemo : undefined;
     const initialConfirmed=new Map(options.confirmed);
     const commitRound=()=>{
       const cells=kind=>[...round.targets].filter(([,state])=>state===kind).map(([v])=>v);
@@ -439,13 +544,18 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
         opened+=reveal(board,visible,v,flags);
       }
       round=undefined;
+      openingMemo=undefined;
       return commit;
     };
     while(opened<visible.length-p.mines) {
       if(options.certify && !round) {
-        const context=constraints(p,visible,new Set(),ns);
-        const compactOnly=compactForRound?.(context);
-        const publicState=classifyRows(visible,context,120000,true);
+        let publicState=openingMemo?.publicState, compactOnly;
+        if(!publicState) {
+          const context=constraints(p,visible,new Set(),ns);
+          compactOnly=compactForRound?.(context);
+          publicState=classifyRows(visible,context,120000,true);
+          if(openingMemo) openingMemo.publicState=publicState;
+        }
         if(publicState.status!=='complete') return {...report,status:publicState.status,opened};
         options.observeRound?.(visible,flags,publicState.state);
         const targets=confirmationTargets(publicState.state,flags);
@@ -454,11 +564,21 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
         round={targets,confirmed,compactOnly};
         if(confirmed.size && confirmed.size===targets.size) {commitRound();continue;}
       }
-      const a=options.certify ? hint(p,visible,[...marks].filter(v=>flags.has(v)),flags,{
-        opening:(options.opening??!options.visible) && opened===firstOpened,
-        useTotal:options.useTotal,
-        compactOnly:round.compactOnly,
-        confirmed:round.confirmed}) : analyze(p,visible,marks,{ns,useTotal:options.useTotal});
+      let a=openingMemo?.hints[report.steps];
+      if(!a) {
+        a=options.certify ? hint(p,visible,[...marks].filter(v=>flags.has(v)),flags,{
+          opening:(options.opening??!options.visible) && opened===firstOpened,
+          useTotal:options.useTotal,
+          compactOnly:round.compactOnly,
+          confirmed:round.confirmed,preview:options.bounds,escalate:options.escalate,ns}) : analyze(p,visible,marks,{ns,useTotal:options.useTotal});
+        if(openingMemo) openingMemo.hints[report.steps]=a;
+      }
+      if(!a.move && options.bounds && a.status!=='invalid') {
+        // 下界模式：找不到推导时，本轮其余格已由精确分类固定，作为一步揭开，最少线索数只记下界。
+        const rest=[...round.targets].filter(([v])=>!round.confirmed.has(v));
+        const cells=kind=>rest.filter(([,state])=>state===kind).map(([v])=>v);
+        if(rest.length) a={...a,move:{safe:cells('safe'),mines:cells('mine'),vs:[],sources:[]}};
+      }
       if(!a.move) {
         const {frontier,unknown}=constraints(p,visible,marks,ns);
         if(options.points) point=checkpoint(frontier.size?[...frontier]:unknown);
@@ -470,10 +590,10 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
         if(!options.certify && !options.visible) {
           m=openingProof(p,visible,m,ns);
         }
-        if(options.certify && !m.positionMinimum) return {...report,status:'minimum-unavailable',opened};
+        if(options.certify && !m.positionMinimum && !options.bounds) return {...report,status:'minimum-unavailable',opened};
         if(measureDifficulty) {
           report.openingClues=m.sources.length;
-          report.openingDepth=proofDepth(m);
+          report.openingDepth=m.kind?proofDepth(m):0;
         }
         report.openingMinimum=m.openingMinimum??m.sources.length<=2;
         if(options.points && m.level>=2) openingPoint=checkpoint([...constraints(p,visible,marks,ns).frontier]);
@@ -483,10 +603,14 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
         mines.some(v=>visible[v]>=0||used.has(v)||!board.bombs[v]) ||
         (a.prior??[]).some(move=>move.mines.some(v=>!board.bombs[v]))) return {...report,status:'invalid',opened};
       report.steps++;
-      if(measureDifficulty || options.points) peak=Math.max(peak,m.sources.length);
+      // 未证出最少线索时没有一两条线索的推导（基础检查会先找到），所以至少需要 3 条。
+      const exact=!options.bounds || m.positionMinimum;
+      const count=exact?m.sources.length:3;
+      if(!exact) boundedUpper=Math.max(boundedUpper,m.sources.length||Infinity);
+      if(measureDifficulty || options.points) peak=Math.max(peak,count);
       if(measureDifficulty) report.clues=peak;
+      if(measureDifficulty && m.sources.length) report.multiSets=Math.max(report.multiSets,multiSets(m.sources,visible,used,ns));
       if(measureDifficulty && options.certify) {
-        const count=m.sources.length;
         supports.push(count);
         report.multiSteps+=Number(count>=3);
         shallowRun=count>=3?0:shallowRun+1;
@@ -510,15 +634,17 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
       if(options.trace) report.trace.push({...m,...(commit?{commit}:{})});
     }
     if(supports.length) Object.assign(report,summarizeSupports(supports));
+    // 下界步骤的实际线索数可能更多。平均值随之只是下界；峰值在下界步骤可能更高时也是下界。
+    if(boundedUpper && measureDifficulty) report.atLeast={averageClues:true,clues:boundedUpper>report.clues};
     return {...report,status:'passed',opened,...(point?{point}:{}),...(openingPoint?{openingPoint}:{})};
   }
 
-  function hint(p,visible,proven,flags,{opening=false,minimumBudget=120000,useTotal=true,confirmed,excluded,target,compactOnly=false,preview=false}={}) {
+  function hint(p,visible,proven,flags,{opening=false,minimumBudget=120000,useTotal=true,confirmed,excluded,target,compactOnly=false,preview=false,escalate=false,ns=adj(p.w,p.h)}={}) {
     flags=flags instanceof Set?flags:new Set(flags);
-    const ns=adj(p.w,p.h), used=new Set(proven), prior=[];
+    const used=new Set(proven), prior=[];
     const skip=new Set(excluded);
     if(skip.size) {
-      const base=hint(p,visible,proven,flags,{opening,minimumBudget,useTotal});
+      const base=hint(p,visible,proven,flags,{opening,minimumBudget,useTotal,ns});
       if(!base.move) return base;
       const fresh=m=>m.safe.some(v=>!skip.has(v)) || m.mines.some(v=>!skip.has(v) && !flags.has(v));
       if(fresh(base.move)) return base;
@@ -578,7 +704,7 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
         }
       }
       if(!a.move) return a;
-      const options={minimumBudget,knownSafe};
+      const options={minimumBudget,knownSafe,escalate};
       const m=opening && !used.size && !knownSafe.size ? openingProof(p,visible,a.move,ns,undefined,options) :
         minimizeMove(p,visible,used,a.move,ns,judgment,options);
       const batch=m.positionMinimum ? batchMove(p,visible,used,m,ns,minimumBudget,knownSafe) : null;
@@ -712,12 +838,19 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
     const visible=options.visible??opening(board), {ns,mines}=board;
     p={...p,mines};
     let usedCompact=false;
-    const proof=verify(board,p,{...options,visible,certify:true},context=>{
+    // 统计只算一次，证不出最少线索时放大预算重试。
+    const proof=verify(board,p,{...options,visible,certify:true,escalate:true},context=>{
       const compact=isWideFrontier(context.frontier.size);
       if(compact) usedCompact=true;
       return compact;
     });
-    if(!usedCompact || proof.status==='passed' || proof.status==='invalid') return proof;
+    if(proof.status==='passed' || proof.status==='invalid') return proof;
+    // 最少线索数证不出时，按精确分类继续通关，统计改记下界。
+    const bounded=()=>{
+      const measured=verify(board,p,{...options,visible,certify:true,bounds:true});
+      if(measured.status==='passed') return measured;
+    };
+    if(!usedCompact) return options.measureDifficulty!==false && bounded() || proof;
 
     const view=visible.slice(), marks=new Set();
     let context=constraints(p,view,marks,ns);
@@ -732,6 +865,12 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
       for(const v of fixedMines) marks.add(v);
       for(const v of safe) opened+=reveal(board,view,v,marks);
       context=constraints(p,view,marks,ns);
+    }
+    if(options.measureDifficulty!==false) {
+      // Exact cell classification proves playability, but does not measure each deduction's minimum support.
+      // 下界模式在每步都证出最少线索时与完整认证的统计相同，只需回放一次。
+      const lower=bounded();
+      if(lower) return lower;
     }
     return report('passed');
   }
@@ -787,8 +926,10 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
     const a=hint(p,visible,marks,flags,{opening,confirmed:known,compactOnly:isWideFrontier(context.frontier.size)});
     // 前置推导中才证实的旗子不能作为当前盘面的已知条件。
     const minimum=a.prior?.length ? undefined : a.move;
+    // 证不出最少线索时，基础检查已排除一两条线索的推导，本步至少需要 3 条线索。
+    const cluesAtLeast=!a.prior?.length && a.status==='minimum-unavailable' ? 3 : undefined;
     return {status:'deducible',safe:fixed.filter(v=>judged.state[v]==='safe').length, mines:fixed.filter(v=>judged.state[v]==='mine').length,
-      clues:minimum?.sources.length,depth:minimum?proofDepth(minimum):undefined,proofStatus:a.status,partial:judged.status!=='complete'};
+      clues:minimum?.sources.length,...(cluesAtLeast?{cluesAtLeast}:{}),depth:minimum?proofDepth(minimum):undefined,proofStatus:a.status,partial:judged.status!=='complete'};
   }
 
   function expand(board,visible,flags=[],budget=1000000) {

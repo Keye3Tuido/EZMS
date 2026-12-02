@@ -124,36 +124,46 @@ function makeProofTechniques({range,random,split,equivalentGroups}) {
     const usable=rows.filter(r=>r.vs.length<=8);
     const vars=[...new Set(usable.flatMap(r=>r.vs))];
     if(!vars.length || target!==undefined && !vars.includes(target)) return null;
-    const bits=new Map(vars.map((v,i)=>[v,1n<<BigInt(i)]));
-    const literals=(mask)=>vars.filter(v=>mask&bits.get(v));
+    const cellIds=new Map(vars.map((v,i)=>[v,i]));
+    const cellBits=vars.map((_,i)=>1n<<BigInt(i));
+    const bitIds=new Map(cellBits.map((bit,i)=>[bit,i]));
+    const indices=mask=>{
+      const ids=[];
+      for(let rest=mask;rest;rest&=rest-1n) ids.push(bitIds.get(rest&-rest));
+      return ids;
+    };
+    const literals=mask=>indices(mask).map(i=>vars[i]);
     const initial=[];
     for(const row of usable) for(const value of [0,1]) {
       const size=value ? row.vs.length-row.rhs+1 : row.rhs+1;
       eachSubset(row.vs,size,vs=>{
-        const mask=vs.reduce((m,v)=>m|bits.get(v),0n);
-        initial.push({pos:value?mask:0n,neg:value?0n:mask,row,depth:0});
+        const ids=vs.map(v=>cellIds.get(v));
+        const mask=ids.reduce((m,id)=>m|cellBits[id],0n);
+        initial.push({pos:value?mask:0n,neg:value?0n:mask,posIds:value?ids:[],negIds:value?[]:ids,row,depth:0});
       });
     }
     const lim={left:budget};
+    const positiveCounts=new Uint32Array(vars.length), negativeCounts=new Uint32Array(vars.length);
     function eliminate(protect) {
       let clauses=initial.slice();
-      const remaining=vars.filter(v=>v!==protect);
+      const remaining=range(vars.length).filter(i=>vars[i]!==protect);
       while(remaining.length && lim.left>0) {
-        const incidence=new Map(remaining.map(v=>[v,[0,0]]));
-        for(const row of clauses) for(const v of remaining) {
-          const bit=bits.get(v);
-          if(row.pos&bit) incidence.get(v)[0]++;
-          if(row.neg&bit) incidence.get(v)[1]++;
+        positiveCounts.fill(0);
+        negativeCounts.fill(0);
+        // 每条子句只统计它实际包含的文字，保留原有消元顺序。
+        for(const clause of clauses) {
+          for(const i of clause.posIds) positiveCounts[i]++;
+          for(const i of clause.negIds) negativeCounts[i]++;
         }
-        let pivot, score=Infinity;
-        for(const [v,[pos,neg]] of incidence) {
-          const cost=pos*neg;
-          if(cost<score) {pivot=v;score=cost;}
+        let pivotIndex, score=Infinity;
+        for(const [index,i] of remaining.entries()) {
+          const cost=positiveCounts[i]*negativeCounts[i];
+          if(cost<score) {pivotIndex=index;score=cost;}
         }
         if(score>lim.left) {lim.left=0;return null;}
         if(clauses.length>1100) return null;
-        remaining.splice(remaining.indexOf(pivot),1);
-        const bit=bits.get(pivot), pos=[],neg=[], kept=[];
+        const [id]=remaining.splice(pivotIndex,1), pivot=vars[id];
+        const bit=cellBits[id], pos=[],neg=[], kept=[];
         for(const clause of clauses) {
           if(clause.pos&bit) pos.push(clause);
           else if(clause.neg&bit) neg.push(clause);
@@ -165,7 +175,7 @@ function makeProofTechniques({range,random,split,equivalentGroups}) {
           if(pos&neg) continue;
           const mask=pos|neg;
           const unit=mask!==0n && (mask&(mask-1n))===0n;
-          if(unit && (target===undefined || mask===bits.get(target))) {
+          if(unit && (target===undefined || mask===cellBits[cellIds.get(target)])) {
             return {pos,neg,pivot,a,b,depth:1+Math.max(a.depth,b.depth)};
           }
           if(mask===0n || kept.some(c=>(c.pos&pos)===c.pos && (c.neg&neg)===c.neg)) continue;
@@ -173,11 +183,11 @@ function makeProofTechniques({range,random,split,equivalentGroups}) {
             const c=kept[i];
             if((c.pos&pos)===pos && (c.neg&neg)===neg) kept.splice(i,1);
           }
-          kept.push({pos,neg,pivot,a,b,depth:1+Math.max(a.depth,b.depth)});
+          kept.push({pos,neg,posIds:indices(pos),negIds:indices(neg),pivot,a,b,depth:1+Math.max(a.depth,b.depth)});
         }
         clauses=kept;
       }
-      const bit=bits.get(protect);
+      const bit=cellBits[cellIds.get(protect)];
       return clauses.find(c=>(c.pos|c.neg)===bit)??null;
     }
     const order=target===undefined?[undefined,...vars]:[target];

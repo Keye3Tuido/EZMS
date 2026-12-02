@@ -10,7 +10,7 @@
   const viewport = $('gameViewport');
   const fullscreen = makeGameFullscreen(viewport, $('fullscreenToggle'), $('fullscreenStatus'));
   const feedback = makeGameFeedback($('soundToggle'));
-  const fields = ['width', 'height', 'minAverage', 'minMultiPercent', 'minPeakClues'];
+  const fields = ['width', 'height', 'levelNormal', 'levelHard', 'levelExtreme'];
   let game;
   let editing=false;
   const proofTargets=new WeakMap(), proofRows=new WeakMap();
@@ -40,6 +40,8 @@
     const draftMinesValid=canUseDraftTotal(), draftTotals=editor.totals;
     $('gameMode').disabled=$('editMode').disabled=locked;
     $('board').setAttribute('aria-busy',String(busy));
+    // 搜索中和预览候选时棋盘灰白，表示不可游玩。
+    $('board').classList.toggle('inactive',searching || !!game?.preview);
     generationView.controls({searching,busy,auto,candidate:generation.candidate});
     editorView.controls({game,editing,locked,hasParkedGame:!!editorModel.parkedGame,draftMinesValid,draftTotals});
     seedView.controls({game,locked,draftMinesValid,draftTotals});
@@ -94,7 +96,7 @@
     boardView.renderProof(game,proof.highlight,proof.selectionClues,options);
   }
 
-  function ready() { return !editing && game?.state === 'playing' && !generation.searching; }
+  function ready() { return !editing && game?.state === 'playing' && !game.preview && !generation.searching; }
   function element(tag, className, text) {
     const node = document.createElement(tag);
     node.className = className;
@@ -148,7 +150,6 @@
   document.addEventListener('keydown',e=>{
     if(e.key!=='Escape' || e.defaultPrevented || $('seedDialog').open) return;
     if(!$('proofPane').inert) closeProof();
-    else if(!$('difficultyOptions').inert) {setDifficultyOpen(false);$('difficultyToggle').focus({preventScroll:true});}
     else if(!$('reasonFlower').inert) showReason(false,true);
     else if(!$('selectionFlower').inert) {setRadial('selection',false);$('selectionMenu').focus({preventScroll:true});}
     else if(!$('markFlower').inert || input.writing) {input.close();$('markMenu').focus({preventScroll:true});}
@@ -160,9 +161,9 @@
     canUseDraftTotal:()=>editor.canUseDraftTotal(),getDraftTotals:()=>editor.totals,
     calculateDraftTotals:g=>editor.calculateDraftTotals(g),showVerification:previous=>proof.showVerification(previous),controls,openWorker:openGameWorker,makeWorkerCode:makeVerificationWorkerCode});
   const {scheduleVerification,verificationSummary}=verification;
-  const {generation,showDifficultyDefaults,dismissSearchResult,setDifficultyOpen}=makeGenerationFlow({
+  const {generation,dismissSearchResult}=makeGenerationFlow({
     $,engine,readDimensions,getGame,isAuto,isProofVisible,openWorker:openGameWorker,onChange:controls,gameRequests,say,saySearch,
-    document,makePool:makeGenerationController,logicalCores:()=>navigator.hardwareConcurrency,
+    makePool:makeGenerationController,logicalCores:()=>navigator.hardwareConcurrency,
     randomSeed:()=>crypto.getRandomValues(new Uint32Array(1))[0],
     stopAuto:()=>round.stopAuto(),clearHint:()=>proof.clearHint(),render,positionGame,verificationSummary,mount});
   const {prepareGame,verifyDraftExport}=makePositionLoader({ask,format,checkPositionMarks,positionGame,restoreManualMarks,confirmationTargets:engine.confirmationTargets});
@@ -198,7 +199,6 @@
     proof,feedback,boardView,boardOverlays,updateOperationCard,historyControls:input.history,controls,render,say,dismissSearchResult,
     scheduleVerification,clearSelection,discardOpenedMarks,resetDraftTotals,prepareGame,mount,coord});
   const {stopAuto,batchControls,updateSolveControl,showMarks}=round;
-  showDifficultyDefaults();
   setInterval(time,250);
   controls();
 })();

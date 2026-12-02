@@ -26,5 +26,6 @@ files:
   purpose: 优先返回当前盘面判定，再计算数字草稿的可行雷图和整局无猜验证
 - name: verification.js
   purpose: 调度当前盘面和开局的验证，按盘面共享后台最少线索搜索，关闭面板或重试时保留最佳方案
+  details: 当前盘面的精确摘要优先于迟到的初查。整局指标和可行雷图独立接收。
 - name: window-layout.js
   purpose: 计算推导窗正文尺寸和关闭按钮避让

@@ -5,7 +5,7 @@ files:
 - name: apk-release.test.py
   purpose: 模拟线上 APK 与发布记录，核验网页独立部署、APK 复用以及旧任务重跑保护
 - name: engine.test.cjs
-  purpose: 检验区域传递、小盘穷举、线索图拼接、开格、最少线索证明、手动批次、红蓝标记历史与笔迹路径
+  purpose: 检验区域传递、小盘穷举、连通开局、从单点长出多盖格三线索交汇和闭环的高峰候选、融合抽样、拓扑降序与删边、三和四线索接缝的局部总雷数、错位三集合与多种接触共存、开格、最少线索证明和宽边界余局统计、手动批次、红蓝标记历史与笔迹路径
   depends_on:
   - target: engine/index.js
     reason: 核验游戏规则、生成、推理和选区可能雷数
@@ -27,6 +27,11 @@ files:
   depends_on:
   - target: shell/fullscreen.js
     reason: 核验全屏控制器对浏览器事件和能力差异的处理
+- name: junction-table.test.cjs
+  purpose: 核验集合摆法表与枚举脚本一致、各集合摆法数量、按区域分析与逐格穷举的结论一致，以及交换方向不改变模块内数字
+  depends_on:
+  - target: scripts/build-junction-table.cjs
+    reason: 重新枚举并比对生成结果
 - name: model.test.cjs
   purpose: 脱离浏览器核验回合准备及提交和数字草稿尺寸变换
   depends_on:

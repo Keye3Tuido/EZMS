@@ -57,9 +57,16 @@ dialog::backdrop { background: #192d4866; }
 .dialog-actions { justify-content: flex-end; }
 dialog textarea { width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 5px; resize: vertical; font: 13px/1.5 monospace; overflow-wrap: anywhere; }
 dialog .status { margin: 7px 0; }
-.advanced { grid-column: 1 / -1; font-size: 13px; color: var(--muted); }
-.advanced div { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; margin-top: 8px; }
-.settings-note { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+.level-switch { display: flex; align-items: center; gap: 2px; margin: 0; padding: 3px; border: 0; border-radius: 8px; background: var(--action-tint); font-size: 13px; }
+.level-switch legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.level-switch label { display: flex; align-items: center; min-height: 30px; padding: 0 10px; border: 1px solid transparent; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+.level-switch input { position: absolute; opacity: 0; pointer-events: none; }
+.level-switch label { --level: var(--green); color: var(--level); font-weight: 600; }
+.level-switch label:has(#levelHard) { --level: var(--red); }
+.level-switch label:has(#levelExtreme) { --level: #6a3aa2; }
+.level-switch label:has(input:checked) { color: #fff; background: var(--level); border-color: var(--level); }
+.level-switch label:has(input:focus-visible) { outline: 2px solid var(--action); outline-offset: 1px; }
+.level-switch label:has(input:disabled) { cursor: default; opacity: .6; }
 .status { min-height: 1.5em; color: var(--muted); font-size: 13px; margin: 12px 0; overflow-wrap: anywhere; }
 .status[data-tone="success"] { color: var(--green); }
 .status[data-tone="error"] { color: var(--red); }

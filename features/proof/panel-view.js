@@ -16,11 +16,15 @@ function makeReasonView({$,element,format,chip,steps,prepareShortestSteps,region
     $('currentSafe').textContent=count(current?.safe);
     $('currentMines').textContent=count(current?.mines);
     $('currentClueLabel').textContent=selectedClues===undefined?'本步最少线索':'所示步骤最少线索';
-    $('currentClues').textContent=clueCount??'—';
-    $('averageClues').textContent=verification?.averageClues?.toFixed(2)??'—';
-    $('peakClues').textContent=wholeGame?.peakClues??'—';
+    // 最少线索未能证出时显示已证下界。
+    const bound=(value,atLeast)=>value==null?'—':atLeast?`≥ ${value}`:value;
+    $('currentClues').textContent=clueCount??bound(current?.cluesAtLeast,true);
+    $('averageClues').textContent=bound(verification?.averageClues?.toFixed(2),verification?.atLeast?.averageClues);
+    $('peakClues').textContent=bound(wholeGame?.peakClues,wholeGame?.atLeast?.clues);
     const ratio=wholeGame?.multiClueRatio;
     $('multiClueRatio').textContent=ratio==null?'—':`${Number((ratio*100).toFixed(2))}%`;
+    $('multiSets').textContent=wholeGame?.multiSets??'—';
+    $('multiSteps').textContent=wholeGame?.multiSteps??'—';
     $('expandPosition').hidden=current?.status!=='blocked' || !!(game.numbers && !game.witness);
     const check=$('verificationStatus');
     const showCheck=game && !['finished','invalid','invalid-total','invalid-digits','total-budget','total-error','no-safe-cell'].includes(current?.status);

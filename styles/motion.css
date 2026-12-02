@@ -52,21 +52,21 @@ input, select { transition: border-color var(--control-time) ease, background-co
 .layout { transition: grid-template-columns var(--panel-time) var(--glide); }
 .reason-fold { overflow: clip; }
 .reason-collapsed .reason-slot { min-height: 37px; }
-:is(.reason-status, .proof-pane, #openReasonPanel, #difficultyOptions) {
+:is(.reason-status, .proof-pane, #openReasonPanel) {
   transition: opacity var(--panel-time) var(--glide), translate var(--panel-time) var(--glide),
     visibility var(--panel-time) step-end;
 }
-:is(.reason-status, .proof-pane, #openReasonPanel, #difficultyOptions):not([inert]) {
+:is(.reason-status, .proof-pane, #openReasonPanel):not([inert]) {
   transition-timing-function: var(--glide), var(--glide), step-start;
 }
-:is(.reason-status, .proof-pane, #openReasonPanel, #difficultyOptions)[inert] {
+:is(.reason-status, .proof-pane, #openReasonPanel)[inert] {
   opacity: 0;
   translate: 0 5px;
   visibility: hidden;
   pointer-events: none;
 }
 #gameViewport > .proof-pane { translate: none; transition-property: opacity, visibility; }
-[data-collapse-reason] .icon, #openReasonPanel .icon, #difficultyToggle .icon {
+[data-collapse-reason] .icon, #openReasonPanel .icon {
   transition: rotate var(--panel-time) var(--glide);
 }
 
