@@ -109,34 +109,61 @@ function analyzeModule({owners,regions}) {
   return {cells,summary,scenarios:[...scenarios.values()]};
 }
 
-// 模块的接口规则：区域雷数向量 c 满足 A·c=n（A 为数字覆盖区域的 0/1 矩阵）。
-// 不改变任何数字的调整方向构成 A 的零空间，每个基向量是一条「交换规则」：
-// 系数为正的区域加雷、为负的区域减等量的雷，各数字保持不变。取值组钉死与否取决于这些方向在容量内能否移动。
-function exchangeRules({owners,regions}) {
-  const rows=owners.map((_,i)=>regions.map(({owners:o})=>Number(o.includes(i))));
-  const n=regions.length, pivots=[], m=rows.map(r=>r.slice());
-  let rank=0;
-  for(let col=0;col<n && rank<m.length;col++) {
-    const pick=m.findIndex((row,i)=>i>=rank && row[col]!==0);
-    if(pick<0) continue;
-    [m[rank],m[pick]]=[m[pick],m[rank]];
-    for(let i=0;i<m.length;i++) if(i!==rank && m[i][col]!==0) {
-      const f=m[i][col], g=m[rank][col];
-      m[i]=m[i].map((v,j)=>v*g-m[rank][j]*f);
+// 主元区域：取共同覆盖格 c，数字 p 的主元是格 c+2(p−c) 所在区域。
+// 定理 4（docs/junction-theory.md）：这 k 列构成的子矩阵行列式为 ±1，因此 k 条数字线性无关，
+// 主元区域的雷数由数字和其余（自由）区域的雷数唯一确定且必为整数。
+function pivotRegions({owners,common,regions}) {
+  const [cx,cy]=common[0];
+  return owners.map(([x,y])=>{
+    const cell=[2*x-cx,2*y-cy];
+    return regions.findIndex(({cells})=>cells.some(c=>sameCell(c,cell)));
+  });
+}
+
+function incidence({owners,regions}) {
+  return owners.map((_,i)=>regions.map(({owners:o})=>Number(o.includes(i))));
+}
+
+// 小矩阵的精确求逆，元素为有理数 [分子,分母]。主元子矩阵幺模，结果应全为整数。
+function inverse(matrix) {
+  const n=matrix.length, frac=(a,b=1)=>{const g=gcd(Math.abs(a),Math.abs(b))||1, s=b<0?-1:1;return [s*a/g,s*b/g];};
+  const sub=([a,b],[c,d])=>frac(a*d-c*b,b*d), mul=([a,b],[c,d])=>frac(a*c,b*d), div=([a,b],[c,d])=>frac(a*d,b*c);
+  const m=matrix.map((row,i)=>[...row.map(v=>frac(v)),...row.map((_,j)=>frac(Number(i===j)))]);
+  for(let col=0;col<n;col++) {
+    const pick=m.findIndex((row,i)=>i>=col && row[col][0]!==0);
+    if(pick<0) return;
+    [m[col],m[pick]]=[m[pick],m[col]];
+    const lead=m[col][col];
+    m[col]=m[col].map(v=>div(v,lead));
+    for(let i=0;i<n;i++) if(i!==col && m[i][col][0]!==0) {
+      const f=m[i][col];
+      m[i]=m[i].map((v,j)=>sub(v,mul(f,m[col][j])));
     }
-    pivots.push(col);
-    rank++;
   }
-  const rules=[];
-  for(let free=0;free<n;free++) if(!pivots.includes(free)) {
+  return m.map(row=>row.slice(n).map(([a,b])=>{if(b!==1) throw Error('主元子矩阵不是幺模矩阵');return a;}));
+}
+
+// 交换规则：每个自由区域 f 对应 e_f − B⁻¹A_f。它们是零空间整数格的一组基，
+// 任何不改变模块内数字的整数调整都是它们的整数组合。
+function exchangeRules(layout) {
+  const A=incidence(layout), pivots=pivotRegions(layout), n=layout.regions.length;
+  const Binv=inverse(A.map(row=>pivots.map(j=>row[j])));
+  const free=[...Array(n).keys()].filter(j=>!pivots.includes(j));
+  const rules=free.map(f=>{
     const v=Array(n).fill(0);
-    const l=pivots.reduce((acc,col,i)=>acc*Math.abs(m[i][col])/gcd(acc,Math.abs(m[i][col])),1);
-    v[free]=l;
-    for(const [i,col] of pivots.entries()) v[col]=-m[i][free]*l/m[i][col];
-    const d=v.reduce((a,b)=>gcd(a,Math.abs(b)),0);
-    rules.push(v.map(x=>x/d));
-  }
-  return {rank,freedom:n-rank,rules};
+    v[f]=1;
+    for(const [i,j] of pivots.entries()) v[j]=-Binv[i].reduce((sum,b,r)=>sum+b*A[r][f],0);
+    return v;
+  });
+  return {pivots,free,Binv,freedom:free.length,rules};
+}
+
+// 接口判据：给定数字和自由区域雷数，主元区域雷数唯一。模块可行当且仅当它们都落在 0 到格数之间。
+function pivotCounts(layout,values,freeCounts) {
+  const {pivots,free,Binv}=exchangeRules(layout), A=incidence(layout);
+  const rest=values.map((n,i)=>n-free.reduce((sum,f,j)=>sum+A[i][f]*freeCounts[j],0));
+  const counts=pivots.map((_,i)=>Binv[i].reduce((sum,b,r)=>sum+b*rest[r],0));
+  return {counts,feasible:counts.every((c,i)=>c>=0 && c<=layout.regions[pivots[i]].size)};
 }
 
 function gcd(a,b) {
@@ -147,9 +174,11 @@ function gcd(a,b) {
 function tableSource(layouts) {
   const rows=layouts.map(({k,owners,common,regions,touching})=>{
     const {summary}=analyzeModule({owners,regions});
-    const {freedom,rules}=exchangeRules({owners,regions});
+    const {pivots,freedom,rules}=exchangeRules({owners,common,regions});
+    // 延迟加载：零件分析依赖本文件导出的关联矩阵。
+    const parts=require('./junction-parts.cjs').partSummary({owners,regions});
     return `  {k:${k},owners:${JSON.stringify(owners)},common:${JSON.stringify(common)},touching:${touching},freedom:${freedom},`+
-      `exchanges:${JSON.stringify(rules)},`+
+      `pivots:${JSON.stringify(pivots)},exchanges:${JSON.stringify(rules)},parts:${JSON.stringify(parts)},`+
       `regions:${JSON.stringify(regions.map(({owners,size})=>({owners,size})))},`+
       `scenarios:${JSON.stringify(summary)}}`;
   });
@@ -157,8 +186,12 @@ function tableSource(layouts) {
     `// 由 scripts/build-junction-table.cjs 生成，请勿手改。\n`+
     `// 每项是一种 k 集合的数字摆法（已按平移、旋转、镜像归并）：owners 为数字坐标，common 为 k 个数字的共同覆盖格，\n`+
     `// regions 为模块内按覆盖数字分组的集合区域，scenarios 统计各组数字取值下格子被钉死（pinned）、部分钉死（partial）\n`+
-    `// 和全部可接（open）的取值组数。freedom 为不改变任何数字的独立调整方向数，exchanges 列出这些方向：\n`+
-    `// 系数为正的区域加雷、为负的区域减雷，各数字不变，顺序与 regions 相同。\n`+
+    `// 和全部可接（open）的取值组数。pivots 为各数字的主元区域，其子矩阵幺模；freedom 为自由区域数；\n`+
+    `// exchanges 为零空间整数格基，每条对应一个自由区域：系数为正的区域加雷、为负的减雷，各数字不变。\n`+
+    `// parts 为模块单独存在时的封闭零件统计（定理 15）：unimodular 表示关联矩阵全幺模，sealed 为存在\n`+
+    `// 全部 k 条线索才能钉死之格的取值组数，cells 为这样的（取值，区域）对数，hub 为其中目标在 k 集合区域的，\n`+
+    `// complex 为不能用 ±1 交替加减得到的，complexHub 为两者兼有的；complex 按定理 22 再分为 weighted（加权线性推导）\n`+
+    `// 与 integer（整数推导），weightedHub 为目标在 k 集合区域的加权线性推导。定理与证明见 docs/junction-theory.md。\n`+
     `const junctionTable=[\n${rows.join(',\n')}\n];\n\n`+
     `if(typeof module!=='undefined') module.exports=junctionTable;\n`;
 }
@@ -185,4 +218,4 @@ if(require.main===module) {
   }
 }
 
-module.exports={enumerateJunctions,moduleOf,analyzeModule,exchangeRules,tableSource,tableFile};
+module.exports={enumerateJunctions,moduleOf,analyzeModule,incidence,pivotRegions,exchangeRules,pivotCounts,tableSource,tableFile};

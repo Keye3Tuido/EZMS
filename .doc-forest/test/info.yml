@@ -32,6 +32,15 @@ files:
   depends_on:
   - target: scripts/build-junction-table.cjs
     reason: 重新枚举并比对生成结果
+- name: junction-theory.test.cjs
+  purpose: 对集合摆法定理做证伪检验：独立枚举摆法、全部 255 个子集的幺模主元与交换基、接口判据，随机小盘上的区域结构、单调性和最少线索判据，二部结构下不计与计入总雷数的判据与逐格穷举的对比，封闭零件嵌入棋盘后的最少线索数，同轮已知格不增线索、跨轮新数字必需，全幺模结构的钉死判据、证书与 ±1 定理、外部区域补偿，证书规划的最优值与推导层次，冲突集对偶、零件内精确计数、推导层次的不变性，两组线索的边界合成与计入总雷数的合成，边界取值集合无空洞与帕累托摘要，内部雷数之和的间隔与区间摘要及棋盘反例，同轮顺序无关的线索数下界、瓶颈值、阈值闭包与分量局部性，几何可实现的必要条件与逐条放置的完备性，放置的平移复用、计入总雷数的分量摘要，链式分段放置的计数与抽样，引擎推导技巧与推导层次的对应，以及任意带宽的分段放置
+  depends_on:
+  - target: scripts/build-junction-table.cjs
+    reason: 复用模块分析和主元计算
+  - target: scripts/junction-flow.cjs
+    reason: 核验可达性判据
+  - target: engine/index.js
+    reason: 提供八邻域
 - name: model.test.cjs
   purpose: 脱离浏览器核验回合准备及提交和数字草稿尺寸变换
   depends_on:

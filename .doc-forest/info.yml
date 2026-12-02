@@ -32,6 +32,7 @@ directories:
 - name: android
   recurse: false
 - name: board
+- name: docs
 - name: engine
 - name: features
 - name: guide-media

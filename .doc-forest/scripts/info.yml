@@ -5,10 +5,22 @@ files:
 - name: android-version-name.sh
   purpose: 使用 Git 标签记录各 APK 版本系列的构建起点，并计算显示版本的第三位
 - name: build-junction-table.cjs
-  purpose: 枚举 1～8 集合的全部数字摆法，分析每个摆法作为独立模块的钉死、部分钉死、全可接取值和交换方向，生成 engine/junction-table.js
+  purpose: 枚举 1～8 集合的全部数字摆法，分析每个摆法作为独立模块的钉死、部分钉死、全可接取值、幺模主元和整数交换基，生成 engine/junction-table.js
   details: --check 校验表与枚举一致，--report 打印各模块统计。
 - name: build-site.sh
   purpose: 生成 GitHub Pages 发布目录，发布按版本命名的签名 APK 和兼容下载入口
+- name: junction-flow.cjs
+  purpose: 二部结构下按残量图可达性计算钉死结论和最少线索数，计入总雷数时用最小割
+  details: 二部结构指每个区域至多两个拥有者且线索图为二部图，依据 docs/junction-theory.md 的定理 9～13。
+- name: junction-lp.cjs
+  purpose: 用两阶段单纯形求解推导证书规划，给出全幺模结构的最少线索数和一个 ±1 推导
+  details: 依据 docs/junction-theory.md 的定理 21、22；在一般结构中，规划解的支撑给出最少线索数的上界。
+- name: junction-parts.cjs
+  purpose: 枚举每种摆法单独存在时的封闭零件，判断关联矩阵是否全幺模，并把零件按 ±1、加权线性和整数推导分层
+  details: 依据 docs/junction-theory.md 的定理 15、16、22、25，结果写入摆法表的 parts 字段。
+- name: junction-place.cjs
+  purpose: 把抽象区域结构逐条放到棋盘上，枚举全部实现该结构的放置
+  details: 按共有图的广度优先顺序在父线索 2 格内取位，按拥有关系和邻域容量守恒剪枝，依据 docs/junction-theory.md 的定理 39～43；chainPlacements 按定理 45、46、47 对带宽为 r 的分段做无回溯计数与均匀抽样。
 - name: plan-apk-release.py
   purpose: 对比已发布 APK 的 Android 来源，验证复用文件，并在部署前核对 GitHub 上的 main 最新提交与线上 APK 版本
 - name: stamp-site-release.py
