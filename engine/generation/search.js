@@ -30,7 +30,10 @@ function makeGenerationSearch(deps) {
       {multi:4*multi,peak:target.peak>standard.minPeakClues?.75:0} : null;
     const min=Math.max(1,Math.ceil(ns.length*.16)), max=Math.max(min,Math.floor(ns.length*.28));
     const densePeak=(Math.floor(p.w/2)+1)*Math.floor(p.h/2);
-    const searchDense=p.w===10 && p.h===10 && target.peak>=18;
+    // 困难、极难档在边长 6～10 的棋盘上也走密排搜索：实测单步多集合数、峰值和多线索回合都明显更高；
+    // 更大的棋盘密排开局占用搜索时间，结果反而变差，保持原路线。
+    const denseLevel=(p.level==='hard' || p.level==='extreme') && Math.min(p.w,p.h)>=6 && Math.max(p.w,p.h)<=10;
+    const searchDense=(p.w===10 && p.h===10 || denseLevel) && target.peak>=18;
     const denseSearch=searchDense ? denseOpeningSearch(p,ns,near??=nearbyClues(ns),seed^0x53ce,densePeak,target.peak,target.multiPercent) : null;
     const denseVariations=searchDense ? denseOpeningSearch(p,ns,near,seed^0xd8f1,densePeak,target.peak,target.multiPercent,false) : null;
     const compactSearch=p.w===5 && p.h===5 && target.peak>=10 ? compactCancellation(p,ns,seed,growWithin,near??=nearbyClues(ns),

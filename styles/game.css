@@ -9,6 +9,11 @@
   .board-head { gap: 4px; padding-left: 7px; }
   .board-head strong { font-size: 13px; }
   .counter { min-width: 42px; }
+  /* 窄屏游戏中标题行不换行：棋盘规格过长时截断，重开按钮保持在行尾。 */
+  .board-head:not(:has(#editTools:not([hidden]))) { flex-wrap: nowrap; }
+  .board-head:not(:has(#editTools:not([hidden]))) .board-title { min-width: 0; overflow: hidden; white-space: nowrap; }
+  .board-head:not(:has(#editTools:not([hidden]))) .board-title strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .board-head:not(:has(#editTools:not([hidden]))) > :not(.board-title) { flex-shrink: 0; }
 }
 
 .layout { --stage: max(240px, calc(100dvh - 315px)); }
@@ -483,17 +488,3 @@ input, select { background: #fcfcfe; }
     #cfe3ff;
   box-shadow: inset 0 0 0 1px #ffffffbd, 0 0 0 3px #2466cf38;
 }
-.board-proof :is(.positive,.selection-positive) { fill: #a975e9; fill-opacity: .38; }
-.board-proof :is(.negative,.selection-negative) { fill: #f1ce46; fill-opacity: .44; }
-.board-proof :is(.positive-shade,.selection-positive-shade) { fill: #7b35c2; }
-.board-proof :is(.negative-shade,.selection-negative-shade) { fill: #a87909; }
-.board-proof .element-shade { fill: #2466cf; }
-.board-proof .cancelled { fill: #8799a6; fill-opacity: .32; }
-.board-proof .element { fill: #91c0ff; fill-opacity: .52; }
-.board-proof .element-hatch { fill: url(#proof-hatch); }
-#proof-hatch rect { fill: #168971; fill-opacity: .36; }
-.board-proof .boundary { fill: none; stroke-width: max(1.25px, calc(var(--tile) * .036)); }
-.board-proof .boundary:is(.positive,.selection-positive) { stroke: #7b35c2; }
-.board-proof .boundary:is(.negative,.selection-negative) { stroke: #a87909; }
-.board-proof .boundary.cancelled { stroke: #697781; stroke-opacity: .78; }
-.board-proof .boundary.element { stroke: #2466cf; }

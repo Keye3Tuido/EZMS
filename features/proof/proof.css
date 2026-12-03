@@ -1,3 +1,18 @@
+/* 推导覆盖层颜色（棋盘内的填充与描边）。 */
+.board-proof :is(.positive,.selection-positive) { fill: #a975e9; fill-opacity: .38; }
+.board-proof :is(.negative,.selection-negative) { fill: #f1ce46; fill-opacity: .44; }
+.board-proof :is(.positive-shade,.selection-positive-shade) { fill: #7b35c2; }
+.board-proof :is(.negative-shade,.selection-negative-shade) { fill: #a87909; }
+.board-proof .element-shade { fill: #2466cf; }
+.board-proof .cancelled { fill: #8799a6; fill-opacity: .32; }
+.board-proof .element { fill: #91c0ff; fill-opacity: .52; }
+.board-proof .element-hatch { fill: url(#proof-hatch); }
+#proof-hatch rect { fill: #168971; fill-opacity: .36; }
+.board-proof .boundary { fill: none; stroke-width: max(1.25px, calc(var(--tile) * .036)); }
+.board-proof .boundary:is(.positive,.selection-positive) { stroke: #7b35c2; }
+.board-proof .boundary:is(.negative,.selection-negative) { stroke: #a87909; }
+.board-proof .boundary.cancelled { stroke: #697781; stroke-opacity: .78; }
+.board-proof .boundary.element { stroke: #2466cf; }
 .proof { margin-top: 12px; min-width: 0; font-size: 13px; }
 .proof-card { overflow: hidden; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; }
 .proof-top { padding: 12px 14px; background: #edf1ee; }
