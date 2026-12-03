@@ -46,8 +46,11 @@ function makeGenerationSearch(deps) {
       target.multiPercent===defaults.minMultiPercent && target.peak===defaults.minPeakClues;
     const growLarge=Math.min(p.w,p.h)>=8 && target.peak>=10 && !searchDense;
     const junctionPeak=growLarge && target.peak>densePeak;
-    const firstPeak=Math.min(36,densePeak,target.peak);
     const largeTopology=usesLargeTopology(p,target.peak);
+    // 极难档 junctionPeak 路径：用 ⌊area×0.185⌋ 替代 densePeak 作为首轮规模上限，
+    // 直接从实际可行范围出发，避免在 preserveCancellation 必然失败的高密度规模上浪费轮次。
+    // 11×11: densePeak=30→22；12×12: densePeak=42→26；16×16: min(36,47)=36（不变）。
+    const firstPeak=junctionPeak&&!largeTopology?Math.min(36,Math.floor(ns.length*.185),target.peak):Math.min(36,densePeak,target.peak);
     const topologyStart=Math.min(56,densePeak,target.peak);
     const widerTopologyStart=Math.min(64,densePeak,target.peak);
     let downsizing=0, topologyDownsizing=2, widerTopologyDownsizing=2;
@@ -174,12 +177,14 @@ function makeGenerationSearch(deps) {
       if(junctionPeak) {
         const placeTopology=largeTopology && k>1;
         const offset=[0,-2,2,-4,0,4][(k-1)%6];
-        const mineCounts=Array.from({length:12},(_,attempt)=>
-          p.mines??Math.round(area*(attempt<8?.32:.24+dense(13)/100)));
+        // 极难档非大拓扑路径适度加大布局样本量（12→16），在轮耗时与拓扑多样性间取平衡。
+        const nMine=12, denseShare=Math.floor(nMine*2/3);
+        const mineCounts=Array.from({length:nMine},(_,attempt)=>
+          p.mines??Math.round(area*(attempt<denseShare?.32:.24+dense(13)/100)));
         function tryScale(baseScale,grow,adaptMines=false) {
           const scale=Math.max(baseScale,session.closest?.report.clues??0);
           const count=Math.min(target.peak,Math.max(6,scale+offset));
-          let extensionBudget=16;
+          let extensionBudget=p.level==='extreme'?24:16;
           const trials=[];
           for(const [attempt,growthMines] of mineCounts.entries()) {
             const shapeId=id^Math.imul(attempt+1,0x9e3779b9);
@@ -188,7 +193,8 @@ function makeGenerationSearch(deps) {
             const graph=growth.extraEdges==null ? topologyOf(ns,growth.givens) : growth;
             if(graph.components!=null && graph.components!==1) continue;
             const {extraEdges}=graph;
-            trials.push({shapeId,growthMines,growth,extraEdges});
+            const multiRegions=graph.regions?[...graph.regions.values()].filter(({owners})=>owners.length>=3).length:0;
+            trials.push({shapeId,growthMines,growth,extraEdges,multiRegions});
           }
           const {ordered,minimum}=topologyTrials(trials,target.multiPercent);
           // 同一批先走较密的图。合法的删边变体与其余实际布局共用下降顺序。
@@ -197,14 +203,14 @@ function makeGenerationSearch(deps) {
             for(const growth of reduceTopology(ns,densest.growth,densest.shapeId,minimum)) {
               ordered.push({...densest,growth,extraEdges:growth.extraEdges});
             }
-            ordered.sort((a,b)=>b.extraEdges-a.extraEdges);
+            ordered.sort((a,b)=>b.extraEdges-a.extraEdges||(p.level==='extreme'&&!placeTopology?(b.multiRegions??0)-(a.multiRegions??0):0));
           }
           for(const {shapeId,growthMines,growth} of ordered) {
             const [start]=finishGrowth(p,ns,shapeId,growthMines,growth,adaptMines && count>=56);
             if(!start) continue;
             const draw=random(shapeId^0x139e);
             const growable=count>=15 ? growthSafeCells(start) : [];
-            for(const board of shapedCompletions(p,ns,start.mines,start,shapeId,4)) {
+            for(const board of shapedCompletions(p,ns,start.mines,start,shapeId,p.level==='extreme'?2:4)) {
               if(duplicate(board)) continue;
               session.constructed++;
               const report=certify(board,k);

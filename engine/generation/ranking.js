@@ -67,7 +67,8 @@ function makeGenerationRanking(deps) {
       const priority=comparePriority(a.report,b.report);
       if(priority) return priority;
       if(a.report.clues===b.report.clues && a.report.clues<target.peak) {
-        const order=highTopology ? exactCount(b.board)-exactCount(a.board) : intersections(b.board)-intersections(a.board);
+        // 极难档 multiSets 同分时用 exactSharedRegions 细化拓扑选择，不限于大棋盘。
+        const order=(highTopology||p.level==='extreme') ? exactCount(b.board)-exactCount(a.board) : intersections(b.board)-intersections(a.board);
         if(order) return order;
       }
       return compareClosest(a.report,b.report);

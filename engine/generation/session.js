@@ -85,9 +85,9 @@ function makeGenerationSession(deps) {
     function improveSeamRounds(tried) {
       if(!seamAnchor || seamAnchor.report.clues<(closest?.report.clues??0)) return;
       seamContinuation??=extendContinuations(p,seamAnchor.board,seed^tried,seamAnchor.report.clues,
-        board=>seen.has(layoutKey(board)),({report})=>report.advancedDensity+report.averageClues/100);
+        board=>seen.has(layoutKey(board)),({report})=>report.advancedDensity+report.averageClues/100+(report.multiSets??0)*.05);
       const active=seamContinuation;
-      for(let i=0;i<6 && seamContinuation===active;i++) {
+      for(let i=0;i<(p.level==='extreme'?12:6) && seamContinuation===active;i++) {
         const {value,done}=active.next();
         if(done) {seamAnchor=seamContinuation=undefined;return;}
         if(!value || !fits(value.report) && closest && compareClosest(value.report,closest.report)>=0) continue;
