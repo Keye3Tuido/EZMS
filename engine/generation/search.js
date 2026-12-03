@@ -177,7 +177,7 @@ function makeGenerationSearch(deps) {
       if(junctionPeak) {
         const placeTopology=largeTopology && k>1;
         const offset=[0,-2,2,-4,0,4][(k-1)%6];
-        // 极难档非大拓扑路径适度加大布局样本量（12→16），在轮耗时与拓扑多样性间取平衡。
+        // 极难档非大拓扑路径布局样本量固定 12，denseShare 为前 2/3 高密度段。
         const nMine=12, denseShare=Math.floor(nMine*2/3);
         const mineCounts=Array.from({length:nMine},(_,attempt)=>
           p.mines??Math.round(area*(attempt<denseShare?.32:.24+dense(13)/100)));
@@ -271,6 +271,29 @@ function makeGenerationSearch(deps) {
           if(wider) {yield wider;return;}
           if(session.constructed===beforeWider) {
             widerTopologyDownsizing=Math.min(widerTopologyStart-topologyStart,widerTopologyDownsizing+2);
+          }
+        }
+        // 密排结构开局（定理 45 的网格布局）：三向交汇数远超随机生长（11×11 上 19-23 vs 4）。
+        // 两次 ⌊area×0.17⌋（主密度：正方形与近正方形矩形的认证甜点）+ 一次 ⌊area×0.14⌋
+        // （低密度：偏长矩形 10×15/13×11 的认证甜点）。两个面积比例覆盖任意矩形的可行域，
+        // 不需要逐尺寸调参；宽高互换的矩形自然得到相同处理。
+        // 窄边 ≥16 的棋盘密排认证率趋零，交回随机生长路径。
+        // mines 从 denseStart 自身的已配雷数加自由格比例推算，保证 shapedCompletions 有剩余可放。
+        if((p.level==='extreme' || p.level==='hard') && !placeTopology && Math.min(p.w,p.h)<16) {
+          const denseCounts=[Math.floor(ns.length*.17),Math.floor(ns.length*.17),Math.floor(ns.length*.14)];
+          for(let attempt=0;attempt<3;attempt++) {
+            const denseCount=denseCounts[attempt];
+            const denseStart=seedLargeOpening(p,ns,id^Math.imul(attempt+1,0x51ed),denseCount,attempt%2===0,attempt%4>1);
+            if(!denseStart) continue;
+            const graph=topologyOf(ns,denseStart.givens);
+            if(graph.components!==1) continue;
+            let free=0,placed=0;
+            for(const v of denseStart.map){if(v<0)free++;else if(v===1)placed++;}
+            if(free<5) continue;
+            const denseMines=placed+Math.max(1,Math.round(free*.38));
+            if(denseMines>=ns.length-denseCount) continue;
+            const denseResult=evaluateShaped(denseStart,denseMines,2,undefined,0);
+            if(denseResult) {yield denseResult;return;}
           }
         }
         const joined=improveSeamRounds(k);

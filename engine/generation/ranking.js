@@ -24,9 +24,10 @@ function makeGenerationRanking(deps) {
   }
 
   // 三档难度依次衡量普通推理、长推理和复杂交汇推理：普通先比多线索推理回合数，再依次比多线索推理占比、平均线索数、峰值线索数；
-  // 困难依次比峰值线索数、单步多集合数、多线索推理回合数，极难依次比单步多集合数、峰值线索数、多线索推理回合数。
+  // 困难依次比峰值线索数、单步多集合数、多线索推理回合数；极难先比多线索推理步数（每次单步=一次最少线索推理，
+  // 计用到 ≥3 条线索的步数），再比单步多集合数、峰值线索数。
   const levelOrders={normal:['multiSteps','advancedDensity','averageClues','clues'],hard:['clues','multiSets','multiSteps'],
-    extreme:['multiSets','clues','multiSteps']};
+    extreme:['multiSteps','multiSets','clues']};
 
   function levelTargets({w,h,level}) {
     // 困难和极难把峰值目标设为棋盘上限，搜索沿高峰路径持续改进候选。
