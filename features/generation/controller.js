@@ -9,17 +9,26 @@ function makeGenerationFlow({$,engine,readDimensions,getGame,isAuto,isProofVisib
     }
     if(!$('searchCard').hidden) saySearch('');
   }
-  function generationProgress({tried,passed},report) {
+  // 当前最优候选先报本档比较所用的难度汇总值（docs/difficulty-model.md），再报另一端与难轮数。
+  function difficultyText(report,p) {
+    const a=engine.assessDifficulty(report.stepFacts), n=x=>Number(x.toFixed(2));
+    const sum=`各轮代价和 ${n(a.D1)}`, top=`最难一轮 ${n(a.Dmax)}`;
+    const q=engine.levelExponent(p??{});
+    const parts=p?.level==='hard' ? [`折中难度 ${n(a.at(q))}（q=${n(q)}）`,sum,top] : p?.level==='extreme' ? [top,sum] : [sum,top];
+    return `${parts.join('、')}、难轮 ${a.hardRounds} 轮`;
+  }
+  function generationProgress({tried,passed},report,p) {
     const progress=`已搜索 ${tried} 轮 · ${passed} 局通过技巧验证`;
     if(!report) return progress;
-    // 单步多集合数紧跟峰值线索数。
-    return `${progress}。当前最优：峰值线索 ${report.clues}、单步多集合数 ${report.multiSets??0}、`+
-      `多线索推理回合 ${report.multiSteps??0}、多线索推理占比 ${Number((report.advancedDensity*100).toFixed(2))}%、平均线索 ${Number(report.averageClues.toFixed(2))}。`;
+    return `${progress}。当前最优：${difficultyText(report,p)}；峰值线索 ${report.clues}、单步多集合数 ${report.multiSets??0}。`;
   }
 
   function readSettings() {
     const {w,h}=readDimensions('width','height');
-    return {w,h,level:$('settings').querySelector('input[name="level"]:checked')?.value??'normal'};
+    const level=$('settings').querySelector('input[name="level"]:checked')?.value??'normal';
+    // 困难档的汇总指数 q 每次搜索抽取一次，随设置发给全部线程，候选之间按同一个 q 比较。
+    // 另取随机数，不占用线程种子的抽取次序。
+    return {w,h,level,...(level==='hard'?{q:engine.hardExponent(Math.floor(Math.random()*2**32))}:{})};
   }
 
   function preview(candidate) {
@@ -42,12 +51,12 @@ function makeGenerationFlow({$,engine,readDimensions,getGame,isAuto,isProofVisib
       preview(generation.candidate);
     },
     onProgress(progress,report) {
-      saySearch(generationProgress(progress,report));
+      saySearch(generationProgress(progress,report,generation.candidate?.p));
     },
     onFailure(kind,detail,candidate) {
       const message=kind==='startup' ? '浏览器无法启动生成任务。请用 Edge 或 Chrome 打开本页。' :
         kind==='search' ? `本次生成中止：${detail}` : `生成任务无法运行。${getGame() ? '当前棋局已保留。' : ''}`;
-      if(candidate) saySearch(`${message} ${generationProgress(candidate.progress,candidate.report)}`,'error');
+      if(candidate) saySearch(`${message} ${generationProgress(candidate.progress,candidate.report,candidate.p)}`,'error');
       else saySearch(message,'error');
     },
     onResult:(result,p,tried)=>mountGenerated(result,p,`三项难度达标 · 技巧通关验证通过 · 搜索 ${tried} 轮`)
@@ -86,7 +95,7 @@ function makeGenerationFlow({$,engine,readDimensions,getGame,isAuto,isProofVisib
     if(!generation.candidate) return;
     const candidate=generation.candidate;
     generation.stop();
-    mountGenerated(candidate,candidate.p,`已开局。${generationProgress(candidate.progress,candidate.report)}`);
+    mountGenerated(candidate,candidate.p,`已开局。${generationProgress(candidate.progress,candidate.report,candidate.p)}`);
     $('board').querySelector('[tabindex="0"]')?.focus({preventScroll:true});
   };
   return {generation,dismissSearchResult};

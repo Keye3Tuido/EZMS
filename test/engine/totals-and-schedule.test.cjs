@@ -110,8 +110,10 @@ test('单路和并行生成在辅助线程失效后仍保留原目标',async()=>
     await runInNewContext(`${replacement.code}
 onmessage({data:message});`,{
       message:replacement.message, postMessage(){}, setTimeout, performance,
-      makeMinesEngine:()=>({*generate(settings,_seed,_onCandidate,options) {
+      makeMinesEngine:()=>({*generate({q,...settings},_seed,_onCandidate,options) {
         assert.deepEqual(settings,p);
+        // 困难档每次搜索抽取汇总指数 q∈[1,q*]。
+        assert.ok(q>=1 && q<=3);
         assert.equal(options.originalTarget,true);
         modes.push(options.originalTarget);
         yield {tried:1};
@@ -152,13 +154,15 @@ onmessage({data:message});`,{
 });
 
 
-test('三档难度按各自第一指标比较候选',()=>{
-  const report=(clues,multiSets,multiSteps)=>({clues,multiSets,multiSteps,advancedDensity:.1,averageClues:1.5});
-  const longer=report(9,1,2), frequent=report(4,2,12), tangled=report(5,6,3), tied=report(9,3,1);
-  const order=level=>[longer,frequent,tangled,tied].sort(engine.generationRanking({w:20,h:20,level}).compareClosest);
-  assert.deepEqual(order('normal'),[frequent,tangled,longer,tied]);
-  assert.deepEqual(order('hard'),[tied,longer,tangled,frequent]);
-  assert.deepEqual(order('extreme'),[tangled,tied,frequent,longer]);
+test('三档难度按各轮代价的不同汇总比较候选',()=>{
+  // 每项为一轮的最贵一步线索数；超出简单阈值 2 的部分计入难度。
+  const report=costs=>({stepFacts:costs.map((clues,round)=>({round,clues})),clues:Math.max(...costs),advancedDensity:.1,averageClues:1.5});
+  const single=report([9,1]), many=report([4,4,4,4,4,4]), twin=report([7,7,1]);
+  // D_1：single 7，many 12，twin 10；D_2：7、4.9、7.07；D_∞：7、2、5。
+  const order=p=>[single,many,twin].sort(engine.generationRanking({w:20,h:20,...p}).compareClosest);
+  assert.deepEqual(order({level:'normal'}),[many,twin,single]);
+  assert.deepEqual(order({level:'hard',q:2}),[twin,single,many]);
+  assert.deepEqual(order({level:'extreme'}),[single,twin,many]);
   assert.equal(engine.generationRanking({w:20,h:20,level:'hard'}).target.peak,399);
   assert.equal(engine.generationSchedule({w:20,h:20,level:'normal'},4).continuous,true);
   assert.equal(engine.generationSchedule({w:20,h:20},4).continuous,false);

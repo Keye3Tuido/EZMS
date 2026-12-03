@@ -22,10 +22,11 @@ function makeGenerationContinuation(deps) {
         if(round===point) break;
       }
     }
-    const replay=verify(board,p,{certify:true,trace:true,measureDifficulty:!point,...start,
+    const replay=verify(board,p,{certify:true,trace:true,traceFacts:true,measureDifficulty:!point,...start,
       observeRound:(visible,flags,state)=>rounds.push({visible:visible.slice(),flags:new Set(flags),state})});
     if(replay.status!=='passed') return;
     const trace=[...prefix,...replay.trace];
+    const traceFacts=point ? [...(previous.report.traceFacts??[]).slice(0,point.end),...(replay.traceFacts??[])] : replay.traceFacts;
     let roundIndex=0, stepStart=0, depth=0, linkedRounds=0, linked=false, currentLinks=new Map(), priorLinks=new Map();
     let clues=0;
     for(const [step,move] of trace.entries()) {
@@ -54,8 +55,17 @@ function makeGenerationContinuation(deps) {
         roundIndex++;
       }
     }
-    const report=point?{...previous.report,trace,clues,steps:trace.length,
-      ...summarizeSupports(trace.map(move=>move.sources.length))}:replay;
+    let report=replay;
+    if(point) {
+      const stepFacts=[];
+      let index=0;
+      for(const [i,move] of trace.entries()) {
+        if(traceFacts?.[i]) stepFacts.push({...traceFacts[i],round:index});
+        if(move.commit) index++;
+      }
+      report={...previous.report,trace,traceFacts,clues,steps:trace.length,stepFacts,multiSets:Math.max(0,...stepFacts.map(f=>f.sets)),
+        ...summarizeSupports(trace.map(move=>move.sources.length))};
+    }
     return {board,report,rounds,depth,linkedRounds};
   }
 
@@ -104,7 +114,8 @@ function makeGenerationContinuation(deps) {
     };
   }
 
-  function* extendContinuations(p,board,seed,peak,known,scoreByDifficulty) {
+  // keep(report) 为续局下限：不满足的续局不作为当前布局。
+  function* extendContinuations(p,board,seed,keep,known,scoreByDifficulty) {
     const r=random(seed), base=continuationReplay(p,board);
     if(!base) return;
     const score=scoreByDifficulty??(({report,depth,linkedRounds})=>5*report.advancedDensity+report.averageClues/2+
@@ -131,7 +142,7 @@ function makeGenerationContinuation(deps) {
       if(tried.has(key) || known(candidate)) {yield;continue;}
       tried.add(key);
       const next=continuationReplay(p,candidate,current,point);
-      if(!next || next.report.clues<peak) {yield;continue;}
+      if(!next || !keep(next.report)) {yield;continue;}
       const nextScore=score(next);
       if(nextScore>currentScore || trial%7===6 && nextScore>=currentScore-.12) {
         current=next;

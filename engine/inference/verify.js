@@ -2,13 +2,22 @@
 
 // 回放验证：按轮次回放整局推导，统计难度并判定是否无猜。
 function makeInferenceVerify(deps) {
-  const {range,random,reveal,opening,constraints,classifyRows,analyze,isWideFrontier,openingProof,hint}=deps;
+  const {range,random,reveal,opening,constraints,classifyRows,analyze,isWideFrontier,openingProof,hint,certificateProof,assess,levelExponent}=deps;
 
   // Classify the current public position, independently of the hidden witness.
   function compareDifficulty(a,b) {
     const spread=r=>r.sections.filter(s=>s.advanced>0).length;
     return b.averageClues-a.averageClues || b.advancedDensity-a.advancedDensity || spread(b)-spread(a) || b.clues-a.clues ||
       b.multiSteps-a.multiSteps || a.longestShallowRun-b.longestShallowRun;
+  }
+
+  // 余局难度不低于原雷图：先比本局档位的难度汇总值（docs/difficulty-model.md），相同再按原有指标。
+  function notEasier(p,base,report) {
+    if(assess && base.stepFacts && report.stepFacts) {
+      const q=levelExponent(p), d=assess(report.stepFacts).at(q)-assess(base.stepFacts).at(q);
+      if(Math.abs(d)>1e-9) return d>0;
+    }
+    return compareDifficulty(base,report)>=0;
   }
 
   // The caller has proved all targets safe, either by techniques or by gate().
@@ -45,7 +54,7 @@ function makeInferenceVerify(deps) {
       const changed={...board,bombs,clues:board.ns.map(row=>row.reduce((sum,v)=>sum+Number(bombs[v]),0))};
       const next=show(changed);
       const report=verify(changed,p,{visible:next.visible,marks,flags,certify:true});
-      if(report.status==='passed' && (base.status!=='passed' || compareDifficulty(base,report)>=0)) return next;
+      if(report.status==='passed' && (base.status!=='passed' || notEasier(p,base,report))) return next;
     }
     return unchanged;
   }
@@ -70,6 +79,30 @@ function makeInferenceVerify(deps) {
     return new Set([...owners.values()].filter(group=>group.length>=3).map(group=>group.join(','))).size;
   }
 
+  // 推理层次（定理 22）：0 为 ±1 加减，1 为加权线性，2 为整数推导。按推导树中每条线索的累计权重判断，取整割属于整数推导。
+  function weightLayer(inequality) {
+    const weight=new Map();
+    let floor=false;
+    (function walk(node) {
+      if(!node) return;
+      if(node.kind==='floor') floor=true;
+      if(node.kind==='equation') weight.set(node.row?.source,(weight.get(node.row?.source)??0)+(node.k??1));
+      walk(node.a);walk(node.b);
+    })(inequality);
+    return floor ? 2 : [...weight.values()].some(k=>Math.abs(k)>1) ? 1 : 0;
+  }
+
+  // 一步推导的层次。计数、作差与零松弛线性推导至多是加权线性（定理 38）；其余写法可能只是引擎的选择，
+  // 在同一组线索上查实数证书，存在时按证书权重定层，不存在时属于整数推导。
+  function proofLayer(move,rowsAt) {
+    if(move.kind==='count' || move.kind==='difference') return 0;
+    if(move.kind==='linear' && !(move.slack>0)) return weightLayer(move.inequality);
+    if(!move.vs?.length) return 2;
+    const rows=rowsAt().filter(row=>move.sources.includes(row.source));
+    const certificate=certificateProof(rows,move.vs[0],move.value);
+    return certificate ? weightLayer(certificate.inequality) : 2;
+  }
+
   function summarizeSupports(supports) {
     const multiSteps=supports.filter(count=>count>=3).length;
     let shallowRun=0, longestShallowRun=0;
@@ -91,7 +124,7 @@ function makeInferenceVerify(deps) {
     const report={steps:0,openingMinimum:true,trace:[]};
     const measureDifficulty=options.measureDifficulty!==false;
     if(measureDifficulty) Object.assign(report,{openingClues:0,openingDepth:0,clues:0,
-      averageClues:0,advancedDensity:0,multiSteps:0,multiSets:0,longestShallowRun:0,sections:[]});
+      averageClues:0,advancedDensity:0,multiSteps:0,multiSets:0,longestShallowRun:0,sections:[],stepFacts:[]});
     let opened=visible.filter(v=>v>=0).length;
     const firstOpened=opened;
     if(measureDifficulty) report.firstOpened=firstOpened;
@@ -99,7 +132,7 @@ function makeInferenceVerify(deps) {
     let point, openingPoint, shallowRun=0, peak=0, boundedUpper=0;
     const supports=[];
     const checkpoint=(cells)=>({visible:visible.slice(),marks:[...marks],cells});
-    let round;
+    let round, roundIndex=0;
     let openingMemo=options.certify && !compactForRound ? options.openingMemo : undefined;
     const initialConfirmed=new Map(options.confirmed);
     const commitRound=()=>{
@@ -111,6 +144,7 @@ function makeInferenceVerify(deps) {
         opened+=reveal(board,visible,v,flags);
       }
       round=undefined;
+      roundIndex++;
       openingMemo=undefined;
       return commit;
     };
@@ -177,8 +211,19 @@ function makeInferenceVerify(deps) {
       if(!exact) boundedUpper=Math.max(boundedUpper,m.sources.length||Infinity);
       if(measureDifficulty || options.points) peak=Math.max(peak,count);
       if(measureDifficulty) report.clues=peak;
-      if(measureDifficulty && m.sources.length) report.multiSets=Math.max(report.multiSets,multiSets(m.sources,visible,used,ns));
+      const recordFacts=options.certify && (measureDifficulty || options.traceFacts);
+      const sets=(measureDifficulty || recordFacts) && m.sources.length ? multiSets(m.sources,visible,used,ns) : 0;
+      if(measureDifficulty) report.multiSets=Math.max(report.multiSets,sets);
+      // 难度评估（docs/difficulty-model.md）按轮读取每步的线索数、层次、交汇数与是否用到总雷数。
+      // options.traceFacts 时另存与轨迹逐项对应的 traceFacts，续局拼接轨迹后据此重算难度。
+      let fact;
+      if(recordFacts) {
+        const knownSafe=new Set([...round?.confirmed??[]].filter(([,kind])=>kind==='safe').map(([v])=>v));
+        fact={round:roundIndex,clues:count,exact,sets,total:m.sources.includes(-1),
+          layer:proofLayer(m,()=>constraints(p,visible,used,ns,knownSafe).rows)};
+      }
       if(measureDifficulty && options.certify) {
+        report.stepFacts.push(fact);
         supports.push(count);
         report.multiSteps+=Number(count>=3);
         shallowRun=count>=3?0:shallowRun+1;
@@ -199,7 +244,10 @@ function makeInferenceVerify(deps) {
         for(const v of mines) marks.add(v);
         for(const v of safe) opened+=reveal(board,visible,v);
       }
-      if(options.trace) report.trace.push({...m,...(commit?{commit}:{})});
+      if(options.trace) {
+        report.trace.push({...m,...(commit?{commit}:{})});
+        if(fact && options.traceFacts) (report.traceFacts??=[]).push(fact);
+      }
     }
     if(supports.length) Object.assign(report,summarizeSupports(supports));
     // 下界步骤的实际线索数可能更多。平均值随之只是下界；峰值在下界步骤可能更高时也是下界。
@@ -207,7 +255,7 @@ function makeInferenceVerify(deps) {
     return {...report,status:'passed',opened,...(point?{point}:{}),...(openingPoint?{openingPoint}:{})};
   }
 
-  return {compareDifficulty,advance,proofDepth,confirmationTargets,multiSets,summarizeSupports,verify};
+  return {compareDifficulty,advance,proofDepth,confirmationTargets,multiSets,weightLayer,proofLayer,summarizeSupports,verify};
 }
 
 if(typeof module!=='undefined') module.exports=makeInferenceVerify;

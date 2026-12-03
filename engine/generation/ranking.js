@@ -2,7 +2,7 @@
 
 // 难度排序：三档难度的目标、候选比较与持续搜索的线程计划。
 function makeGenerationRanking(deps) {
-  const {compareDifficulty,countSharedIntersections,exactSharedRegions}=deps;
+  const {compareDifficulty,countSharedIntersections,exactSharedRegions,assess,levelExponent}=deps;
 
   function compareOpening(a,b) {
     return compareDifficulty(a,b) ||
@@ -23,10 +23,14 @@ function makeGenerationRanking(deps) {
     return Math.min(w,h)>=20 && target>(Math.floor(w/2)+1)*Math.floor(h/2);
   }
 
-  // 三档难度依次衡量普通推理、长推理和复杂交汇推理：普通先比多线索推理回合数，再依次比多线索推理占比、平均线索数、峰值线索数；
-  // 困难依次比峰值线索数、单步多集合数、多线索推理回合数；极难依次比单步多集合数、峰值线索数、多线索推理回合数。
-  const levelOrders={normal:['multiSteps','advancedDensity','averageClues','clues'],hard:['clues','multiSets','multiSteps'],
-    extreme:['multiSets','clues','multiSteps']};
+  // 三档难度共用按轮的代价（docs/difficulty-model.md）：普通比各轮超出代价之和 D_1，极难比最难一轮 D_∞，
+  // 困难比本局抽到的 D_q（q∈[1,q*]）；并列时依次比另外两档的汇总值。
+  function levelExponents(p) {
+    const middle=levelExponent({level:'hard'});
+    if(p.level==='extreme') return [Infinity,middle,1];
+    if(p.level==='hard') return [levelExponent(p),1,Infinity];
+    return [1,middle,Infinity];
+  }
 
   function levelTargets({w,h,level}) {
     // 困难和极难把峰值目标设为棋盘上限，搜索沿高峰路径持续改进候选。
@@ -41,9 +45,17 @@ function makeGenerationRanking(deps) {
       peak:p.minPeakClues??defaults.minPeakClues};
     const multi=target.multiPercent/100;
     const fits=report=>report.averageClues>=target.average && report.advancedDensity>=multi && report.clues>=target.peak;
-    const order=levelOrders[p.level];
-    const comparePriority=order ? (a,b)=>{
-      for(const key of order) if((b[key]??0)!==(a[key]??0)) return (b[key]??0)-(a[key]??0);
+    const exponents=p.level ? levelExponents(p) : null, scores=new WeakMap();
+    const score=report=>{
+      if(!scores.has(report)) {
+        const a=assess(report.stepFacts);
+        scores.set(report,exponents.map(q=>a.at(q)));
+      }
+      return scores.get(report);
+    };
+    const comparePriority=exponents ? (a,b)=>{
+      const x=score(a), y=score(b);
+      for(let i=0;i<x.length;i++) if(Math.abs(y[i]-x[i])>1e-9) return y[i]-x[i];
       return 0;
     } : (a,b)=>Math.min(target.peak,b.clues)-Math.min(target.peak,a.clues) ||
       Math.min(multi,b.advancedDensity)-Math.min(multi,a.advancedDensity) ||
@@ -67,13 +79,15 @@ function makeGenerationRanking(deps) {
       const priority=comparePriority(a.report,b.report);
       if(priority) return priority;
       if(a.report.clues===b.report.clues && a.report.clues<target.peak) {
-        // 极难档 multiSets 同分时用 exactSharedRegions 细化拓扑选择，不限于大棋盘。
+        // 极难档同分时用 exactSharedRegions 细化拓扑选择，不限于大棋盘。
         const order=(highTopology||p.level==='extreme') ? exactCount(b.board)-exactCount(a.board) : intersections(b.board)-intersections(a.board);
         if(order) return order;
       }
       return compareClosest(a.report,b.report);
     }
-    return {target,fits,compare,compareClosest,compareCandidates};
+    // 本档的标量难度：设有档位时为本档的 D_q，否则为峰值线索数。搜索中的局面筛选都以它为准。
+    const primary=report=>!report ? -Infinity : exponents ? score(report)[0] : report.clues;
+    return {target,fits,compare,compareClosest,compareCandidates,primary};
   }
 
   function generationSchedule(p,logicalCores=2) {
@@ -93,7 +107,7 @@ function makeGenerationRanking(deps) {
     return {initial,limit,lanesAt,continuous:!!p.level};
   }
 
-  return {compareOpening,standardDifficulty,difficultyDefaults,usesLargeTopology,levelOrders,levelTargets,generationRanking,generationSchedule};
+  return {compareOpening,standardDifficulty,difficultyDefaults,usesLargeTopology,levelExponents,levelTargets,generationRanking,generationSchedule};
 }
 
 if(typeof module!=='undefined') module.exports=makeGenerationRanking;

@@ -6,7 +6,7 @@ function makeGenerationSearch(deps) {
 
   function* generate(p,seed,onCandidate,options={}) {
     const {originalTarget=false}=options;
-    const {target,fits,compare,compareClosest,compareCandidates}=generationRanking(p);
+    const {target,fits,compare,compareClosest,compareCandidates,primary}=generationRanking(p);
     const area=p.w*p.h, tiny=area===2 || p.w===2 && p.h===2;
     const required=Math.max(target.peak,Math.ceil(target.average),target.multiPercent>0?3:1);
     const maxClues=p.mines===0?1:area-(p.mines??1);
@@ -54,8 +54,8 @@ function makeGenerationSearch(deps) {
     const topologyStart=Math.min(56,densePeak,target.peak);
     const widerTopologyStart=Math.min(64,densePeak,target.peak);
     let downsizing=0, topologyDownsizing=2, widerTopologyDownsizing=2;
-    const session=startSession({p,seed,onCandidate,ranking:{target,fits,compareClosest,compareCandidates},multi,linkRounds,denseDefault});
-    const {duplicate,certify,progress,improveLaterRounds,improveSeamRounds}=session;
+    const session=startSession({p,seed,onCandidate,ranking:{target,fits,compareClosest,compareCandidates,primary},multi,linkRounds,denseDefault});
+    const {duplicate,certify,progress,improveLaterRounds,improveSeamRounds,atLeast}=session;
     for(let k=1;;k++) {
       session.openingMemos=area>=100?new Map():undefined;
       const id=r(4294967296), natural=min+r(max-min+1);
@@ -218,7 +218,7 @@ function makeGenerationSearch(deps) {
                 return {board,report,target,tried:k,passed:session.passed,constructed:session.constructed,route:growth.route};
               }
               if(!growable.length || !extensionBudget || report.status!=='passed' ||
-                report.clues<(session.closest?.report.clues??0)) continue;
+                !atLeast(report,session.closest?.report)) continue;
               const optionsFor=current=>growthOptions(ns,growable,current,start.givens.length,draw,minimum);
               let current=board, currentReport=report, sharedGrowth=0, localBudget=6;
               while(extensionBudget && localBudget) {
@@ -240,7 +240,7 @@ function makeGenerationSearch(deps) {
                   if(extension.status==='passed' && extension.steps && fits(extension)) {
                     return {board:extended,report:extension,target,tried:k,passed:session.passed,constructed:session.constructed,route:growth.route};
                   }
-                  if(extension.status==='passed' && extension.steps && extension.clues>=currentReport.clues) {
+                  if(extension.status==='passed' && extension.steps && atLeast(extension,currentReport)) {
                     best={board:extended,report:extension,steps};
                     break;
                   }

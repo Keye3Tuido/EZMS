@@ -4,9 +4,11 @@
 function makeGenerationSession(deps) {
   const {exactSharedRegions,extendContinuations,usesAllClues,verify}=deps;
 
-  function startSession({p,seed,onCandidate,ranking:{target,fits,compareClosest,compareCandidates},multi,linkRounds,denseDefault}) {
-    const seen=new Set();
-    const progressScore=report=>Math.min(1,report.averageClues/target.average)+
+  function startSession({p,seed,onCandidate,ranking:{target,fits,compareClosest,compareCandidates,primary},multi,linkRounds,denseDefault}) {
+    const seen=new Set(), leveled=!!p.level;
+    // 设有档位时，局面筛选都比本档难度（docs/difficulty-model.md）；自定义下限时沿用峰值与下限进度。
+    const atLeast=(a,b)=>!b || primary(a)>=primary(b);
+    const progressScore=report=>leveled ? primary(report) : Math.min(1,report.averageClues/target.average)+
       (multi ? Math.min(1,report.advancedDensity/multi) : 0);
     const continuationScore=({report,depth,linkedRounds})=>progressScore(report)+
       .008*Math.min(depth,5)+.006*Math.min(linkedRounds,5);
@@ -38,11 +40,11 @@ function makeGenerationSession(deps) {
       if(report.status==='passed' && report.steps) {
         board.fixedLayout=true;
         passed++;
-        if(report.openingMinimum && report.clues>=target.peak && !fits(report) &&
+        if(report.openingMinimum && (leveled || report.clues>=target.peak) && !fits(report) &&
           (!bestContinuation || progressScore(report)>progressScore(bestContinuation.report))) {
           bestContinuation={board,report};
         }
-        if(linkRounds && extension && report.clues>=(closest?.report.clues??0) &&
+        if(linkRounds && extension && atLeast(report,closest?.report) &&
           (!seamAnchor || compareClosest(report,seamAnchor.report)<0) && exactSharedRegions(board.ns,board.opening,4)>=2) {
           seamAnchor={board,report,steps:extension.steps};
           seamContinuation=undefined;
@@ -63,7 +65,9 @@ function makeGenerationSession(deps) {
       if(!continuation || continuationAnchor.mines!==bestContinuation.board.mines ||
         continuationAnchor.opening!==bestContinuation.board.opening) {
         continuationAnchor=bestContinuation.board;
-        continuation=extendContinuations(p,continuationAnchor,seed^tried,target.peak,
+        const anchor=bestContinuation.report;
+        continuation=extendContinuations(p,continuationAnchor,seed^tried,
+          leveled ? report=>atLeast(report,anchor) : report=>report.clues>=target.peak,
           board=>seen.has(layoutKey(board)),continuationScore);
       }
       if(!continuation) return;
@@ -83,9 +87,12 @@ function makeGenerationSession(deps) {
       }
     }
     function improveSeamRounds(tried) {
-      if(!seamAnchor || seamAnchor.report.clues<(closest?.report.clues??0)) return;
-      seamContinuation??=extendContinuations(p,seamAnchor.board,seed^tried,seamAnchor.report.clues,
-        board=>seen.has(layoutKey(board)),({report})=>report.advancedDensity+report.averageClues/100+(report.multiSets??0)*.05);
+      if(!seamAnchor || !atLeast(seamAnchor.report,closest?.report)) return;
+      const anchor=seamAnchor.report;
+      seamContinuation??=extendContinuations(p,seamAnchor.board,seed^tried,
+        leveled ? report=>atLeast(report,anchor) : report=>report.clues>=anchor.clues,
+        board=>seen.has(layoutKey(board)),
+        leveled ? ({report})=>primary(report) : ({report})=>report.advancedDensity+report.averageClues/100+(report.multiSets??0)*.05);
       const active=seamContinuation;
       for(let i=0;i<(p.level==='extreme'?12:6) && seamContinuation===active;i++) {
         const {value,done}=active.next();
@@ -100,7 +107,7 @@ function makeGenerationSession(deps) {
         }
       }
     }
-    return {duplicate,certify,progress,improveLaterRounds,improveSeamRounds,
+    return {duplicate,certify,progress,improveLaterRounds,improveSeamRounds,atLeast,
       get passed() {return passed;}, get constructed() {return constructed;}, set constructed(value) {constructed=value;},
       get closest() {return closest;}, set openingMemos(value) {openingMemos=value;}};
   }

@@ -8,9 +8,9 @@ const generationMarkup = {
       <div class="form-actions"><button id="generate" class="primary" type="submit">生成棋局</button><button id="cancel" type="button" class="is-inactive" aria-hidden="true" disabled>取消</button></div>
       <fieldset id="difficultyLevel" class="level-switch">
         <legend>难度</legend>
-        <label title="优先多线索推理占比最高的棋局"><input id="levelNormal" type="radio" name="level" value="normal" checked>普通</label>
-        <label title="优先峰值线索数最高的棋局，其次多线索推理占比"><input id="levelHard" type="radio" name="level" value="hard">困难</label>
-        <label title="优先单步推导牵涉多集合最多的棋局"><input id="levelExtreme" type="radio" name="level" value="extreme">极难</label>
+        <label title="优先各轮推理代价之和最高的棋局"><input id="levelNormal" type="radio" name="level" value="normal" checked>普通</label>
+        <label title="在各轮代价之和与最难一轮之间折中，每次搜索随机取折中程度"><input id="levelHard" type="radio" name="level" value="hard">困难</label>
+        <label title="优先最难一轮推理代价最高的棋局"><input id="levelExtreme" type="radio" name="level" value="extreme">极难</label>
       </fieldset>
     </form>
 `,
