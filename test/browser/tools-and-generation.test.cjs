@@ -101,7 +101,7 @@ test("浏览器实测（11/11）：tools-and-generation",{skip,timeout:150000},t
       q('generate').click();
     })()`);
     await until(()=>page(`q('generate').disabled && !q('useCandidate').disabled &&
-      Number(q('status').textContent.match(/一步最多要同时看 (\\d+) 个数字/)?.[1])>=34`),
+      Number(q('status').textContent.match(/峰值线索数：(\\d+)/)?.[1])>=34`),
     '密排档未找到实际峰值至少 34 的候选',30000);
     await page("q('useCandidate').click()");
     await until(()=>page(`!q('generate').disabled && Number(q('peakClues').textContent)>=34 &&
