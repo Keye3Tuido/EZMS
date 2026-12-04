@@ -1,6 +1,6 @@
 schema_version: '1.0'
 purpose: 组装可分发的静态站点
-contents_summary: 复制网页源码和资源，将构建或沿用的 APK 一并组装进发布目录。
+contents_summary: 复制网页源码和资源，将构建或沿用的 APK 一并组装进发布目录。cores/ 是核心库的离线计算与入库工具：harvest.cjs 变异游走收集核心，enumerate.cjs 穷举 k 条线索的全部核心（--part/--parts 分片），add-block.cjs 复核层次与最小性、按对称归一去重后写入 engine/cores/blocks/，judge.cjs 是共用的精确判定。
 files:
 - name: android-version-name.sh
   purpose: 使用 Git 标签记录各 APK 版本系列的构建起点，并计算显示版本的第三位

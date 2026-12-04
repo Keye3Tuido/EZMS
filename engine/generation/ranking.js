@@ -1,8 +1,8 @@
 'use strict';
 
-// 难度排序：三档难度的目标、候选比较与持续搜索的线程计划。
+// 难度排序：五档难度的目标、候选比较与持续搜索的线程计划。
 function makeGenerationRanking(deps) {
-  const {compareDifficulty,countSharedIntersections,exactSharedRegions,assess,levelExponent}=deps;
+  const {compareDifficulty,countSharedIntersections,exactSharedRegions,assess,structureScore,levelContent,levelTiebreak}=deps;
 
   function compareOpening(a,b) {
     return compareDifficulty(a,b) ||
@@ -23,18 +23,15 @@ function makeGenerationRanking(deps) {
     return Math.min(w,h)>=20 && target>(Math.floor(w/2)+1)*Math.floor(h/2);
   }
 
-  // 三档难度共用按轮的代价（docs/difficulty-model.md）：普通比各轮超出代价之和 D_1，极难比最难一轮 D_∞，
-  // 困难比本局抽到的 D_q（q∈[1,q*]）；并列时依次比另外两档的汇总值。
+  // 五档共用按轮的代价（docs/difficulty-model.md）：普通比各轮超出代价之和 D_1，其余各档比最难一轮 D_∞；
+  // 并列时再比另一种汇总。
   function levelExponents(p) {
-    const middle=levelExponent({level:'hard'});
-    if(p.level==='extreme') return [Infinity,middle,1];
-    if(p.level==='hard') return [levelExponent(p),1,Infinity];
-    return [1,middle,Infinity];
+    return !p.level || p.level==='normal' ? [1,Infinity] : [Infinity,1];
   }
 
   function levelTargets({w,h,level}) {
-    // 困难和极难把峰值目标设为棋盘上限，搜索沿高峰路径持续改进候选。
-    if(level!=='hard' && level!=='extreme') return;
+    // 普通以外的四档把峰值目标设为棋盘上限，搜索持续改进候选，直到玩家开局。
+    if(!level || level==='normal') return;
     const area=w*h, {minAverage,minMultiPercent}=difficultyDefaults();
     return {average:minAverage,multiPercent:minMultiPercent,peak:area<=2 || w===2 && h===2 ? 1 : area-1};
   }
@@ -49,12 +46,18 @@ function makeGenerationRanking(deps) {
     const score=report=>{
       if(!scores.has(report)) {
         const a=assess(report.stepFacts);
-        scores.set(report,exponents.map(q=>a.at(q)));
+        // 先比是否达到本档的推理结构（普通、网络、密排只含 ±1，权解含加权线性，数推含整数推导；网络另要求纯二部），
+        // 再在每个汇总指数下按层次从高到低逐层比较。
+        // 结构之后先比本档的含量：网络比峰值线索数，权解比加权线性步数，密排比单步多集合数，数推比整数推导步数；
+        // 权解与数推档第三比峰值线索数，第四比最难一轮。标量形式按位进位：含量与峰值各占三位十进制，汇总值在 1e10 以下。
+        const structure=structureScore(a,p.level), content=levelContent(a,p.level), tiebreak=levelTiebreak(a,p.level);
+        scores.set(report,{levels:[structure,content,tiebreak,...exponents.flatMap(q=>a.levels(q).slice().reverse())],
+          primary:((structure*1000+content)*1000+tiebreak)*1e10+a.at(exponents[0]),structure});
       }
       return scores.get(report);
     };
     const comparePriority=exponents ? (a,b)=>{
-      const x=score(a), y=score(b);
+      const x=score(a).levels, y=score(b).levels;
       for(let i=0;i<x.length;i++) if(Math.abs(y[i]-x[i])>1e-9) return y[i]-x[i];
       return 0;
     } : (a,b)=>Math.min(target.peak,b.clues)-Math.min(target.peak,a.clues) ||
@@ -79,15 +82,17 @@ function makeGenerationRanking(deps) {
       const priority=comparePriority(a.report,b.report);
       if(priority) return priority;
       if(a.report.clues===b.report.clues && a.report.clues<target.peak) {
-        // 极难档同分时用 exactSharedRegions 细化拓扑选择，不限于大棋盘。
-        const order=(highTopology||p.level==='extreme') ? exactCount(b.board)-exactCount(a.board) : intersections(b.board)-intersections(a.board);
+        // 密排档同分时用 exactSharedRegions 细化拓扑选择，不限于大棋盘。
+        const order=(highTopology||p.level==='dense') ? exactCount(b.board)-exactCount(a.board) : intersections(b.board)-intersections(a.board);
         if(order) return order;
       }
       return compareClosest(a.report,b.report);
     }
     // 本档的标量难度：设有档位时为本档的 D_q，否则为峰值线索数。搜索中的局面筛选都以它为准。
-    const primary=report=>!report ? -Infinity : exponents ? score(report)[0] : report.clues;
-    return {target,fits,compare,compareClosest,compareCandidates,primary};
+    const primary=report=>!report ? -Infinity : exponents ? score(report).primary : report.clues;
+    // 是否达到本档的推理结构；未设档位时总为真。
+    const structured=report=>!exponents || !!report?.stepFacts && score(report).structure===0;
+    return {target,fits,compare,compareClosest,compareCandidates,primary,structured};
   }
 
   function generationSchedule(p,logicalCores=2) {

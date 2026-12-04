@@ -157,7 +157,66 @@ function makeInferenceCertificate() {
     return {vs,value,level:2,kind:'linear',certificate:true,sources:sum.sources,inequality:sum,min,slack};
   }
 
-  return {solveLP,certificateProof};
+  // 推理层次（定理 22）：0 为存在 {0,±1} 证书，1 为只存在实数证书，2 为整数推导；规模超限时返回 null。
+  // 证书相对真实雷数（mine(v) 为 0 或 1）写出：线索加权和的区域系数 c 在非端点区域为 0，在空区域 ≤0、满区域 ≥0，
+  // 目标区域绝对值 ≥1。对任一实数可行解 x 有 Σc(x−x*)=0，各项同号，故目标被线性钉死（与 scripts/junction-lp.cjs 的
+  // certificateLP 相同）。先按线索顺序深度优先搜索 {0,±1} 权重（可只用部分线索），某区域的线索都赋权后立即检查，
+  // 节点超过预算时改看规划解是否恰为 ±1。
+  function certificateLayer(rows,target,value,mine,{maxRows=48,maxRegions=160}={}) {
+    const used=relevantRows(rows,target);
+    if(!used.some(row=>row.vs.includes(target)) || used.length>maxRows) return null;
+    const signature=new Map();
+    used.forEach((row,i)=>{for(const v of row.vs) signature.set(v,(signature.get(v)??'')+','+i);});
+    const regions=new Map();
+    for(const [v,key] of signature) {
+      if(!regions.has(key)) regions.set(key,{cells:[],rows:key.slice(1).split(',').map(Number),mines:0});
+      const region=regions.get(key);
+      region.cells.push(v);
+      region.mines+=mine(v);
+    }
+    const list=[...regions.values()];
+    if(list.length>maxRegions) return null;
+    const k=used.length, Q=list.findIndex(region=>region.cells.includes(target));
+    // d=+1 为满区域，-1 为空区域，0 为非端点区域。
+    const d=list.map(({cells,mines})=>mines===cells.length?1:mines===0?-1:0);
+    if(d[Q]!==(value?1:-1)) return 2;
+    const holds=c=>list.every((_,j)=>j===Q ? d[j]*c[j]>=1-1e-9 : d[j] ? d[j]*c[j]>=-1e-9 : Math.abs(c[j])<1e-9);
+    const coefficients=w=>list.map(({rows})=>rows.reduce((s,i)=>s+w[i],0));
+    const closeAt=Array.from({length:k},()=>[]);
+    list.forEach((region,j)=>closeAt[Math.max(...region.rows)].push(j));
+    const w=new Int8Array(k);
+    const closed=j=>{
+      const c=list[j].rows.reduce((s,i)=>s+w[i],0);
+      return j===Q ? d[j]*c>=1 : d[j] ? d[j]*c>=0 : c===0;
+    };
+    let nodes=0, plain=false;
+    (function search(i) {
+      if(plain || ++nodes>200000) return;
+      if(i===k) {plain=true;return;}
+      for(const x of [0,1,-1]) {
+        w[i]=x;
+        if(closeAt[i].every(closed)) search(i+1);
+        if(plain) return;
+      }
+      w[i]=0;
+    })(0);
+    if(plain) return 0;
+    const bound=list.map((_,j)=>j).filter(j=>d[j]);
+    const n=2*k+bound.length, A=[], b=[];
+    list.forEach((region,j)=>{
+      const line=new Array(n).fill(0);
+      for(const i of region.rows) {line[i]+=1;line[k+i]-=1;}
+      const s=bound.indexOf(j);
+      if(s>=0) line[2*k+s]=-d[j];
+      A.push(line);b.push(j===Q?d[j]:0);
+    });
+    const solved=solveLP([...new Array(2*k).fill(1),...new Array(bound.length).fill(0)],A,b);
+    if(solved.status!=='optimal') return 2;
+    const real=used.map((_,i)=>solved.x[i]-solved.x[k+i]);
+    return real.every(x=>Math.abs(x)<1e-7 || Math.abs(Math.abs(x)-1)<1e-7) && holds(coefficients(real)) ? 0 : 1;
+  }
+
+  return {solveLP,certificateProof,certificateLayer};
 }
 
 if(typeof module!=='undefined') module.exports=makeInferenceCertificate;

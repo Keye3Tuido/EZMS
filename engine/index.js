@@ -10,8 +10,6 @@ function makeMinesEngine(factories) {
   const inference=makeInference(board,model,makeShortest(model));
   const generation=makeGeneration(board,model,inference);
   const difficulty=makeDifficulty();
-  // 困难档的汇总指数由种子抽取，同一次搜索的全部线程共用。
-  const hardExponent=seed=>{const r=board.random(seed);return difficulty.sampleQ(()=>r(1<<30)/(1<<30));};
   const {adj,candidate,opening,reveal,numberAction}=board;
   const {equivalentGroups,classify,transfer,possibleMineTotals,selectionTotals,gate}=model;
   const {analyze,minimumProof,enumerateNoGuess,confirmationTargets,advance,verify,verifyPlayable,hint,playableHint,shortestHint,inspect,expand,publicBoard,materialize}=inference;
@@ -19,15 +17,18 @@ function makeMinesEngine(factories) {
   return {version:22,adj,candidate,opening,reveal,numberAction,analyze,equivalentGroups,minimumProof,classify,transfer,
     enumerateNoGuess,growClues,possibleMineTotals,selectionTotals,confirmationTargets,gate,advance,verify,verifyPlayable,hint,playableHint,shortestHint,inspect,expand,
     publicBoard,materialize,difficultyDefaults,generationRanking,generationSchedule,generate,
-    assessDifficulty:difficulty.assess,levelExponent:difficulty.levelExponent,hardExponent};
+    assessDifficulty:difficulty.assess,levelExponent:difficulty.levelExponent,levelLayer:difficulty.levelLayer,
+    structureScore:difficulty.structureScore,levelContent:difficulty.levelContent,difficultyLevels:difficulty.levels};
 }
 
 function minesEngineWorkerSource() {
   // 直接打开 index.html 时，Blob Worker 也能获得与页面相同的模块。
   return [makeMinesBoard,makeSelectionTotals,makeConstraintRows,makeConstraintTransfer,makeConstraintSearch,makeMinesConstraints,makeMinesShortestProof,makeProofTechniques,
     makeInferenceCertificate,makeInferenceAnalysis,makeInferenceMinimum,makeInferenceHint,makeInferenceVerify,makeInferencePlayable,makeMinesInference,
-    makeClueGrowth,makeCompactCancellation,makeMinesDifficulty,
-    makeGenerationTopology,makeGenerationGrowth,makeGenerationConstruct,makeGenerationSeams,makeGenerationDense,makeGenerationContinuation,makeGenerationRanking,makeGenerationSession,makeGenerationSearch,makeMinesGeneration,makeMinesEngine].map(factory=>factory.toString()).join('\n');
+    makeClueGrowth,makeCompactCancellation,makeMinesDifficulty,makeCoreLibrary,
+    makeGenerationTopology,makeGenerationGrowth,makeGenerationConstruct,makeGenerationSeams,makeGenerationDense,makeGenerationSplice,makeGenerationContinuation,makeGenerationRanking,makeGenerationSession,makeGenerationSearch,makeMinesGeneration,makeMinesEngine].map(factory=>factory.toString()).join('\n')+
+    `\nconst junctionTable=${JSON.stringify(typeof junctionTable!=='undefined'?junctionTable:[])};`+
+    `\nconst coreBlocks=${JSON.stringify(typeof coreBlocks!=='undefined'?coreBlocks:[])};`;
 }
 
 if(typeof module!=='undefined') module.exports=makeMinesEngine({

@@ -1,0 +1,8 @@
+schema_version: '1.0'
+purpose: 核心块：每个文件是一批已复核的最小核心，标明层次与来源
+contents_summary: 由 scripts/cores/add-block.cjs 写入，请勿手改；index.js 按加入顺序登记全部块，index.html 逐个加载。
+files:
+- name: index.js
+  purpose: Node 端的核心块清单，按加入顺序登记
+- name: weighted-walk-20261204.js
+  purpose: 加权线性层的首批 361 个核心，由 10 个起点的变异游走收集，范围不超过 8×8、线索不超过 10 条

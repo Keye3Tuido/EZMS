@@ -7,7 +7,7 @@ files:
 - name: dense-search.test.cjs
   purpose: 密排搜索、高峰候选与宽边界统计
 - name: difficulty.test.cjs
-  purpose: 轮代价与难轮判断、D_q 的单调性、困难档 q 的分布与回放的每步事实
+  purpose: 轮代价与难轮判断、D_q 的单调性、五档的结构要求与含量排序、层次零件与回放的每步事实
 - name: drafts-and-seams.test.cjs
   purpose: 数字草稿、辅助线程与接缝雷数
 - name: helpers.cjs

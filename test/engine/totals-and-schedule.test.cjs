@@ -64,7 +64,7 @@ test('单路和并行生成在辅助线程失效后仍保留原目标',async()=>
   const makePool=require('../../features/generation/worker-pool');
   const makeGenerationView=require('../../features/generation/view');
   const makeDimensionsReader=require('../../board/dimensions-input');
-  const p={w:5,h:5,level:'hard'};
+  const p={w:5,h:5,level:'dense'};
   for(const [hardwareConcurrency,failStartup] of [[2,false],[18,false],[18,true]]) {
     const launched=[], mounted=[], errors=[], elements=new Map();
     const values={width:p.w,height:p.h};
@@ -110,10 +110,8 @@ test('单路和并行生成在辅助线程失效后仍保留原目标',async()=>
     await runInNewContext(`${replacement.code}
 onmessage({data:message});`,{
       message:replacement.message, postMessage(){}, setTimeout, performance,
-      makeMinesEngine:()=>({*generate({q,...settings},_seed,_onCandidate,options) {
+      makeMinesEngine:()=>({*generate(settings,_seed,_onCandidate,options) {
         assert.deepEqual(settings,p);
-        // 困难档每次搜索抽取汇总指数 q∈[1,q*]。
-        assert.ok(q>=1 && q<=3);
         assert.equal(options.originalTarget,true);
         modes.push(options.originalTarget);
         yield {tried:1};
@@ -154,16 +152,16 @@ onmessage({data:message});`,{
 });
 
 
-test('三档难度按各轮代价的不同汇总比较候选',()=>{
+test('五档难度按各轮代价的不同汇总比较候选',()=>{
   // 每项为一轮的最贵一步线索数；超出简单阈值 2 的部分计入难度。
   const report=costs=>({stepFacts:costs.map((clues,round)=>({round,clues})),clues:Math.max(...costs),advancedDensity:.1,averageClues:1.5});
   const single=report([9,1]), many=report([4,4,4,4,4,4]), twin=report([7,7,1]);
-  // D_1：single 7，many 12，twin 10；D_2：7、4.9、7.07；D_∞：7、2、5。
+  // D_1：single 7，many 12，twin 10；D_∞：7、2、5。
   const order=p=>[single,many,twin].sort(engine.generationRanking({w:20,h:20,...p}).compareClosest);
   assert.deepEqual(order({level:'normal'}),[many,twin,single]);
-  assert.deepEqual(order({level:'hard',q:2}),[twin,single,many]);
-  assert.deepEqual(order({level:'extreme'}),[single,twin,many]);
-  assert.equal(engine.generationRanking({w:20,h:20,level:'hard'}).target.peak,399);
+  assert.deepEqual(order({level:'dense'}),[single,twin,many]);
+  assert.deepEqual(order({level:'network'}),[single,twin,many]);
+  assert.equal(engine.generationRanking({w:20,h:20,level:'dense'}).target.peak,399);
   assert.equal(engine.generationSchedule({w:20,h:20,level:'normal'},4).continuous,true);
   assert.equal(engine.generationSchedule({w:20,h:20},4).continuous,false);
 });

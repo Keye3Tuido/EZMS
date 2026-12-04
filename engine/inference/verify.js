@@ -2,7 +2,7 @@
 
 // 回放验证：按轮次回放整局推导，统计难度并判定是否无猜。
 function makeInferenceVerify(deps) {
-  const {range,random,reveal,opening,constraints,classifyRows,analyze,isWideFrontier,openingProof,hint,certificateProof,assess,levelExponent}=deps;
+  const {range,random,reveal,opening,constraints,classifyRows,analyze,isWideFrontier,openingProof,hint,certificateProof,certificateLayer,overlapProof,assess,compareLevels,levelExponent}=deps;
 
   // Classify the current public position, independently of the hidden witness.
   function compareDifficulty(a,b) {
@@ -14,8 +14,8 @@ function makeInferenceVerify(deps) {
   // 余局难度不低于原雷图：先比本局档位的难度汇总值（docs/difficulty-model.md），相同再按原有指标。
   function notEasier(p,base,report) {
     if(assess && base.stepFacts && report.stepFacts) {
-      const q=levelExponent(p), d=assess(report.stepFacts).at(q)-assess(base.stepFacts).at(q);
-      if(Math.abs(d)>1e-9) return d>0;
+      const q=levelExponent(p), d=compareLevels(assess(report.stepFacts).levels(q),assess(base.stepFacts).levels(q));
+      if(d) return d>0;
     }
     return compareDifficulty(base,report)>=0;
   }
@@ -79,6 +79,28 @@ function makeInferenceVerify(deps) {
     return new Set([...owners.values()].filter(group=>group.length>=3).map(group=>group.join(','))).size;
   }
 
+  // 二部结构（docs/junction-theory.md §4.1）：一步所用数字之间只有一集合与二集合区域，
+  // 且以数字为节点、以共有未知格为边的图没有奇环。
+  function bipartiteSources(sources,visible,marks,ns) {
+    const clues=sources.filter(s=>s>=0), owners=new Map(), edges=new Map(clues.map(s=>[s,new Set()]));
+    for(const s of clues) for(const v of ns[s]) if(visible[v]<0 && !marks.has(v)) owners.set(v,(owners.get(v)??[]).concat(s));
+    for(const group of owners.values()) {
+      if(group.length>=3) return false;
+      if(group.length===2) {edges.get(group[0]).add(group[1]);edges.get(group[1]).add(group[0]);}
+    }
+    const color=new Map();
+    for(const s of clues) {
+      if(color.has(s)) continue;
+      color.set(s,0);
+      const queue=[s];
+      for(const a of queue) for(const b of edges.get(a)) {
+        if(!color.has(b)) {color.set(b,1-color.get(a));queue.push(b);}
+        else if(color.get(b)===color.get(a)) return false;
+      }
+    }
+    return true;
+  }
+
   // 推理层次（定理 22）：0 为 ±1 加减，1 为加权线性，2 为整数推导。按推导树中每条线索的累计权重判断，取整割属于整数推导。
   function weightLayer(inequality) {
     const weight=new Map();
@@ -92,15 +114,48 @@ function makeInferenceVerify(deps) {
     return floor ? 2 : [...weight.values()].some(k=>Math.abs(k)>1) ? 1 : 0;
   }
 
-  // 一步推导的层次。计数、作差与零松弛线性推导至多是加权线性（定理 38）；其余写法可能只是引擎的选择，
-  // 在同一组线索上查实数证书，存在时按证书权重定层，不存在时属于整数推导。
-  function proofLayer(move,rowsAt) {
+  // 一步推导在所用线索上的最低层次（定理 22）。计数与作差为 ±1；零松弛线性推导至多按其权重定层（定理 38）；
+  // 其余写法可能只是引擎的选择，在同一组线索上按真实雷数查证书：有 ±1 证书为 0，只有实数证书为 1，都没有为 2。
+  function proofLayer(move,rowsAt,mine) {
     if(move.kind==='count' || move.kind==='difference') return 0;
-    if(move.kind==='linear' && !(move.slack>0)) return weightLayer(move.inequality);
-    if(!move.vs?.length) return 2;
+    const written=move.kind==='linear' && !(move.slack>0) ? weightLayer(move.inequality) : 2;
+    if(!written || !move.vs?.length) return written;
     const rows=rowsAt().filter(row=>move.sources.includes(row.source));
-    const certificate=certificateProof(rows,move.vs[0],move.value);
-    return certificate ? weightLayer(certificate.inequality) : 2;
+    return Math.min(written,certificateLayer(rows,move.vs[0],move.value,mine)??2);
+  }
+
+  // 层次优先时，格的代价取最低层次的推导（docs/difficulty-model.md §3）。最少线索的推导在第 1、2 层时，
+  // 再在全部公开条件上找 ±1 交替加减；找到则这一步按 ±1 计，线索数取该推导的线索数（是 ±1 最少线索数的上界）。
+  // 最低层次：同组线索写不出线性证书（第 2 层）时，再在本分量的全部线索上查实数证书；
+  // 仍是第 1、2 层时，再找 ±1 交替加减。返回降层所用的推导，没有降层时返回 null。
+  function lowerAlternative(move,layer,rows,mine) {
+    let found=null;
+    if(layer===2 && move.vs?.length) {
+      // 本分量的全部线索上查证书；不能降层时不改线索数（全局证书的线索数只是上界）。
+      const local=rows.filter(row=>row.source!==-1);
+      const lower=Math.min(certificateLayer(local,move.vs[0],move.value,mine)??2,certificateLayer(rows,move.vs[0],move.value,mine)??2);
+      if(lower<2) {layer=lower;found={proof:{sources:move.sources},layer};}
+    }
+    if(layer>=1) {
+      const plain=plainAlternative(move,rows);
+      if(plain) found={proof:plain,layer:0};
+      // 技巧找不到时，在本分量的全部线索上搜索 {0,±1} 证书；线索数不改（只知道存在）。
+      else if(move.vs?.length && certificateLayer(rows.filter(row=>row.source!==-1),move.vs[0],move.value,mine)===0) {
+        found={proof:{sources:move.sources},layer:0};
+      }
+    }
+    return found;
+  }
+
+  function plainAlternative(move,rows) {
+    const target=move.vs?.[0], value=move.value;
+    if(target===undefined) return null;
+    const step=(vs,v,level,proof)=>v===value && vs.includes(target) ? {vs,value,level,...proof} : null;
+    const local=rows.filter(row=>row.source!==-1);
+    for(const found of [overlapProof(local,step),overlapProof(local,step,true)]) {
+      if(found?.kind==='linear' && !(found.slack>0) && weightLayer(found.inequality)===0) return found;
+    }
+    return null;
   }
 
   function summarizeSupports(supports) {
@@ -129,7 +184,7 @@ function makeInferenceVerify(deps) {
     const firstOpened=opened;
     if(measureDifficulty) report.firstOpened=firstOpened;
     if(!opened && !options.allowEmpty) return {...report,status:'invalid'};
-    let point, openingPoint, shallowRun=0, peak=0, boundedUpper=0;
+    let point, openingPoint, openingBipartite, shallowRun=0, peak=0, boundedUpper=0;
     const supports=[];
     const checkpoint=(cells)=>({visible:visible.slice(),marks:[...marks],cells});
     let round, roundIndex=0;
@@ -197,6 +252,8 @@ function makeInferenceVerify(deps) {
           report.openingDepth=m.kind?proofDepth(m):0;
         }
         report.openingMinimum=m.openingMinimum??m.sources.length<=2;
+        // 开局整个公开局面是否为二部结构（网络档要求），记在第一步的事实上。
+        if(options.certify) openingBipartite=bipartiteSources(visible.flatMap((c,v)=>c>=0?[v]:[]),visible,used,ns);
         if(options.points && m.level>=2) openingPoint=checkpoint([...constraints(p,visible,marks,ns).frontier]);
       }
       const safe=m.safe??(m.value?[]:m.vs), mines=m.mines??(m.value?m.vs:[]);
@@ -219,8 +276,17 @@ function makeInferenceVerify(deps) {
       let fact;
       if(recordFacts) {
         const knownSafe=new Set([...round?.confirmed??[]].filter(([,kind])=>kind==='safe').map(([v])=>v));
-        fact={round:roundIndex,clues:count,exact,sets,total:m.sources.includes(-1),
-          layer:proofLayer(m,()=>constraints(p,visible,used,ns,knownSafe).rows)};
+        let rows;
+        const rowsAt=()=>rows??=constraints(p,visible,used,ns,knownSafe).rows;
+        const mine=v=>Number(board.bombs[v]);
+        fact={round:roundIndex,clues:count,exact,sets,total:m.sources.includes(-1),layer:proofLayer(m,rowsAt,mine),
+          bipartite:bipartiteSources(m.sources,visible,used,ns),...(report.steps===1?{opening:openingBipartite}:{})};
+        const lower=fact.layer>0 ? lowerAlternative(m,fact.layer,rowsAt(),mine) : null;
+        if(lower) {
+          const sources=lower.proof.sources.filter(s=>s!==undefined);
+          fact={...fact,layer:lower.layer,clues:sources.length,exact:false,total:sources.includes(-1),
+            sets:multiSets(sources,visible,used,ns),bipartite:bipartiteSources(sources,visible,used,ns),lowered:true};
+        }
       }
       if(measureDifficulty && options.certify) {
         report.stepFacts.push(fact);
@@ -255,7 +321,7 @@ function makeInferenceVerify(deps) {
     return {...report,status:'passed',opened,...(point?{point}:{}),...(openingPoint?{openingPoint}:{})};
   }
 
-  return {compareDifficulty,advance,proofDepth,confirmationTargets,multiSets,weightLayer,proofLayer,summarizeSupports,verify};
+  return {compareDifficulty,advance,proofDepth,confirmationTargets,multiSets,weightLayer,proofLayer,plainAlternative,lowerAlternative,summarizeSupports,verify};
 }
 
 if(typeof module!=='undefined') module.exports=makeInferenceVerify;

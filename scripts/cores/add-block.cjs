@@ -1,0 +1,69 @@
+'use strict';
+
+// 把一批核心存进核心库（engine/cores）：逐个判定层次与最小性，按对称归一去重（含库中已有的），
+// 写成 engine/cores/blocks/<名字>.js，并登记到 blocks/index.js 与 index.html。
+// 用法：node scripts/cores/add-block.cjs <输入.json> --layer weighted --name <块名> [--note 说明] [--no-verify]
+// 输入为核心文本数组，或 harvest.cjs / enumerate.cjs 输出的 {layer,cores:[...]}。
+const fs=require('node:fs'), path=require('node:path');
+const {layerOf,judge,canonical}=require('./judge.cjs');
+const root=path.join(__dirname,'..','..'), blocksDir=path.join(root,'engine','cores','blocks');
+
+function args(argv) {
+  const out={input:null,layer:null,name:null,note:'',verify:true};
+  for(let i=0;i<argv.length;i++) {
+    const a=argv[i];
+    if(a==='--layer') out.layer=argv[++i];
+    else if(a==='--name') out.name=argv[++i];
+    else if(a==='--note') out.note=argv[++i];
+    else if(a==='--no-verify') out.verify=false;
+    else out.input=a;
+  }
+  return out;
+}
+
+function addBlock({input,layer,name,note='',verify=true}) {
+  const data=JSON.parse(fs.readFileSync(input,'utf8'));
+  const cores=Array.isArray(data) ? data : data.cores;
+  layer??=data.layer;
+  if(!(layer in layerOf)) throw new Error(`层次须为 ${Object.keys(layerOf).join('、')}`);
+  if(!name || !/^[a-z0-9][a-z0-9-]*$/.test(name)) throw new Error('块名只用小写字母、数字与连字符');
+  const file=path.join(blocksDir,`${name}.js`);
+  if(fs.existsSync(file)) throw new Error(`块 ${name} 已存在`);
+  const existing=new Set(require(path.join(blocksDir,'index.js')).filter(b=>b.layer===layer).flatMap(b=>b.cores).map(canonical));
+  const kept=new Map(), skipped={duplicate:0,layer:0,minimal:0,format:0};
+  for(const text of cores) {
+    if(typeof text!=='string' || !/^[0*. /]+$/.test(text) || !text.includes('0')) {skipped.format++;continue;}
+    const key=canonical(text);
+    if(existing.has(key) || kept.has(key)) {skipped.duplicate++;continue;}
+    if(verify) {
+      const r=judge(key);
+      if(r.layer!==layerOf[layer]) {skipped.layer++;continue;}
+      if(!r.minimal) {skipped.minimal++;continue;}
+    }
+    kept.set(key,key);
+  }
+  if(!kept.size) return {name,added:0,skipped};
+  const list=[...kept.values()].sort((a,b)=>a.split('0').length-b.split('0').length || a.length-b.length || (a<b?-1:1));
+  fs.writeFileSync(file,`'use strict';
+
+// 核心块，由 scripts/cores/add-block.cjs 写入，请勿手改。
+// 层次 ${layer}，${list.length} 个核心${verify?'，已逐个复核层次与最小性':''}。${note}
+(block=>{if(typeof module!=='undefined') module.exports=block; else (globalThis.coreBlocks??=[]).push(block);})({
+layer:'${layer}',name:'${name}',cores:[
+${list.map(t=>'  '+JSON.stringify(t)).join(',\n')}
+]});
+`);
+  const indexFile=path.join(blocksDir,'index.js'), index=fs.readFileSync(indexFile,'utf8');
+  fs.writeFileSync(indexFile,index.replace(/\n\];\n$/,`\n  require('./${name}'),\n];\n`));
+  const html=path.join(root,'index.html'), page=fs.readFileSync(html,'utf8'), marker='  <!-- 核心块：scripts/cores/add-block.cjs 在此行之前加入新块 -->';
+  if(!page.includes(marker)) throw new Error('index.html 缺少核心块标记');
+  fs.writeFileSync(html,page.replace(marker,`  <script defer src="engine/cores/blocks/${name}.js"></script>\n${marker}`));
+  return {name,added:list.length,skipped};
+}
+
+if(require.main===module) {
+  try {console.log(JSON.stringify(addBlock(args(process.argv.slice(2)))));}
+  catch(error) {console.error(error.message);process.exitCode=1;}
+}
+
+module.exports={addBlock};

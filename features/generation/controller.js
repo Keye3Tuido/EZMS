@@ -9,26 +9,35 @@ function makeGenerationFlow({$,engine,readDimensions,getGame,isAuto,isProofVisib
     }
     if(!$('searchCard').hidden) saySearch('');
   }
-  // 当前最优候选先报本档比较所用的难度汇总值（docs/difficulty-model.md），再报另一端与难轮数。
-  function difficultyText(report,p) {
-    const a=engine.assessDifficulty(report.stepFacts), n=x=>Number(x.toFixed(2));
-    const sum=`各轮代价和 ${n(a.D1)}`, top=`最难一轮 ${n(a.Dmax)}`;
-    const q=engine.levelExponent(p??{});
-    const parts=p?.level==='hard' ? [`折中难度 ${n(a.at(q))}（q=${n(q)}）`,sum,top] : p?.level==='extreme' ? [top,sum] : [sum,top];
-    return `${parts.join('、')}、难轮 ${a.hardRounds} 轮`;
+  // 当前最好一局的各项指标，每项一行，用玩家能理解的说法（docs/difficulty-model.md）。
+  const requirements={normal:'只靠数字相加相减就能解完',network:'没有被三个数字同时围住的格，只靠相加相减',
+    weighted:'至少一步要把一个数字算两遍',integer:'至少一步要用到雷数只能是整数',dense:'只靠数字相加相减就能解完'};
+  const ways=['相加相减','某个数字算两遍','雷数只能是整数'];
+  function difficultyLines(report,p) {
+    const a=engine.assessDifficulty(report.stepFacts), n=x=>Number(x.toFixed(1)), level=p?.level??'normal';
+    const shown=q=>{const {layer,value}=a.highest(q);return `${n(value)}（${ways[layer]}）`;};
+    const reached=engine.structureScore(a,level)===0;
+    return [
+      `${reached?'符合':'暂未符合'}本模式：${requirements[level]}`,
+      `一步最多要同时看 ${report.clues} 个数字`,
+      `最难一轮的难度：${shown(Infinity)}`,
+      `整局总难度：${shown(1)}`,
+      `需要动脑的轮数：${a.hardRounds}`,
+      `要把数字算两遍的步数：${a.weightedSteps}`,
+      `要用到雷数为整数的步数：${a.integerSteps}`,
+      `一步里被三个以上数字同时围住的格：${a.maxSets} 组`,
+    ];
   }
   function generationProgress({tried,passed},report,p) {
-    const progress=`已搜索 ${tried} 轮 · ${passed} 局通过技巧验证`;
+    const progress=`已搜索 ${tried} 轮，${passed} 局可以不靠猜解完`;
     if(!report) return progress;
-    return `${progress}。当前最优：${difficultyText(report,p)}；峰值线索 ${report.clues}、单步多集合数 ${report.multiSets??0}。`;
+    return [`${progress}。目前最难的一局：`,...difficultyLines(report,p)].join('\n');
   }
 
   function readSettings() {
     const {w,h}=readDimensions('width','height');
     const level=$('settings').querySelector('input[name="level"]:checked')?.value??'normal';
-    // 困难档的汇总指数 q 每次搜索抽取一次，随设置发给全部线程，候选之间按同一个 q 比较。
-    // 另取随机数，不占用线程种子的抽取次序。
-    return {w,h,level,...(level==='hard'?{q:engine.hardExponent(Math.floor(Math.random()*2**32))}:{})};
+    return {w,h,level};
   }
 
   function preview(candidate) {
@@ -78,7 +87,7 @@ function makeGenerationFlow({$,engine,readDimensions,getGame,isAuto,isProofVisib
   }
 
   function mountGenerated({board,report},p,message) {
-    if(!report.openingMinimum) {saySearch('没有通过首步最少线索验证，未发放该局。','error'); return;}
+    if(!report.openingMinimum) {saySearch('这一局的第一步没能确认最省力的解法，已放弃，请重新生成。','error'); return;}
     const position=positionGame({board},p);
     position.openingVerification=verificationSummary(report);
     mount(position);
@@ -95,7 +104,7 @@ function makeGenerationFlow({$,engine,readDimensions,getGame,isAuto,isProofVisib
     if(!generation.candidate) return;
     const candidate=generation.candidate;
     generation.stop();
-    mountGenerated(candidate,candidate.p,`已开局。${generationProgress(candidate.progress,candidate.report,candidate.p)}`);
+    mountGenerated(candidate,candidate.p,`已开局 · 共搜索 ${candidate.progress?.tried??0} 轮`);
     $('board').querySelector('[tabindex="0"]')?.focus({preventScroll:true});
   };
   return {generation,dismissSearchResult};

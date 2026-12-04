@@ -1,0 +1,9 @@
+schema_version: '1.0'
+purpose: 核心库：按推理层次存放离线收集的最小核心，供层次零件放置
+contents_summary: library.js 把核心块合并成按层次查询的零件表；核心块放在 blocks/，由 scripts/cores/add-block.cjs 写入。
+files:
+- name: library.js
+  purpose: 合并核心块，按层次去重并解析核心文本，供 engine/generation/splice.js 取零件
+  details: 核心按行写格子，行间用 / 分隔：0 为线索，* 为雷，. 为安全格，空格不属于核心。页面端由各核心块推入 coreBlocks，Node 端读 blocks/index.js。
+directories:
+- name: blocks

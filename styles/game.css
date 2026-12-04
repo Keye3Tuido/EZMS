@@ -16,7 +16,7 @@
   .board-head:not(:has(#editTools:not([hidden]))) > :not(.board-title) { flex-shrink: 0; }
 }
 
-.layout { --stage: max(240px, calc(100dvh - 315px)); }
+.layout { --stage: max(240px, calc(100dvh - 352px)); } /* 棋盘区固定为这个高度，留出底栏，使提交按钮在一屏内。 */
 .cell { position: relative; }
 .mark-history button { touch-action: none; }
 .mark-history .icon { pointer-events: none; }
@@ -267,7 +267,14 @@ input, select { background: #fcfcfe; }
 .operation-round { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
 #status, .round-feedback { min-inline-size: 0; }
 :where(#commitMarks) { font-size: 13px; }
-#useCandidate:disabled { display: none; }
+#useCandidate:disabled, #useCandidate:disabled + .start-hint { display: none; }
+/* 开局按钮下方悬浮提示；搜索卡悬浮在棋盘区底部、每项指标一行；底栏保留固定高度，内容变化不推动其他元素。 */
+.start-hint { position: absolute; z-index: 6; inset-block-start: calc(50% + 34px); inset-inline-start: 50%; translate: -50% 0; margin: 0; padding: 2px 10px; border-radius: 999px; background: #ffffffe6; color: var(--muted); font-size: 12px; white-space: nowrap; pointer-events: none; }
+#status { white-space: pre-line; }
+.board-footer { position: relative; }
+#gameViewport:not(.mobile-proof-split) .board-footer { min-block-size: 53px; }
+.search-card { position: absolute; z-index: 7; inset-inline-start: 12px; inset-block-end: calc(100% + 8px); inline-size: min(calc(100% - 24px), 24em); max-block-size: calc(var(--stage) / 2 - 44px); overflow: auto; box-shadow: 0 6px 18px #18224526; font-size: 12px; line-height: 1.4; }
+.mobile-proof-split .search-card { position: static; inline-size: auto; max-block-size: none; box-shadow: none; }
 #operationText:not([hidden]) + .operation-round { margin-top: 4px; }
 .selection-readout { margin: 0; font: 600 13px/1.45 ui-monospace, Consolas, monospace; }
 .selection-readout > div { display: grid; grid-template-columns: 2.25em minmax(0,1fr); gap: 4px; padding-block: 1px; }
@@ -334,6 +341,9 @@ input, select { background: #fcfcfe; }
 .step-card .metrics-caption { color: var(--action-hover); }
 /* 搜索时开局按钮悬浮在棋盘正中，棋盘灰白而按钮保持彩色。 */
 .board-stage { position: relative; min-height: 0; }
+/* 棋盘区高度固定为 --stage，搜索、开局与换棋盘尺寸都不改变下方元素的位置。 */
+#gameViewport:not(.mobile-proof-split) .board-stage { block-size: var(--stage); }
+.board-stage > .board-scroll { max-block-size: 100%; }
 .start-candidate {
   position: absolute;
   z-index: 6;

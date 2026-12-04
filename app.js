@@ -10,7 +10,7 @@
   const viewport = $('gameViewport');
   const fullscreen = makeGameFullscreen(viewport, $('fullscreenToggle'), $('fullscreenStatus'));
   const feedback = makeGameFeedback($('soundToggle'));
-  const fields = ['width', 'height', 'levelNormal', 'levelHard', 'levelExtreme'];
+  const fields = ['width', 'height', 'levelNormal', 'levelNetwork', 'levelWeighted', 'levelInteger', 'levelDense'];
   let game;
   let editing=false;
   const proofTargets=new WeakMap(), proofRows=new WeakMap();

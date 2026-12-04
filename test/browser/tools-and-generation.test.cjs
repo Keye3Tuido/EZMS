@@ -41,7 +41,7 @@ test("浏览器实测（11/11）：tools-and-generation",{skip,timeout:150000},t
     await send('Page.navigate',{url:pathToFileURL(join(__dirname,'..','..','index.html')).href});
     await until(()=>page("document.readyState==='complete' && typeof document.getElementById('importPosition')?.onclick==='function'"),'游戏未启动');
     const levels=await page(`[...document.querySelectorAll('#difficultyLevel input')].map(input=>[input.value,input.checked,input.parentElement.textContent])`);
-    assert.deepEqual(levels,[['normal',true,'普通'],['hard',false,'困难'],['extreme',false,'极难']]);
+    assert.deepEqual(levels,[['normal',true,'普通'],['network',false,'网络'],['weighted',false,'权解'],['integer',false,'数推'],['dense',false,'密排']]);
     await page(`(() => {
       Object.defineProperty(navigator,'hardwareConcurrency',{value:4});
       let seed=12;
@@ -70,19 +70,19 @@ test("浏览器实测（11/11）：tools-and-generation",{skip,timeout:150000},t
   });
 
 
-  await t.test('10×10 困难档持续搜索，开局采用当前最优候选',async()=>{
+  await t.test('10×10 密排档持续搜索，开局采用当前最优候选',async()=>{
     await page(`(() => {
       window.q=id=>document.getElementById(id);
       let seed=3;
       crypto.getRandomValues=values=>values.fill(seed++);
       q('width').value=10;
       q('height').value=10;
-      q('levelHard').click();
+      q('levelDense').click();
       q('generate').click();
     })()`);
-    await until(()=>page(`q('generate').disabled && !q('useCandidate').disabled && q('levelHard').disabled &&
+    await until(()=>page(`q('generate').disabled && !q('useCandidate').disabled && q('levelDense').disabled &&
       q('board').querySelectorAll('[data-cell]').length===100 && Number(q('peakClues').textContent)>=10`),
-    '10×10 困难档未显示候选',30000);
+    '10×10 密排档未显示候选',30000);
     const shown=await page("Number(q('peakClues').textContent)");
     assert.ok(shown>=10);
     await page("q('useCandidate').click()");
@@ -92,7 +92,7 @@ test("浏览器实测（11/11）：tools-and-generation",{skip,timeout:150000},t
     assert.deepEqual(await page('searchErrors'),[],'生成线程异常退出');
   });
 
-  await t.test('20×20 困难档可继续搜索并开局更高峰值候选',async()=>{
+  await t.test('20×20 密排档可继续搜索并开局更高峰值候选',async()=>{
     await page(`(() => {
       let seed=3;
       crypto.getRandomValues=values=>values.fill(seed++);
@@ -101,8 +101,8 @@ test("浏览器实测（11/11）：tools-and-generation",{skip,timeout:150000},t
       q('generate').click();
     })()`);
     await until(()=>page(`q('generate').disabled && !q('useCandidate').disabled &&
-      Number(q('status').textContent.match(/峰值线索 (\\d+)/)?.[1])>=34`),
-    '困难档未找到实际峰值至少 34 的候选',30000);
+      Number(q('status').textContent.match(/一步最多要同时看 (\\d+) 个数字/)?.[1])>=34`),
+    '密排档未找到实际峰值至少 34 的候选',30000);
     await page("q('useCandidate').click()");
     await until(()=>page(`!q('generate').disabled && Number(q('peakClues').textContent)>=34 &&
       q('verificationStatus').textContent==='无猜验证通过' && q('status').textContent.startsWith('已开局')`),
@@ -124,7 +124,7 @@ test("浏览器实测（11/11）：tools-and-generation",{skip,timeout:150000},t
       crypto.getRandomValues=values=>values.fill(0);
       q('width').value=20;
       q('height').value=20;
-      q('levelHard').click();
+      q('levelDense').click();
       q('generate').click();
     })()`);
     await until(()=>page("sharedCandidateReady && !q('useCandidate').disabled"),'线程未返回多盖格交汇',30000);

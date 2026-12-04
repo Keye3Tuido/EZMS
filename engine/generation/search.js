@@ -2,7 +2,7 @@
 
 // 持续搜索：按轮次尝试各条构造路径，交给搜索会话认证，直到找到达标棋局。
 function makeGenerationSearch(deps) {
-  const {adj,branchedOpenings,candidate,compactCancellation,compactOverlap,compareGrowthOptions,construct,countSharedIntersections,denseOpeningSearch,difficultyDefaults,finishGrowth,generationRanking,growLayout,growTopologyLayout,growWithin,growthOptions,growthSafeCells,nearbyClues,opening,projectDenseOpening,pruneTopology,random,rectangularCompletions,reduceTopology,refine,seamPlacements,seedCompact,seedLargeOpening,seedOpening,shapedCompletions,standardDifficulty,startSession,topologyOf,topologyTrials,topologyVariants,usesLargeTopology,verify}=deps;
+  const {adj,beginGrowth,growClues,branchedOpenings,candidate,compactCancellation,compactOverlap,compareGrowthOptions,construct,countSharedIntersections,denseOpeningSearch,difficultyDefaults,finishGrowth,generationRanking,growLayout,growTopologyLayout,growWithin,growthOptions,growthSafeCells,nearbyClues,opening,projectDenseOpening,pruneTopology,random,rectangularCompletions,reduceTopology,refine,seamPlacements,seedCompact,seedLargeOpening,seedOpening,shapedCompletions,spliceParts,weightedParts,standardDifficulty,startSession,topologyOf,topologyTrials,topologyVariants,usesLargeTopology,verify}=deps;
 
   function* generate(p,seed,onCandidate,options={}) {
     const {originalTarget=false}=options;
@@ -30,10 +30,10 @@ function makeGenerationSearch(deps) {
       {multi:4*multi,peak:target.peak>standard.minPeakClues?.75:0} : null;
     const min=Math.max(1,Math.ceil(ns.length*.16)), max=Math.max(min,Math.floor(ns.length*.28));
     const densePeak=(Math.floor(p.w/2)+1)*Math.floor(p.h/2);
-    // 困难、极难档在边长 6～10 的棋盘上也走密排搜索：实测单步多集合数、峰值和多线索回合都明显更高；
-    // 更大的棋盘密排开局占用搜索时间，结果反而变差，保持原路线。
-    const denseLevel=(p.level==='hard' || p.level==='extreme') && Math.min(p.w,p.h)>=6 && Math.max(p.w,p.h)<=10;
-    const searchDense=(p.w===10 && p.h===10 || denseLevel) && target.peak>=18;
+    // 只有密排档走密排构造（docs/difficulty-model.md §8）：边长 6～10 的棋盘用密排搜索，更大的棋盘用
+    // junctionPeak 路径里的密排开局。其余各档不走密排：密排的 ±1 大交替和会压过本档的结构。
+    const denseLevel=p.level==='dense' && Math.min(p.w,p.h)>=6 && Math.max(p.w,p.h)<=10;
+    const searchDense=(p.w===10 && p.h===10 && (!p.level || p.level==='normal') || denseLevel) && target.peak>=18;
     const denseSearch=searchDense ? denseOpeningSearch(p,ns,near??=nearbyClues(ns),seed^0x53ce,densePeak,target.peak,target.multiPercent) : null;
     const denseVariations=searchDense ? denseOpeningSearch(p,ns,near,seed^0xd8f1,densePeak,target.peak,target.multiPercent,false) : null;
     const compactSearch=p.w===5 && p.h===5 && target.peak>=10 ? compactCancellation(p,ns,seed,growWithin,near??=nearbyClues(ns),
@@ -47,7 +47,7 @@ function makeGenerationSearch(deps) {
     const growLarge=Math.min(p.w,p.h)>=8 && target.peak>=10 && !searchDense;
     const junctionPeak=growLarge && target.peak>densePeak;
     const largeTopology=usesLargeTopology(p,target.peak);
-    // 极难档 junctionPeak 路径：用 ⌊area×0.185⌋ 替代 densePeak 作为首轮规模上限，
+    // junctionPeak 路径：用 ⌊area×0.185⌋ 替代 densePeak 作为首轮规模上限，
     // 直接从实际可行范围出发，避免在 preserveCancellation 必然失败的高密度规模上浪费轮次。
     // 11×11: densePeak=30→22；12×12: densePeak=42→26；16×16: min(36,47)=36（不变）。
     const firstPeak=junctionPeak&&!largeTopology?Math.min(36,Math.floor(ns.length*.185),target.peak):Math.min(36,densePeak,target.peak);
@@ -174,17 +174,42 @@ function makeGenerationSearch(deps) {
           }
         }
       }
+      // 网络档：纯二部随机生长（不开三线索交汇），线索数取面积的 5%～11%，补全后认证。
+      if(p.level==='network') for(let attempt=0;attempt<4;attempt++) {
+        const shapeId=id^Math.imul(attempt+1,0x2b1d);
+        const count=Math.max(3,Math.round(area*(.05+dense(7)/100)));
+        const growth=beginGrowth(ns);
+        const shape=growClues(p,ns,count,shapeId,0,{onPlace:growth.add});
+        if(!shape) continue;
+        const [start]=finishGrowth(p,ns,shapeId,p.mines??Math.round(area*(.18+dense(9)/100)),{...growth,route:shape.route});
+        if(!start) continue;
+        const networkResult=evaluateShaped(start,start.mines,2,undefined,0);
+        if(networkResult) {yield networkResult;return;}
+      }
+      // 数推档定向构造整数推导零件（docs/difficulty-model.md §8）：零件之间不共有格，按封闭取值布雷，
+      // 零件内的被钉死区域在其余区域已知时仍只能由整数推导得出。自由格雷密度 20%。
+      // 权解档放置实测的加权线性零件（splice.js 的 weightedTemplates），同一条路径补全与认证。
+      if(p.level==='integer' || p.level==='weighted') for(let attempt=0;attempt<2;attempt++) {
+        const seedPart=id^Math.imul(attempt+1,0x5b1ce);
+        const spliced=p.level==='weighted' ? weightedParts(p,ns,seedPart) : spliceParts(p,ns,seedPart,{layer:2});
+        if(!spliced) continue;
+        let free=0,placed=0;
+        for(const v of spliced.map){if(v<0)free++;else if(v===1)placed++;}
+        if(free<5) continue;
+        const splicedResult=evaluateShaped(spliced,placed+Math.max(1,Math.round(free*.2)),2,undefined,0);
+        if(splicedResult) {yield splicedResult;return;}
+      }
       if(junctionPeak) {
         const placeTopology=largeTopology && k>1;
         const offset=[0,-2,2,-4,0,4][(k-1)%6];
-        // 极难档非大拓扑路径布局样本量固定 12，denseShare 为前 2/3 高密度段。
+        // 非大拓扑路径布局样本量固定 12，denseShare 为前 2/3 高密度段。
         const nMine=12, denseShare=Math.floor(nMine*2/3);
         const mineCounts=Array.from({length:nMine},(_,attempt)=>
           p.mines??Math.round(area*(attempt<denseShare?.32:.24+dense(13)/100)));
         function tryScale(baseScale,grow,adaptMines=false) {
           const scale=Math.max(baseScale,session.closest?.report.clues??0);
           const count=Math.min(target.peak,Math.max(6,scale+offset));
-          let extensionBudget=p.level==='extreme'?24:16;
+          let extensionBudget=p.level==='dense'?24:16;
           const trials=[];
           for(const [attempt,growthMines] of mineCounts.entries()) {
             const shapeId=id^Math.imul(attempt+1,0x9e3779b9);
@@ -203,14 +228,14 @@ function makeGenerationSearch(deps) {
             for(const growth of reduceTopology(ns,densest.growth,densest.shapeId,minimum)) {
               ordered.push({...densest,growth,extraEdges:growth.extraEdges});
             }
-            ordered.sort((a,b)=>b.extraEdges-a.extraEdges||(p.level==='extreme'&&!placeTopology?(b.multiRegions??0)-(a.multiRegions??0):0));
+            ordered.sort((a,b)=>b.extraEdges-a.extraEdges||(p.level==='dense'&&!placeTopology?(b.multiRegions??0)-(a.multiRegions??0):0));
           }
           for(const {shapeId,growthMines,growth} of ordered) {
             const [start]=finishGrowth(p,ns,shapeId,growthMines,growth,adaptMines && count>=56);
             if(!start) continue;
             const draw=random(shapeId^0x139e);
             const growable=count>=15 ? growthSafeCells(start) : [];
-            for(const board of shapedCompletions(p,ns,start.mines,start,shapeId,p.level==='extreme'?2:4)) {
+            for(const board of shapedCompletions(p,ns,start.mines,start,shapeId,p.level==='dense'?2:4)) {
               if(duplicate(board)) continue;
               session.constructed++;
               const report=certify(board,k);
@@ -279,7 +304,7 @@ function makeGenerationSearch(deps) {
         // 不需要逐尺寸调参；宽高互换的矩形自然得到相同处理。
         // 窄边 ≥16 的棋盘密排认证率趋零，交回随机生长路径。
         // mines 从 denseStart 自身的已配雷数加自由格比例推算，保证 shapedCompletions 有剩余可放。
-        if((p.level==='extreme' || p.level==='hard') && !placeTopology && Math.min(p.w,p.h)<16) {
+        if(p.level==='dense' && !placeTopology && Math.min(p.w,p.h)<16) {
           const denseCounts=[Math.floor(ns.length*.17),Math.floor(ns.length*.17),Math.floor(ns.length*.14)];
           for(let attempt=0;attempt<3;attempt++) {
             const denseCount=denseCounts[attempt];

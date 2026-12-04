@@ -1,6 +1,6 @@
 schema_version: '1.0'
 purpose: 生成层的各部分，按依赖顺序由 engine/generation.js 组装
-contents_summary: 共有拓扑 → 开局生长 → 布雷构造 → 接缝与密排 → 密排搜索 → 续局 → 难度排序 → 搜索会话 → 持续搜索。
+contents_summary: 共有拓扑 → 开局生长 → 布雷构造 → 接缝与密排 → 密排搜索 → 层次零件 → 续局 → 难度排序 → 搜索会话 → 持续搜索。
 files:
 - name: construct.js
   purpose: 按开局补全雷图，生成形状化补全，并在认证后局部改进
@@ -11,12 +11,14 @@ files:
 - name: growth.js
   purpose: 把线索布局补成可认证的开局，给出继续扩张与紧凑开局的候选
 - name: ranking.js
-  purpose: 三档难度的目标、候选比较与持续搜索的线程计划
+  purpose: 五档难度的目标、候选比较与持续搜索的线程计划
 - name: seams.js
   purpose: 统计共享区域、求接缝雷数并放置接缝，投影大幅密排开局
 - name: search.js
   purpose: 按轮次尝试各条构造路径，交给搜索会话认证，直到找到达标棋局
 - name: session.js
   purpose: 记录已试过的布局，认证候选，保留最接近目标的棋局，并管理续局改进
+- name: splice.js
+  purpose: 按推理层次定向放置零件：数推档取摆法表中含整数推导封闭区域的零件，权解档取核心库（engine/cores）中的加权线性核心，互不相交地放置并布雷
 - name: topology.js
   purpose: 线索覆盖关系的共有图、拓扑变体与按拓扑生长的线索布局

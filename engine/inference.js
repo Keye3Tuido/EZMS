@@ -10,10 +10,10 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
   for(const make of [certificate,analysis,minimum,hint,verify,playable]) Object.assign(deps,make(deps));
   const {analyze,minimumProof,enumerateNoGuess,confirmationTargets,advance,verify:verifyBoard,verifyPlayable,hint:hintMove,
     playableHint,shortestHint,inspect,expand,publicBoard,materialize,elementary,overlapProof,minimizeMove,openingProof,batchMove,
-    summarizeSupports,compareDifficulty}=deps;
+    summarizeSupports,compareDifficulty,certificateProof,certificateLayer,weightLayer}=deps;
   return {analyze,minimumProof,enumerateNoGuess,confirmationTargets,advance,verify:verifyBoard,verifyPlayable,hint:hintMove,
     playableHint,shortestHint,inspect,expand,publicBoard,materialize,
-    elementary,overlapProof,minimizeMove,openingProof,batchMove,summarizeSupports,compareDifficulty};
+    elementary,overlapProof,minimizeMove,openingProof,batchMove,summarizeSupports,compareDifficulty,certificateProof,certificateLayer,weightLayer};
 }
 
 if(typeof module!=='undefined') module.exports=(board,model,shortest)=>makeMinesInference(board,model,shortest,require('./proof-techniques'),{
