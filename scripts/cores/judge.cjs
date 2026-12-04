@@ -79,6 +79,48 @@ function place(text) {
   return {w,h,ns,bombs,clues:cells.filter(c=>c[2]==='0').map(at)};
 }
 
+// 模拟实战（docs/cores-enumeration.md §8）：把核心放在留 4 圈空格的棋盘上，核心外的格按 density 随机布雷，
+// 它们对玩家是未知的。反复用 ±1 推出格子，翻开推出的安全格（新数字含核心外的雷）、标出推出的雷，
+// 推不动时看剩下的钉死格需要的层次。取 samples 个随机布雷，返回其中仍出现加权线性推导的比例。
+function playShare(text,{samples=8,density=.2}={}) {
+  const cells=parse(text), margin=4;
+  const w=Math.max(...cells.map(c=>c[0]))+1+2*margin, h=Math.max(...cells.map(c=>c[1]))+1+2*margin, ns=board.adj(w,h);
+  const at=([x,y])=>(y+margin)*w+x+margin, inCore=new Set(cells.map(at)), clues=cells.filter(c=>c[2]==='0').map(at);
+  let seed=0; for(const ch of text) seed=(seed*31+ch.charCodeAt(0))>>>0;
+  const rand=()=>{seed=(seed+0x6d2b79f5)>>>0;let t=seed;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296;};
+  let weighted=0;
+  for(let sample=0;sample<samples;sample++) {
+    const bombs=new Array(w*h).fill(false);
+    for(const c of cells) if(c[2]==='*') bombs[at(c)]=true;
+    for(let v=0;v<w*h;v++) if(!inCore.has(v)) bombs[v]=rand()<density;
+    for(const c of clues) bombs[c]=false;
+    if(playLayer({w,h,ns,bombs},clues)===1) weighted++;
+  }
+  return weighted/samples;
+}
+
+// 一局模拟：返回推不动时剩余钉死格的层次（0 表示 ±1 一路推完）。
+function playLayer({w,h,ns,bombs},clues) {
+  const mine=v=>Number(bombs[v]), visible=new Array(w*h).fill(-1), marks=new Set();
+  const open=v=>{visible[v]=ns[v].filter(u=>bombs[u]).length;};
+  clues.forEach(open);
+  for(let round=0;round<64;round++) {
+    const rows=model.constraints({w,h},visible,marks,ns).rows.filter(r=>r.source!==-1);
+    const unknown=[...new Set(rows.flatMap(r=>r.vs))];
+    const judged=model.classifyRows(visible,{rows,local:rows,frontier:new Set(unknown),unknown},1e6,true);
+    const targets=unknown.filter(v=>judged.state[v]==='safe' || judged.state[v]==='mine');
+    if(!targets.length) return 0;
+    const known=new Map();
+    for(let grew=true;grew;) {
+      grew=false;
+      for(const t of targets) if(!known.has(t) && exactLayer(rows,t,mine,known)===0) {known.set(t,mine(t));grew=true;}
+    }
+    if(!known.size) return roundLayer(rows,targets,mine);
+    for(const [v,m] of known) if(m) marks.add(v); else open(v);
+  }
+  return 0;
+}
+
 function layerOfClues({w,h,ns,bombs},clues) {
   const visible=new Array(w*h).fill(-1);
   for(const c of clues) visible[c]=ns[c].filter(u=>bombs[u]).length;
@@ -99,4 +141,4 @@ function judge(text) {
 // 按 8 种对称与平移归一，与核心库去重用同一实现。
 const {canonical}=require(root+'cores/library')();
 
-module.exports={layerOf,exactLayer,roundLayer,parse,place,layerOfClues,judge,canonical,board,model};
+module.exports={layerOf,exactLayer,roundLayer,parse,place,layerOfClues,playShare,judge,canonical,board,model};

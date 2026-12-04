@@ -5,7 +5,7 @@
 // 用法：node scripts/cores/add-block.cjs <输入.json> --layer weighted --name <块名> [--note 说明] [--no-verify]
 // 输入为核心文本数组，或 harvest.cjs / enumerate.cjs 输出的 {layer,cores:[...]}。
 const fs=require('node:fs'), path=require('node:path');
-const {layerOf,judge,canonical}=require('./judge.cjs');
+const {layerOf,judge,canonical,playShare}=require('./judge.cjs');
 const root=path.join(__dirname,'..','..'), blocksDir=path.join(root,'engine','cores','blocks');
 
 function args(argv) {
@@ -21,6 +21,21 @@ function args(argv) {
   return out;
 }
 
+// 核心块的源码：每行放若干个核心，使整个文件不超过约 400 行（scripts/check-architecture.cjs 限 500 行）。
+function blockSource({layer,name,list,verify=true,note=''}) {
+  const perLine=Math.max(1,Math.ceil(list.length/400)), lines=[];
+  for(let i=0;i<list.length;i+=perLine) lines.push('  '+list.slice(i,i+perLine).map(t=>JSON.stringify(t)).join(','));
+  return `'use strict';
+
+// 核心块，由 scripts/cores/add-block.cjs 写入，请勿手改。
+// 层次 ${layer}，${list.length} 个核心${verify?'，已逐个复核层次与最小性':''}。${note}
+(block=>{if(typeof module!=='undefined') module.exports=block; else (globalThis.coreBlocks??=[]).push(block);})({
+layer:'${layer}',name:'${name}',canonical:true,cores:[
+${lines.join(',\n')}
+]});
+`;
+}
+
 function addBlock({input,layer,name,note='',verify=true}) {
   const data=JSON.parse(fs.readFileSync(input,'utf8'));
   const cores=Array.isArray(data) ? data : data.cores;
@@ -30,7 +45,7 @@ function addBlock({input,layer,name,note='',verify=true}) {
   const file=path.join(blocksDir,`${name}.js`);
   if(fs.existsSync(file)) throw new Error(`块 ${name} 已存在`);
   const existing=new Set(require(path.join(blocksDir,'index.js')).filter(b=>b.layer===layer).flatMap(b=>b.cores).map(canonical));
-  const kept=new Map(), skipped={duplicate:0,layer:0,minimal:0,format:0};
+  const kept=new Map(), skipped={duplicate:0,layer:0,minimal:0,opens:0,format:0};
   for(const text of cores) {
     if(typeof text!=='string' || !/^[0*. /]+$/.test(text) || !text.includes('0')) {skipped.format++;continue;}
     const key=canonical(text);
@@ -39,6 +54,9 @@ function addBlock({input,layer,name,note='',verify=true}) {
       const r=judge(key);
       if(r.layer!==layerOf[layer]) {skipped.layer++;continue;}
       if(!r.minimal) {skipped.minimal++;continue;}
+      // 加权核心还须在模拟实战中仍常出现加权推导：核心外随机布雷，±1 先推出的格翻开后，其余格可能也能用 ±1 推出。
+      // 阈值 0.25 按 466 个核心与 12×12 实际补全的对照选定（docs/cores-enumeration.md §8）。
+      if(layer==='weighted' && playShare(key)<0.25) {skipped.opens++;continue;}
     }
     kept.set(key,key);
   }
@@ -51,15 +69,7 @@ function addBlock({input,layer,name,note='',verify=true}) {
   const html=path.join(root,'index.html'), page=fs.readFileSync(html,'utf8'), marker='  <!-- 核心块：scripts/cores/add-block.cjs 在此行之前加入新块 -->';
   if(page.split(marker).length!==2) throw new Error('index.html 缺少核心块标记或标记不唯一');
   const nextPage=page.replace(marker,`  <script defer src="engine/cores/blocks/${name}.js"></script>\n${marker}`);
-  fs.writeFileSync(file,`'use strict';
-
-// 核心块，由 scripts/cores/add-block.cjs 写入，请勿手改。
-// 层次 ${layer}，${list.length} 个核心${verify?'，已逐个复核层次与最小性':''}。${note}
-(block=>{if(typeof module!=='undefined') module.exports=block; else (globalThis.coreBlocks??=[]).push(block);})({
-layer:'${layer}',name:'${name}',cores:[
-${list.map(t=>'  '+JSON.stringify(t)).join(',\n')}
-]});
-`);
+  fs.writeFileSync(file,blockSource({layer,name,list,verify,note}));
   fs.writeFileSync(indexFile,nextIndex);
   fs.writeFileSync(html,nextPage);
   return {name,added:list.length,skipped};
@@ -70,4 +80,4 @@ if(require.main===module) {
   catch(error) {console.error(error.message);process.exitCode=1;}
 }
 
-module.exports={addBlock};
+module.exports={addBlock,blockSource};

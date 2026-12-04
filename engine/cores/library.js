@@ -4,6 +4,7 @@
 // 核心以「核心块」为单位加入：每块是 engine/cores/blocks/ 下的一个文件，由 scripts/cores/add-block.cjs 写入。
 // 每个核心按行写格子，行间用 / 分隔：0 为线索，* 为雷，. 为安全格，空格不属于核心；线索的全部邻格都在核心内，
 // 线索值由核心内的雷决定。同一层次内按 8 种对称与平移归一后去重，块的先后不影响结果。
+// 标有 canonical 的块已由 add-block.cjs 归一，直接按文本去重，避免核心多时页面加载变慢。
 function makeCoreLibrary(blocks=[]) {
   const symmetries=[[1,0,0,1],[0,1,-1,0],[-1,0,0,-1],[0,-1,1,0],[-1,0,0,1],[1,0,0,-1],[0,1,1,0],[0,-1,-1,0]];
   const layers=new Map(), names=[];
@@ -15,7 +16,7 @@ function makeCoreLibrary(blocks=[]) {
     const list=layers.get(block.layer);
     for(const text of block.cores) {
       if(!valid(text)) continue;
-      const key=canonical(text);
+      const key=block.canonical ? text : canonical(text);
       if(!list.has(key)) list.set(key,parse(text));
     }
   }

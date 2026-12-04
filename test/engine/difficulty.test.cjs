@@ -131,6 +131,16 @@ test('核心库：库中核心逐个复核为最小的加权线性核心，核�
     return [...Array(w)].map((_,x)=>rows.map(r=>r[x]??' ').reverse().join('').replace(/\s+$/,'')).join('/');};
   assert.equal(canonical(rotated(weighted[0])),canonical(weighted[0]));
   assert.equal(require('../../engine/cores/library')([{layer:'weighted',name:'x',cores:['abc','  ']}]).count('weighted'),0);
+  // 标有 canonical 的块须真是归一文本，否则库按原文去重会漏掉同一核心的其他朝向。
+  for(const b of blocks.filter(b=>b.canonical)) assert.ok(b.cores.every(t=>canonical(t)===t),b.name);
+});
+
+test('核心入库筛选：模拟实战中加权推导常出现的核心保留，±1 一路推完的去掉', () => {
+  const {playShare}=require('../../scripts/cores/judge.cjs');
+  // 穷举得到的 6 线索核心：核心外随机布雷时总出现加权推导。
+  assert.ok(playShare('   ***/*.*.0*./*000*0./*.0*.../ ***')>=0.25);
+  // 游走得到的 8 线索核心：单轮判定为加权线性，但翻开 ±1 推出的格后其余格也能用 ±1 推完。
+  assert.equal(playShare('   ****/   *00*/*..*0../*000.0./***.*../ *0*/ ***'),0);
 });
 
 test('整数推导零件：放置互不相交，认证后最难一轮是整数推导', () => {
