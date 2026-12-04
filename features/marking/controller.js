@@ -34,6 +34,14 @@ function makeBoardInput({$,icon,inkGlyph,say,canAct,getGame,changed,confirmation
     history();
   }
   function endStroke() {if(stroke) {stroke.edit?.finish();stroke=undefined;history();}}
+  // 双指捏合开始时撤回第一根手指刚落下的笔画。
+  function cancelStroke() {
+    if(!stroke) return;
+    const edit=stroke.edit;
+    stroke=undefined;
+    if(edit?.cancel()) changed([]);
+    history();
+  }
   function close() {
     if(hold) {clearTimeout(hold.timer);hold.button.classList.remove('holding');hold=undefined;}
     endStroke();selected='';menu('mark',false);refresh();
@@ -174,7 +182,7 @@ function makeBoardInput({$,icon,inkGlyph,say,canAct,getGame,changed,confirmation
     $('markMenu').disabled=!game || searching || busy || auto || !editing && !live;
   }
 
-  return {controls,close,reset,stamp,startStroke,drawStroke,endStroke,history,erase:i=>stamp(i,true),get writing(){return !!selected;}};
+  return {controls,close,reset,stamp,startStroke,drawStroke,endStroke,cancelStroke,history,erase:i=>stamp(i,true),get writing(){return !!selected;}};
 }
 
 if(typeof module!=='undefined') module.exports=makeBoardInput;

@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const test=require('node:test');
 const {skip,withBrowser,until}=require('./harness.cjs');
 
-test("浏览器实测（5/11）：proof-timing",{skip,timeout:150000},t=>withBrowser(t,async({t,send,page,click,loadGame,touch})=>{
+test("浏览器实测（5/12）：proof-timing",{skip,timeout:150000},t=>withBrowser(t,async({t,send,page,click,loadGame,touch})=>{
 
   await t.test('大盘准备核心公式时切到推导链，保留旧结论直到新链就绪',async()=>{
     const seed="T&7+`[jEMZjxD|./!Vp]}9{YV),tvNy./='Sb@j%D;9ZTC~~:l+PrZzO>kBdZ.^n=VOK=xRdQ8]PIm,SfE^f?)&%*-m%j-G)R|28u0:7^_;y(CWuJTO*X;Ci_zo*udbwpmkZ";

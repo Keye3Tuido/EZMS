@@ -16,6 +16,10 @@ function makeBoardView({$,format,icon,element,feedback,overlays,inkGlyph,selectB
     }
     const {board}=game;
     showSize(game);
+    // 换到不同尺寸的棋盘时恢复 1 倍缩放，同尺寸的新局和编辑器切换保留缩放。
+    if(root.style.getPropertyValue('--cols')!==String(board.w) || root.style.getPropertyValue('--rows')!==String(board.h)) {
+      root.style.removeProperty('--board-zoom');
+    }
     root.style.setProperty('--cols',board.w);
     root.style.setProperty('--rows',board.h);
     root.style.setProperty('--row-digits',String(board.h).length);
@@ -55,9 +59,11 @@ function makeBoardView({$,format,icon,element,feedback,overlays,inkGlyph,selectB
     const cell=buttons[game.focus ?? game.board.first];
     if(!cell) {scroller.scrollTo(0,0);return;}
     const bounds=scroller.getBoundingClientRect(), target=cell.getBoundingClientRect();
+    // 上一局的载入动画可能仍在平移棋盘，按动画结束后的位置计算。
+    const [shiftX=0,shiftY=0]=getComputedStyle($('board')).translate.split(' ').map(parseFloat).map(v=>v||0);
     // Use content coordinates so the previous position's scroll offsets do not affect the new view.
-    const right=target.right-bounds.left-scroller.clientLeft+scroller.scrollLeft;
-    const bottom=target.bottom-bounds.top-scroller.clientTop+scroller.scrollTop;
+    const right=target.right-shiftX-bounds.left-scroller.clientLeft+scroller.scrollLeft;
+    const bottom=target.bottom-shiftY-bounds.top-scroller.clientTop+scroller.scrollTop;
     scroller.scrollTo(Math.max(0,Math.ceil(right-scroller.clientWidth)),
       Math.max(0,Math.ceil(bottom-scroller.clientHeight)));
   }

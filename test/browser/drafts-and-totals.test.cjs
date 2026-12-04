@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const test=require('node:test');
 const {skip,withBrowser,until}=require('./harness.cjs');
 
-test("浏览器实测（8/11）：drafts-and-totals",{skip,timeout:150000},t=>withBrowser(t,async({t,send,page,watchAudio,click,loadGame})=>{
+test("浏览器实测（8/12）：drafts-and-totals",{skip,timeout:150000},t=>withBrowser(t,async({t,send,page,watchAudio,click,loadGame})=>{
 
   await t.test('关闭导出窗口后，迟到的复制结果不影响种子导入',async()=>{
     for(const finishCopy of ['resolve','reject']) {

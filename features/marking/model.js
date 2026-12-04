@@ -82,7 +82,14 @@ function makeMarkHistory() {
           write(edits);
           return true;
         },
-        finish() {if(!finished) {finished=true;return record(change);}}
+        finish() {if(!finished) {finished=true;return record(change);}},
+        // 放弃整笔：按相反顺序恢复各格原值，不记入撤销历史。
+        cancel() {
+          if(finished) return false;
+          finished=true;
+          write([...change].reverse(),true);
+          return change.length>0;
+        }
       };
     },
     discardRed(cells) {

@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const test=require('node:test');
 const {skip,withBrowser,until}=require('./harness.cjs');
 
-test("浏览器实测（4/11）：highlight-restore",{skip,timeout:150000},t=>withBrowser(t,async({t,send,page,click,loadGame,touch,tap})=>{
+test("浏览器实测（4/12）：highlight-restore",{skip,timeout:150000},t=>withBrowser(t,async({t,send,page,click,loadGame,touch,tap})=>{
 
   for(const {name,seed,kind,initial,final,operand,nextOperand,cells,hoverCells,occurrences=1,restored=true,replaceRoles,holdShortest=false} of [
     {name:'同一区域换写',seed:'B@5ob4c',kind:'proof-chain',initial:'B1 − A2:B2=-3+A3:B4≤-3 + 3=0',

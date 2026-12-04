@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const test=require('node:test');
 const {skip,withBrowser,until}=require('./harness.cjs');
 
-test("浏览器实测（7/11）：editor-and-import",{skip,timeout:150000},t=>withBrowser(t,async({t,send,page,size,click,loadGame})=>{
+test("浏览器实测（7/12）：editor-and-import",{skip,timeout:150000},t=>withBrowser(t,async({t,send,page,size,click,loadGame})=>{
 
   await t.test('编辑器快捷键优先作用于悬停格并保留表单输入',async()=>{
     await loadGame();

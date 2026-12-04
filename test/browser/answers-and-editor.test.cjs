@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const test=require('node:test');
 const {skip,withBrowser,until}=require('./harness.cjs');
 
-test("浏览器实测（6/11）：answers-and-editor",{skip,timeout:150000},t=>withBrowser(t,async({t,send,page,watchAudio,size,click,loadGame})=>{
+test("浏览器实测（6/12）：answers-and-editor",{skip,timeout:150000},t=>withBrowser(t,async({t,send,page,watchAudio,size,click,loadGame})=>{
 
   await t.test('提交后答案核对未完成时，下一步推导仍可显示',async()=>{
     await loadGame('B<PHKp1',undefined,()=>page(`(() => {

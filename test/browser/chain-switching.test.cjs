@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const test=require('node:test');
 const {skip,withBrowser,until}=require('./harness.cjs');
 
-test("浏览器实测（3/11）：chain-switching",{skip,timeout:150000},t=>withBrowser(t,async({t,send,page,size,click,waitForHits,loadGame,touch,tap})=>{
+test("浏览器实测（3/12）：chain-switching",{skip,timeout:150000},t=>withBrowser(t,async({t,send,page,size,click,waitForHits,loadGame,touch,tap})=>{
 
   await t.test('核心和推导链实时切换并保留正在验证的求解步骤',async()=>{
     await loadGame(':%6Y%');

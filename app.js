@@ -62,6 +62,8 @@
   function mount(position) {
     stopAuto();
     dismissSearchResult();
+    // 搜索中同尺寸的候选依次替换时保留视图位置和缩放，棋盘不随每个候选跳动。
+    const keepView=game?.preview && position?.preview && game.board.w===position.board.w && game.board.h===position.board.h;
     game=position;
     resetDraftTotals();
     selection.reset(game?.selection);
@@ -71,16 +73,21 @@
     boardView.mount(game);
     if(!game) {controls();return;}
     render(); controls();
+    if(keepView) return;
     boardView.scrollToFocus(game);
     feedback.visual('board',$('board'));
   }
 
   function time() {boardView.time(game);}
 
-  new ResizeObserver(()=>{
+  // 缩放过程中（data-zooming）推迟重画覆盖层，停下后按新尺寸画一次。
+  const paintOverlays=()=>{
+    if('zooming' in $('board').dataset) return;
     boardOverlays.paintInk(game,editing);
     boardOverlays.paintProofAreas(game,proof.areaPreview);
-  }).observe($('board'));
+  };
+  new ResizeObserver(paintOverlays).observe($('board'));
+  new MutationObserver(paintOverlays).observe($('board'),{attributes:true,attributeFilter:['data-zooming']});
 
   function render() {
     batchControls();
@@ -130,7 +137,7 @@
       dismissSearchResult();
       render();
       if(cells.length) feedback.tile(editing?'ink':'blue',boardView.buttons[cells.at(-1)]);
-      feedback.sound(kind,cells.length || 1);
+      if(kind) feedback.sound(kind,cells.length || 1);
     }
   },
     confirmationChanged:effect=>{

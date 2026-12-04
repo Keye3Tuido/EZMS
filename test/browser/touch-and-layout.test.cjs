@@ -3,7 +3,7 @@ const {setTimeout:wait}=require('node:timers/promises');
 const test=require('node:test');
 const {skip,withBrowser,until}=require('./harness.cjs');
 
-test("浏览器实测（1/11）：touch-and-layout",{skip,timeout:150000},t=>withBrowser(t,async({t,send,page,watchAudio,size,click,waitForHits,loadGame,actions,openFullscreen,openProof,touch})=>{
+test("浏览器实测（1/12）：touch-and-layout",{skip,timeout:150000},t=>withBrowser(t,async({t,send,page,watchAudio,size,click,waitForHits,loadGame,actions,openFullscreen,openProof,touch})=>{
   await t.test('触屏工具长按在 500 毫秒触发，短按和滑动保持原有行为',async()=>{
     const touch=(type,points=[])=>send('Input.dispatchTouchEvent',{type,touchPoints:points});
     try {
@@ -120,6 +120,8 @@ test("浏览器实测（1/11）：touch-and-layout",{skip,timeout:150000},t=>wit
     })()`),true,'测试棋盘应在两个方向均可滚动');
     await page(`q('importPosition').click();q('positionSeedText').value=${JSON.stringify(seeds[1])};q('confirmImport').click()`);
     await until(()=>page("!q('seedDialog').open"),'新棋局未载入');
+    // 载入动画让棋盘短暂下移几像素，按动画结束后的位置判断开局格是否可见。
+    await until(()=>page("q('board').getAnimations().length===0"),'棋盘载入动画未结束');
     const view=await page(`(() => {
       const board=q('board'), scroll=board.parentElement;
       const opening=board.querySelector('.cell.first').getBoundingClientRect(), bounds=scroll.getBoundingClientRect();
@@ -163,8 +165,15 @@ test("浏览器实测（1/11）：touch-and-layout",{skip,timeout:150000},t=>wit
       const {left,top,width,height}=cell.getBoundingClientRect();
       return [left+width/2,top+height/2];
     })()`);
-    await send('Input.dispatchMouseEvent',{type:'mouseWheel',x,y,deltaX:0,deltaY:110});
-    await until(()=>page('boardScroll.scrollTop>50 && boardScroll.scrollLeft===0'),'普通滚轮未纵向移动棋盘');
+    // 普通滚轮用于缩放，纵向平移改由拖动未开格完成。
+    const [px,py]=await page(`(() => {
+      const {left,top,width,height}=q('board').querySelector('[data-cell="150"]').getBoundingClientRect();
+      return [left+width/2,top+height/2];
+    })()`);
+    await send('Input.dispatchMouseEvent',{type:'mousePressed',x:px,y:py,button:'left',clickCount:1});
+    for(const step of [1,2,3,4]) await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:px,y:py-step*30,button:'left',buttons:1});
+    await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:px,y:py-120,button:'left',clickCount:1});
+    await until(()=>page('boardScroll.scrollTop>50 && boardScroll.scrollLeft===0'),'拖动未开格未纵向移动棋盘');
     const top=await page('boardScroll.scrollTop');
     await send('Input.dispatchMouseEvent',{type:'mouseWheel',x,y,deltaX:0,deltaY:110,modifiers:8});
     await until(()=>page(`boardScroll.scrollLeft>50 && boardScroll.scrollTop===${top}`),'Shift 滚轮未横向移动棋盘');

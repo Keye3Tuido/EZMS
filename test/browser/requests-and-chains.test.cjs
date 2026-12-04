@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const test=require('node:test');
 const {skip,withBrowser,until}=require('./harness.cjs');
 
-test("浏览器实测（2/11）：requests-and-chains",{skip,timeout:150000},t=>withBrowser(t,async({t,send,page,size,click,loadGame,touch})=>{
+test("浏览器实测（2/12）：requests-and-chains",{skip,timeout:150000},t=>withBrowser(t,async({t,send,page,size,click,loadGame,touch})=>{
 
   await t.test('推导请求发送失败或无法读取返回值时，棋盘解锁并可重试',async()=>{
     for(const fault of ['send','receive']) {

@@ -4,7 +4,7 @@ const {join}=require('node:path');
 const test=require('node:test');
 const {skip,withBrowser,until}=require('./harness.cjs');
 
-test("浏览器实测（11/11）：tools-and-generation",{skip,timeout:150000},t=>withBrowser(t,async({t,send,page,size,loadGame})=>{
+test("浏览器实测（11/12）：tools-and-generation",{skip,timeout:150000},t=>withBrowser(t,async({t,send,page,size,loadGame})=>{
 
   await t.test('悬浮工具入口使用圆形按钮',async()=>{
     await loadGame();

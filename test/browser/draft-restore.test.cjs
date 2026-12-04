@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const test=require('node:test');
 const {skip,withBrowser,until}=require('./harness.cjs');
 
-test("浏览器实测（9/11）：draft-restore",{skip,timeout:150000},t=>withBrowser(t,async({t,send,page,click,loadGame})=>{
+test("浏览器实测（9/12）：draft-restore",{skip,timeout:150000},t=>withBrowser(t,async({t,send,page,click,loadGame})=>{
 
   await t.test('切回同一局面后恢复未完成推导并隔离过期结果',async()=>{
     for(const verifiedPrimary of [false,true]) {

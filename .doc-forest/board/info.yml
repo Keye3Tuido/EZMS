@@ -1,6 +1,6 @@
 schema_version: '1.0'
 purpose: 供游戏和局面编辑器共用的棋盘
-contents_summary: 包含局面状态装配、尺寸输入、棋盘渲染与指针和键盘路由。由应用决定当前模式下点击行为。
+contents_summary: 包含局面状态装配、尺寸输入、棋盘渲染、缩放与指针和键盘路由。由应用决定当前模式下点击行为。
 files:
 - name: dimensions-input.js
   purpose: 为生成和编辑器读取并校验棋盘尺寸
@@ -16,3 +16,5 @@ files:
   purpose: 共用棋盘坐标、区域名称和加权公式格式
 - name: view.js
   purpose: 显示棋盘、坐标、格子、状态和焦点
+- name: zoom.js
+  purpose: 用滚轮、加减号键和双指捏合缩放棋盘，缩放中心的格子保持原位；处理棋盘区的触屏单指平移与惯性

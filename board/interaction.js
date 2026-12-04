@@ -7,7 +7,20 @@ function bindBoardInteraction({$,getGame,allowFlagKey,isAuto,gameRequests,input,
   const syncPan=new ResizeObserver(()=>board.classList.toggle('pannable',canPan()));
   syncPan.observe(scroller);
   syncPan.observe(board);
-  let flagDrag, inkDrag, skipDragClick=false;
+  let flagDrag, inkDrag, panDrag, skipDragClick=false;
+  // 第二根手指落下时放弃单指的拖旗和画笔，改为捏合缩放。
+  // 单指拖动平移：画笔落在格子上、已在拖旗、或长按已到时不平移；长按未到时放弃待定的拖旗。
+  const zoom=makeBoardZoom({board,scroller,document,canZoom:()=>!!getGame(),onPinchStart:()=>{
+    if(inkDrag) {inkDrag=null;input.cancelStroke();}
+    clearFlagDrag();
+    skipDragClick=true;
+  },canPanTouch:(target,time)=>{
+    if(inkDrag || input.writing && target.closest?.('[data-cell]')) return false;
+    return !flagDrag || !flagDrag.ghost && !!flagDrag.holdUntil && time<flagDrag.holdUntil;
+  },onPanStart:()=>{
+    clearFlagDrag();
+    skipDragClick=true;
+  }});
   document.addEventListener('click',event=>{
     if(!event.detail || !skipDragClick || !board.contains(event.target)) return;
     skipDragClick=false;
@@ -54,9 +67,40 @@ function bindBoardInteraction({$,getGame,allowFlagKey,isAuto,gameRequests,input,
     flagDrag?.ghost?.remove();
     flagDrag=null;
   }
+  // 鼠标在没有其他拖动操作的位置按住拖动可平移放大后的棋盘，中键在任何位置都可平移。
+  scroller.addEventListener('pointerdown',e=>{
+    if(e.pointerType!=='mouse' || !e.isPrimary || e.button>1 || inkDrag || flagDrag || !canPan()) return;
+    if(e.button===0 && e.target.closest('.axis')) return;
+    // 按在滚动条上时交给浏览器拖动滚动条。
+    const view=scroller.getBoundingClientRect();
+    if(e.clientX-view.left-scroller.clientLeft>=scroller.clientWidth || e.clientY-view.top-scroller.clientTop>=scroller.clientHeight) return;
+    if(e.button===1) e.preventDefault();
+    panDrag={id:e.pointerId,x:e.clientX,y:e.clientY,left:scroller.scrollLeft,top:scroller.scrollTop,moved:false};
+  });
+  // 中键按下时不启动浏览器的自动滚动。
+  scroller.addEventListener('mousedown',e=>{if(e.button===1 && panDrag) e.preventDefault();});
+  scroller.addEventListener('pointermove',e=>{
+    if(panDrag?.id!==e.pointerId) return;
+    const dx=e.clientX-panDrag.x, dy=e.clientY-panDrag.y;
+    if(!panDrag.moved) {
+      // 阈值高于手抖幅度，点格子时手略动也仍算点击。
+      if(!e.buttons || Math.hypot(dx,dy)<10) return;
+      panDrag.moved=true;
+      skipDragClick=true;
+      scroller.setPointerCapture(e.pointerId);
+      scroller.classList.add('panning');
+    }
+    scroller.scrollLeft=panDrag.left-dx;
+    scroller.scrollTop=panDrag.top-dy;
+  });
+  function stopPan(e) {
+    if(panDrag?.id!==e.pointerId) return;
+    panDrag=null;
+    scroller.classList.remove('panning');
+  }
   board.addEventListener('pointerdown',e=>{
     if(!e.isPrimary || e.button!==0) return;
-    if(inkDrag) return;
+    if(inkDrag || zoom.pinching) return;
     clearFlagDrag(); skipDragClick=false;
     const cell=e.target.closest('[data-cell]');
     if(!cell) return;
@@ -136,8 +180,9 @@ function bindBoardInteraction({$,getGame,allowFlagKey,isAuto,gameRequests,input,
       void recordManual(getGame(),[i],'mine',drag.from);
     } else feedback.sound('click');
   }
-  document.addEventListener('pointerup',e=>{stopInk(e,true);stopFlagDrag(e,true);});
-  document.addEventListener('pointercancel',e=>{stopInk(e);stopFlagDrag(e);});
+  document.addEventListener('pointerup',e=>{stopInk(e,true);stopFlagDrag(e,true);stopPan(e);});
+  document.addEventListener('pointercancel',e=>{stopInk(e);stopFlagDrag(e);stopPan(e);});
+  scroller.addEventListener('lostpointercapture',stopPan);
   board.addEventListener('lostpointercapture',e=>{if(e.target===board) {stopInk(e);stopFlagDrag(e);}});
   board.addEventListener('click',e=>{
     const b=e.target.closest('[data-cell]'); if(!b) return;

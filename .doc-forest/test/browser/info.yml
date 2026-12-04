@@ -26,3 +26,5 @@ files:
   purpose: 工具入口、动画与生成候选
 - name: touch-and-layout.test.cjs
   purpose: 触屏长按、圆弧命中、全屏与推导窗伸缩
+- name: zoom-and-mobile.test.cjs
+  purpose: 棋盘滚轮、按键和捏合缩放，缩放后拖旗与平移，触屏布局尺寸
