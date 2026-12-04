@@ -121,15 +121,15 @@ function makeGenerationSplice(deps) {
   }
 
   // 权解档的零件：核心库（engine/cores）中 weighted 层次的最小核心（docs/difficulty-model.md §8）。
-  const weightedTemplates=coreLibrary?.templates('weighted')??[];
+  const weightedCount=coreLibrary?.count('weighted')??0;
 
   // 互不相交地放置权解零件，随机对称与位置；线索总数上限同整数推导零件。
   function weightedParts(p,ns,seed,{maxClues=Math.min(30,Math.floor(p.w*p.h/5)),tries=3*p.w*p.h}={}) {
-    if(!weightedTemplates.length) return;
+    if(!weightedCount) return;
     const {w,h}=p, r=random(seed^0x3e19b7), map=new Int8Array(w*h).fill(-1), used=new Uint8Array(w*h);
     const givens=[], parts=[];
     for(let attempt=0;attempt<tries;attempt++) {
-      const template=weightedTemplates[r(weightedTemplates.length)];
+      const template=coreLibrary.template('weighted',r(weightedCount));
       const clues=template.filter(([,,c])=>c==='0').length;
       if(givens.length+clues>maxClues) continue;
       const [a,b,c,d]=symmetries[r(8)], pts=template.map(([x,y,k])=>[a*x+b*y,c*x+d*y,k]);

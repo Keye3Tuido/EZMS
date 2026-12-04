@@ -4,5 +4,4 @@
 module.exports=[
   require('./weighted-walk-20261204'),
   require('./weighted-enum6-20261204'),
-  require('./weighted-scan-20261204'),
 ];

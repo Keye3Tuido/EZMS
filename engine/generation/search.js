@@ -188,7 +188,7 @@ function makeGenerationSearch(deps) {
       }
       // 数推档定向构造整数推导零件（docs/difficulty-model.md §8）：零件之间不共有格，按封闭取值布雷，
       // 零件内的被钉死区域在其余区域已知时仍只能由整数推导得出。自由格雷密度 20%。
-      // 权解档放置实测的加权线性零件（splice.js 的 weightedTemplates），同一条路径补全与认证。
+      // 权解档放置实测的加权线性零件（splice.js 的 weightedParts，核心取自核心库），同一条路径补全与认证。
       if(p.level==='integer' || p.level==='weighted') for(let attempt=0;attempt<2;attempt++) {
         const seedPart=id^Math.imul(attempt+1,0x5b1ce);
         const spliced=p.level==='weighted' ? weightedParts(p,ns,seedPart) : spliceParts(p,ns,seedPart,{layer:2});

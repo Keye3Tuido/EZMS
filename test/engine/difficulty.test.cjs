@@ -168,3 +168,30 @@ test('整数推导零件：放置互不相交，认证后最难一轮是整数�
   }
   assert.ok(certified>=4,`16 个种子中只有 ${certified} 局通过认证`);
 });
+
+test('核心分片：随机取一片，加载过的复用，加载失败时返回空并可重试；库按序号取用时才解析', async () => {
+  const makeCoreShards=require('../../features/generation/core-shards');
+  const loads=[];
+  let fail=true;
+  const shards=makeCoreShards({names:['a','b'],random:()=>.7,load:name=>{loads.push(name);
+    return fail ? Promise.reject(new Error(name)) : Promise.resolve({layer:'weighted',name,cores:[]});}});
+  assert.equal(shards.count(),2);
+  assert.equal(await shards.pick(),undefined);
+  fail=false;
+  assert.equal((await shards.pick()).name,'b');
+  assert.equal((await shards.pick()).name,'b');
+  assert.deepEqual(loads,['b','b']);
+  assert.equal(await makeCoreShards().pick(),undefined);
+  // Node 端载入全部分片：每片线索数分布相近，与核心块不重复。
+  const blocks=require('../../engine/cores/blocks'), parts=require('../../engine/cores/shards');
+  assert.ok(parts.length>=2 && parts.every(b=>b.layer==='weighted' && b.canonical && b.cores.length>0));
+  const sizes=parts.map(b=>b.cores.length);
+  assert.ok(Math.max(...sizes)-Math.min(...sizes)<=1);
+  const base=new Set(blocks.flatMap(b=>b.cores));
+  assert.ok(parts.every(b=>b.cores.every(t=>!base.has(t))));
+  const library=require('../../engine/cores/library')([...blocks,parts[0]]);
+  const t=library.template('weighted',0);
+  assert.ok(Array.isArray(t) && t.some(([,,c])=>c==='0'));
+  assert.equal(library.template('weighted',0),t);
+  assert.equal(library.template('weighted',library.count('weighted')),undefined);
+});

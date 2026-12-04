@@ -4,7 +4,7 @@
 // 核心以「核心块」为单位加入：每块是 engine/cores/blocks/ 下的一个文件，由 scripts/cores/add-block.cjs 写入。
 // 每个核心按行写格子，行间用 / 分隔：0 为线索，* 为雷，. 为安全格，空格不属于核心；线索的全部邻格都在核心内，
 // 线索值由核心内的雷决定。同一层次内按 8 种对称与平移归一后去重，块的先后不影响结果。
-// 标有 canonical 的块已由 add-block.cjs 归一，直接按文本去重，避免核心多时页面加载变慢。
+// 标有 canonical 的块已由 add-block.cjs 归一，直接按文本去重；核心在第一次取用时才解析，核心多时建库仍很快。
 function makeCoreLibrary(blocks=[]) {
   const symmetries=[[1,0,0,1],[0,1,-1,0],[-1,0,0,-1],[0,-1,1,0],[-1,0,0,1],[1,0,0,-1],[0,1,1,0],[0,-1,-1,0]];
   const layers=new Map(), names=[];
@@ -17,7 +17,7 @@ function makeCoreLibrary(blocks=[]) {
     for(const text of block.cores) {
       if(!valid(text)) continue;
       const key=block.canonical ? text : canonical(text);
-      if(!list.has(key)) list.set(key,parse(text));
+      if(!list.has(key)) list.set(key,text);
     }
   }
   // 返回 [[x,y,格子],...]，格子为 '0'、'*' 或 '.'。
@@ -38,9 +38,17 @@ function makeCoreLibrary(blocks=[]) {
     }
     return best;
   }
-  const templates=layer=>[...(layers.get(layer)?.values()??[])];
+  // 按序号取核心：返回 [[x,y,格子],...]，第一次取用时解析并缓存。
+  const texts=new Map(), parsed=new Map();
+  const listOf=layer=>{if(!texts.has(layer)) texts.set(layer,[...(layers.get(layer)?.values()??[])]);return texts.get(layer);};
+  function template(layer,index) {
+    const text=listOf(layer)[index];
+    if(text===undefined) return;
+    if(!parsed.has(text)) parsed.set(text,parse(text));
+    return parsed.get(text);
+  }
   const count=layer=>layers.get(layer)?.size??0;
-  return {templates,count,parse,canonical,blocks:()=>names.slice()};
+  return {template,count,parse,canonical,blocks:()=>names.slice()};
 }
 
 if(typeof module!=='undefined') module.exports=makeCoreLibrary;

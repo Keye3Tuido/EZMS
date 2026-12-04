@@ -4,6 +4,8 @@ contents_summary: 管理生成输入、搜索进度和并行搜索队列。
 files:
 - name: controller.js
   purpose: 读取难度、启停搜索、采用已认证候选
+- name: core-shards.js
+  purpose: 权解档每次搜索随机加载一片核心分片，加载过的分片复用，失败时只用核心块
 - name: markup.js
   purpose: 尺寸与难度表单和状态卡
 - name: search-worker.js

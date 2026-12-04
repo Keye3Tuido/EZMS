@@ -1,6 +1,9 @@
 'use strict';
 
-function makeGenerationFlow({$,engine,readDimensions,getGame,isAuto,isProofVisible,openWorker,onChange,gameRequests,say,saySearch,stopAuto,clearHint,render,positionGame,verificationSummary,mount,makePool,logicalCores,randomSeed}) {
+function makeGenerationFlow({$,engine,readDimensions,getGame,isAuto,isProofVisible,openWorker,onChange,gameRequests,say,saySearch,stopAuto,clearHint,render,positionGame,verificationSummary,mount,makePool,logicalCores,randomSeed,coreShards}) {
+  // 权解档每次搜索随机换一片核心分片，生成线程启动时把它加入核心块（engine/cores/shards）。
+  let shardCode='', loadingShard=false;
+  const openSearchWorker=code=>openWorker(shardCode+code);
   function dismissSearchResult() {
     // 预览棋局不可游玩，候选须保留给「开局」。
     if(generation.searching || getGame()?.preview) return;
@@ -48,7 +51,7 @@ function makeGenerationFlow({$,engine,readDimensions,getGame,isAuto,isProofVisib
 
   const generation=makePool({
     rank:engine.generationRanking,scheduleFor:engine.generationSchedule,
-    logicalCores,randomSeed,openWorker,
+    logicalCores,randomSeed,openWorker:openSearchWorker,
     onChange,
     onStart:()=>saySearch('正在构造开局'),
     onCandidate:()=>{
@@ -69,9 +72,21 @@ function makeGenerationFlow({$,engine,readDimensions,getGame,isAuto,isProofVisib
 
   function generate(e) {
     e?.preventDefault();
-    if (generation.searching || gameRequests.busy && !isAuto()) return;
+    if (loadingShard || generation.searching || gameRequests.busy && !isAuto()) return;
     let p;
     try { p = readSettings(); } catch (error) { saySearch(error.message, 'error'); return; }
+    shardCode='';
+    if(p.level!=='weighted' || !coreShards?.count()) {startSearch(p);return;}
+    loadingShard=true;
+    saySearch('正在载入权解核心');
+    coreShards.pick().then(block=>{
+      loadingShard=false;
+      if(block) shardCode=`coreBlocks.push(${JSON.stringify(block)});\n`;
+      startSearch(p);
+    });
+  }
+
+  function startSearch(p) {
     stopAuto();
     if(isProofVisible()) {
       clearHint();

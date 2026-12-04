@@ -20,4 +20,4 @@ if(typeof module!=='undefined') module.exports=(board,model,inference)=>makeMine
     topology:require('./generation/topology'),growth:require('./generation/growth'),construct:require('./generation/construct'),
     seams:require('./generation/seams'),dense:require('./generation/dense'),splice:require('./generation/splice'),continuation:require('./generation/continuation'),
     ranking:require('./generation/ranking'),session:require('./generation/session'),search:require('./generation/search')},
-    require('./difficulty'),require('./junction-table'),require('./cores/blocks'),require('./cores/library'));
+    require('./difficulty'),require('./junction-table'),[...require('./cores/blocks'),...require('./cores/shards')],require('./cores/library'));

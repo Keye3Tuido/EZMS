@@ -164,7 +164,7 @@
   const {generation,dismissSearchResult}=makeGenerationFlow({
     $,engine,readDimensions,getGame,isAuto,isProofVisible,openWorker:openGameWorker,onChange:controls,gameRequests,say,saySearch,
     makePool:makeGenerationController,logicalCores:()=>navigator.hardwareConcurrency,
-    randomSeed:()=>crypto.getRandomValues(new Uint32Array(1))[0],
+    randomSeed:()=>crypto.getRandomValues(new Uint32Array(1))[0],coreShards:makeCoreShards({names:globalThis.coreShardNames??[]}),
     stopAuto:()=>round.stopAuto(),clearHint:()=>proof.clearHint(),render,positionGame,verificationSummary,mount});
   const {prepareGame,verifyDraftExport}=makePositionLoader({ask,format,checkPositionMarks,positionGame,restoreManualMarks,confirmationTargets:engine.confirmationTargets});
   const waitForDraftCheck=bindDraftCheck({$,controls,say,gameRequests,cancelPlayRequest});

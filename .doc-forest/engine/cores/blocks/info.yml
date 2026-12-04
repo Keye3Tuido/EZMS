@@ -1,12 +1,10 @@
 schema_version: '1.0'
 purpose: 核心块：每个文件是一批已复核的最小核心，标明层次与来源
-contents_summary: 由 scripts/cores/add-block.cjs 写入，请勿手改；index.js 按加入顺序登记全部块，index.html 逐个加载。
+contents_summary: 页面始终加载的核心块，由 scripts/cores/add-block.cjs 写入，请勿手改；index.js 按加入顺序登记全部块，index.html 逐个加载。
 files:
 - name: index.js
   purpose: Node 端的核心块清单，按加入顺序登记
 - name: weighted-enum6-20261204.js
   purpose: 6 条线索加权线性核心的全量穷举结果，118157 个形状中找到 452 个加权类，去掉库中已有的 3 个后存入 449 个
-- name: weighted-scan-20261204.js
-  purpose: 已知摆法扫描得到的 7～12 线索核心：复核后保留 161919 个，按线索数分层抽样放入 20000 个
 - name: weighted-walk-20261204.js
   purpose: 加权线性层的首批核心，由 10 个起点的变异游走收集，去掉模拟实战中加权推导出现比例低于 0.25 的 15 个后保留 346 个

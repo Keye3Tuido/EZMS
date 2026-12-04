@@ -1,0 +1,8 @@
+schema_version: '1.0'
+purpose: 核心分片：按线索数均匀切开的大批核心，页面每次权解档搜索随机加载其中一片
+contents_summary: 由 scripts/cores/add-block.cjs --shards 写入，请勿手改；Node 端由 index.js 全部加载，页面端只登记名字，由 features/generation/core-shards.js 按需加载。
+files:
+- name: index.js
+  purpose: 分片清单：Node 端全部加载，页面端登记分片名供随机抽取
+- name: weighted-scan-20261204-0.js
+  purpose: 已知摆法扫描得到的 161919 个 7～12 线索核心，按线索数轮流分成 8 片，每片约 2 万个；-1 到 -7 为同批的其余分片
