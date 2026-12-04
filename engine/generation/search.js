@@ -6,7 +6,7 @@ function makeGenerationSearch(deps) {
 
   function* generate(p,seed,onCandidate,options={}) {
     const {originalTarget=false}=options;
-    const {target,fits,compare,compareClosest,compareCandidates,primary}=generationRanking(p);
+    const {target,fits,compare,compareClosest,compareCandidates,primary,atLeast:rankAtLeast}=generationRanking(p);
     const area=p.w*p.h, tiny=area===2 || p.w===2 && p.h===2;
     const required=Math.max(target.peak,Math.ceil(target.average),target.multiPercent>0?3:1);
     const maxClues=p.mines===0?1:area-(p.mines??1);
@@ -54,7 +54,7 @@ function makeGenerationSearch(deps) {
     const topologyStart=Math.min(56,densePeak,target.peak);
     const widerTopologyStart=Math.min(64,densePeak,target.peak);
     let downsizing=0, topologyDownsizing=2, widerTopologyDownsizing=2;
-    const session=startSession({p,seed,onCandidate,ranking:{target,fits,compareClosest,compareCandidates,primary},multi,linkRounds,denseDefault});
+    const session=startSession({p,seed,onCandidate,ranking:{target,fits,compareClosest,compareCandidates,primary,atLeast:rankAtLeast},multi,linkRounds,denseDefault});
     const {duplicate,certify,progress,improveLaterRounds,improveSeamRounds,atLeast}=session;
     for(let k=1;;k++) {
       session.openingMemos=area>=100?new Map():undefined;

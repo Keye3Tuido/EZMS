@@ -131,7 +131,7 @@ function makeGenerationSplice(deps) {
     for(let attempt=0;attempt<tries;attempt++) {
       const template=weightedTemplates[r(weightedTemplates.length)];
       const clues=template.filter(([,,c])=>c==='0').length;
-      if(givens.length+clues>maxClues) break;
+      if(givens.length+clues>maxClues) continue;
       const [a,b,c,d]=symmetries[r(8)], pts=template.map(([x,y,k])=>[a*x+b*y,c*x+d*y,k]);
       const mx=Math.min(...pts.map(q=>q[0])), my=Math.min(...pts.map(q=>q[1]));
       const span=Math.max(...pts.map(q=>q[0]))-mx, height=Math.max(...pts.map(q=>q[1]))-my;

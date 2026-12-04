@@ -41,6 +41,7 @@ function exactLayer(rows,target,mine,known,{cap=300000}={}) {
     w[i]=0;
   })(0);
   if(found) return 0;
+  const capped=nodes>cap;
   const bound=list.map((_,j)=>j).filter(j=>d[j]), n=2*k+bound.length, A=[], b=[];
   list.forEach((g,j)=>{
     const line=new Array(n).fill(0);
@@ -48,7 +49,8 @@ function exactLayer(rows,target,mine,known,{cap=300000}={}) {
     const s=bound.indexOf(j); if(s>=0) line[2*k+s]=-d[j];
     A.push(line); b.push(j===Q?d[j]:0);
   });
-  return solveLP([...new Array(2*k).fill(1),...new Array(bound.length).fill(0)],A,b).status==='optimal' ? 1 : 2;
+  // 搜索达到节点上限时没有搜完，不能断定不存在 ±1 证书：保守地按 ±1 计，入库时不会把它当作加权线性核心。
+  return solveLP([...new Array(2*k).fill(1),...new Array(bound.length).fill(0)],A,b).status==='optimal' ? (capped ? 0 : 1) : 2;
 }
 
 // 一轮的瓶颈层次：按层次从低到高做阈值闭包（定理 36、49），同轮已证的格视为已知。
@@ -94,20 +96,7 @@ function judge(text) {
   return {layer,minimal,clues:state.clues.length};
 }
 
-const symmetries=[[1,0,0,1],[0,1,-1,0],[-1,0,0,-1],[0,-1,1,0],[-1,0,0,1],[1,0,0,-1],[0,1,1,0],[0,-1,-1,0]];
-// 按 8 种对称与平移归一，返回字典序最小的文本；同一核心的不同朝向得到同一文本。
-function canonical(text) {
-  let best=null;
-  for(const [a,b,c,d] of symmetries) {
-    const pts=parse(text).map(([x,y,t])=>[a*x+b*y,c*x+d*y,t]);
-    const mx=Math.min(...pts.map(p=>p[0])), my=Math.min(...pts.map(p=>p[1]));
-    const W=Math.max(...pts.map(p=>p[0]))-mx+1, H=Math.max(...pts.map(p=>p[1]))-my+1;
-    const grid=Array.from({length:H},()=>new Array(W).fill(' '));
-    for(const [x,y,t] of pts) grid[y-my][x-mx]=t;
-    const out=grid.map(r=>r.join('').replace(/\s+$/,'')).join('/');
-    if(best===null || out<best) best=out;
-  }
-  return best;
-}
+// 按 8 种对称与平移归一，与核心库去重用同一实现。
+const {canonical}=require(root+'cores/library')();
 
 module.exports={layerOf,exactLayer,roundLayer,parse,place,layerOfClues,judge,canonical,board,model};

@@ -44,6 +44,13 @@ function addBlock({input,layer,name,note='',verify=true}) {
   }
   if(!kept.size) return {name,added:0,skipped};
   const list=[...kept.values()].sort((a,b)=>a.split('0').length-b.split('0').length || a.length-b.length || (a<b?-1:1));
+  // 先算好三份新内容并逐个校验，全部可写时才写入，避免核心库只更新一半。
+  const indexFile=path.join(blocksDir,'index.js'), index=fs.readFileSync(indexFile,'utf8');
+  const nextIndex=index.replace(/\n\];\n$/,`\n  require('./${name}'),\n];\n`);
+  if(nextIndex===index) throw new Error('blocks/index.js 不以 ]; 结尾，无法登记新块');
+  const html=path.join(root,'index.html'), page=fs.readFileSync(html,'utf8'), marker='  <!-- 核心块：scripts/cores/add-block.cjs 在此行之前加入新块 -->';
+  if(page.split(marker).length!==2) throw new Error('index.html 缺少核心块标记或标记不唯一');
+  const nextPage=page.replace(marker,`  <script defer src="engine/cores/blocks/${name}.js"></script>\n${marker}`);
   fs.writeFileSync(file,`'use strict';
 
 // 核心块，由 scripts/cores/add-block.cjs 写入，请勿手改。
@@ -53,11 +60,8 @@ layer:'${layer}',name:'${name}',cores:[
 ${list.map(t=>'  '+JSON.stringify(t)).join(',\n')}
 ]});
 `);
-  const indexFile=path.join(blocksDir,'index.js'), index=fs.readFileSync(indexFile,'utf8');
-  fs.writeFileSync(indexFile,index.replace(/\n\];\n$/,`\n  require('./${name}'),\n];\n`));
-  const html=path.join(root,'index.html'), page=fs.readFileSync(html,'utf8'), marker='  <!-- 核心块：scripts/cores/add-block.cjs 在此行之前加入新块 -->';
-  if(!page.includes(marker)) throw new Error('index.html 缺少核心块标记');
-  fs.writeFileSync(html,page.replace(marker,`  <script defer src="engine/cores/blocks/${name}.js"></script>\n${marker}`));
+  fs.writeFileSync(indexFile,nextIndex);
+  fs.writeFileSync(html,nextPage);
   return {name,added:list.length,skipped};
 }
 

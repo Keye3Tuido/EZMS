@@ -88,11 +88,13 @@ function makeGenerationRanking(deps) {
       }
       return compareClosest(a.report,b.report);
     }
-    // 本档的标量难度：设有档位时为本档的 D_q，否则为峰值线索数。搜索中的局面筛选都以它为准。
+    // 本档的标量难度：设有档位时为本档的打包分数，否则为峰值线索数。打包后超出双精度的有效位时会丢掉低位差别，
+    // 所以只作续局的启发式评分；「是否不低于」的筛选用 atLeast 逐项精确比较。
     const primary=report=>!report ? -Infinity : exponents ? score(report).primary : report.clues;
+    const atLeast=(a,b)=>!b || (exponents ? comparePriority(a,b)<=0 : a.clues>=b.clues);
     // 是否达到本档的推理结构；未设档位时总为真。
     const structured=report=>!exponents || !!report?.stepFacts && score(report).structure===0;
-    return {target,fits,compare,compareClosest,compareCandidates,primary,structured};
+    return {target,fits,compare,compareClosest,compareCandidates,primary,atLeast,structured};
   }
 
   function generationSchedule(p,logicalCores=2) {

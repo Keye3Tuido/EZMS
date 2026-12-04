@@ -253,7 +253,7 @@ function makeInferenceVerify(deps) {
         }
         report.openingMinimum=m.openingMinimum??m.sources.length<=2;
         // 开局整个公开局面是否为二部结构（网络档要求），记在第一步的事实上。
-        if(options.certify) openingBipartite=bipartiteSources(visible.flatMap((c,v)=>c>=0?[v]:[]),visible,used,ns);
+        if(options.certify && !options.visible) openingBipartite=bipartiteSources(visible.flatMap((c,v)=>c>=0?[v]:[]),visible,used,ns);
         if(options.points && m.level>=2) openingPoint=checkpoint([...constraints(p,visible,marks,ns).frontier]);
       }
       const safe=m.safe??(m.value?[]:m.vs), mines=m.mines??(m.value?m.vs:[]);
@@ -280,7 +280,7 @@ function makeInferenceVerify(deps) {
         const rowsAt=()=>rows??=constraints(p,visible,used,ns,knownSafe).rows;
         const mine=v=>Number(board.bombs[v]);
         fact={round:roundIndex,clues:count,exact,sets,total:m.sources.includes(-1),layer:proofLayer(m,rowsAt,mine),
-          bipartite:bipartiteSources(m.sources,visible,used,ns),...(report.steps===1?{opening:openingBipartite}:{})};
+          bipartite:bipartiteSources(m.sources,visible,used,ns),...(report.steps===1 && openingBipartite!==undefined?{opening:openingBipartite}:{})};
         const lower=fact.layer>0 ? lowerAlternative(m,fact.layer,rowsAt(),mine) : null;
         if(lower) {
           const sources=lower.proof.sources.filter(s=>s!==undefined);

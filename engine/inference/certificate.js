@@ -157,12 +157,12 @@ function makeInferenceCertificate() {
     return {vs,value,level:2,kind:'linear',certificate:true,sources:sum.sources,inequality:sum,min,slack};
   }
 
-  // 推理层次（定理 22）：0 为存在 {0,±1} 证书，1 为只存在实数证书，2 为整数推导；规模超限时返回 null。
+  // 推理层次（定理 22）：0 为存在 {0,±1} 证书，1 为只存在实数证书，2 为整数推导；规模超限或 ±1 搜索未搜完时返回 null。
   // 证书相对真实雷数（mine(v) 为 0 或 1）写出：线索加权和的区域系数 c 在非端点区域为 0，在空区域 ≤0、满区域 ≥0，
   // 目标区域绝对值 ≥1。对任一实数可行解 x 有 Σc(x−x*)=0，各项同号，故目标被线性钉死（与 scripts/junction-lp.cjs 的
   // certificateLP 相同）。先按线索顺序深度优先搜索 {0,±1} 权重（可只用部分线索），某区域的线索都赋权后立即检查，
   // 节点超过预算时改看规划解是否恰为 ±1。
-  function certificateLayer(rows,target,value,mine,{maxRows=48,maxRegions=160}={}) {
+  function certificateLayer(rows,target,value,mine,{maxRows=48,maxRegions=160,cap=200000}={}) {
     const used=relevantRows(rows,target);
     if(!used.some(row=>row.vs.includes(target)) || used.length>maxRows) return null;
     const signature=new Map();
@@ -191,7 +191,7 @@ function makeInferenceCertificate() {
     };
     let nodes=0, plain=false;
     (function search(i) {
-      if(plain || ++nodes>200000) return;
+      if(plain || ++nodes>cap) return;
       if(i===k) {plain=true;return;}
       for(const x of [0,1,-1]) {
         w[i]=x;
@@ -201,6 +201,7 @@ function makeInferenceCertificate() {
       w[i]=0;
     })(0);
     if(plain) return 0;
+    const capped=nodes>cap;
     const bound=list.map((_,j)=>j).filter(j=>d[j]);
     const n=2*k+bound.length, A=[], b=[];
     list.forEach((region,j)=>{
@@ -213,7 +214,10 @@ function makeInferenceCertificate() {
     const solved=solveLP([...new Array(2*k).fill(1),...new Array(bound.length).fill(0)],A,b);
     if(solved.status!=='optimal') return 2;
     const real=used.map((_,i)=>solved.x[i]-solved.x[k+i]);
-    return real.every(x=>Math.abs(x)<1e-7 || Math.abs(Math.abs(x)-1)<1e-7) && holds(coefficients(real)) ? 0 : 1;
+    if(real.every(x=>Math.abs(x)<1e-7 || Math.abs(Math.abs(x)-1)<1e-7) && holds(coefficients(real))) return 0;
+    // 搜索达到节点上限时没有搜完，不能断定不存在 ±1 证书：返回 null（未知），由调用方保留引擎证明的层次、
+    // 也不据此降层；只有搜完仍找不到 ±1 证书才判为加权线性。
+    return capped ? null : 1;
   }
 
   return {solveLP,certificateProof,certificateLayer};

@@ -4,10 +4,10 @@
 function makeGenerationSession(deps) {
   const {exactSharedRegions,extendContinuations,usesAllClues,verify}=deps;
 
-  function startSession({p,seed,onCandidate,ranking:{target,fits,compareClosest,compareCandidates,primary},multi,linkRounds,denseDefault}) {
+  function startSession({p,seed,onCandidate,ranking:{target,fits,compareClosest,compareCandidates,primary,atLeast:rankAtLeast},multi,linkRounds,denseDefault}) {
     const seen=new Set(), leveled=!!p.level;
     // 设有档位时，局面筛选都比本档难度（docs/difficulty-model.md）；自定义下限时沿用峰值与下限进度。
-    const atLeast=(a,b)=>!b || primary(a)>=primary(b);
+    const atLeast=(a,b)=>rankAtLeast?.(a,b) ?? (!b || primary(a)>=primary(b));
     const progressScore=report=>leveled ? primary(report) : Math.min(1,report.averageClues/target.average)+
       (multi ? Math.min(1,report.advancedDensity/multi) : 0);
     const continuationScore=({report,depth,linkedRounds})=>progressScore(report)+
@@ -41,7 +41,7 @@ function makeGenerationSession(deps) {
         board.fixedLayout=true;
         passed++;
         if(report.openingMinimum && (leveled || report.clues>=target.peak) && !fits(report) &&
-          (!bestContinuation || progressScore(report)>progressScore(bestContinuation.report))) {
+          (!bestContinuation || (leveled ? !atLeast(bestContinuation.report,report) : progressScore(report)>progressScore(bestContinuation.report)))) {
           bestContinuation={board,report};
         }
         if(linkRounds && extension && atLeast(report,closest?.report) &&

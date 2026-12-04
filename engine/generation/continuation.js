@@ -26,7 +26,12 @@ function makeGenerationContinuation(deps) {
       observeRound:(visible,flags,state)=>rounds.push({visible:visible.slice(),flags:new Set(flags),state})});
     if(replay.status!=='passed') return;
     const trace=[...prefix,...replay.trace];
-    const traceFacts=point ? [...(previous.report.traceFacts??[]).slice(0,point.end),...(replay.traceFacts??[])] : replay.traceFacts;
+    // 前缀的每步事实取自上一份报告（缺 traceFacts 时退回逐步对应的 stepFacts），开局标记随前缀保留。
+    const prefixFacts=()=>{
+      const {traceFacts:facts,stepFacts,trace:steps}=previous.report;
+      return facts ?? (stepFacts && steps && stepFacts.length===steps.length ? stepFacts : []);
+    };
+    const traceFacts=point ? [...prefixFacts().slice(0,point.end),...(replay.traceFacts??[])] : replay.traceFacts;
     let roundIndex=0, stepStart=0, depth=0, linkedRounds=0, linked=false, currentLinks=new Map(), priorLinks=new Map();
     let clues=0;
     for(const [step,move] of trace.entries()) {

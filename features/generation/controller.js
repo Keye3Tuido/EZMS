@@ -19,7 +19,7 @@ function makeGenerationFlow({$,engine,readDimensions,getGame,isAuto,isProofVisib
     const reached=engine.structureScore(a,level)===0;
     return [
       `${reached?'符合':'暂未符合'}本模式：${requirements[level]}`,
-      `一步最多要同时看 ${report.clues} 个数字`,
+      `一步最多要同时看 ${a.peakClues||report.clues} 个数字`,
       `最难一轮的难度：${shown(Infinity)}`,
       `整局总难度：${shown(1)}`,
       `需要动脑的轮数：${a.hardRounds}`,
@@ -68,7 +68,7 @@ function makeGenerationFlow({$,engine,readDimensions,getGame,isAuto,isProofVisib
       if(candidate) saySearch(`${message} ${generationProgress(candidate.progress,candidate.report,candidate.p)}`,'error');
       else saySearch(message,'error');
     },
-    onResult:(result,p,tried)=>mountGenerated(result,p,`三项难度达标 · 技巧通关验证通过 · 搜索 ${tried} 轮`)
+    onResult:(result,p,tried)=>mountGenerated(result,p,`已开局 · 共搜索 ${tried} 轮，可以不靠猜解完`)
   });
 
   function generate(e) {
