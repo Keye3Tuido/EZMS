@@ -22,6 +22,8 @@ files:
   purpose: 推导请求失败恢复与推导链后台计算
 - name: seeds-and-flags.test.cjs
   purpose: 数字种子首轮求解、超矮全屏与拖旗
+- name: solve-timing.test.cjs
+  purpose: 手动与自动求解在候选、普通提示和核验以不同顺序到达时的确认与取消
 - name: tools-and-generation.test.cjs
   purpose: 工具入口、动画与生成候选
 - name: touch-and-layout.test.cjs

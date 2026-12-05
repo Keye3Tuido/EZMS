@@ -2,7 +2,7 @@
 
 // 最短推导步骤：把最短证明的各条结论逐行写成公式，可分帧生成。
 function makeShortestSteps(deps,parts) {
-  const {element,format,equivalentGroups,proofRows,proofPreview,chip,formulaRegions,equationNumber}=deps;
+  const {element,format,equivalentGroups,proofRows,proofPreview,chip,formulaRegions,equationNumber,orderProofLines}=deps;
   const {equations=makeFormulaEquations,facts=makeFormulaFacts,differences=makeFormulaDifferences,conclusions=makeFormulaConclusions,chains=makeFormulaChains}=parts??{};
 
   function* prepareShortestSteps(game,proof,traces,stepTargets) {
@@ -130,6 +130,7 @@ function makeShortestSteps(deps,parts) {
       else if(traces) recordConclusion(yield* renderCertificateChain(conclusion),conclusion.cells);
       else yield* renderConclusion(conclusion);
     }
+    orderProofLines(list,new Map(rows.map(({source},i)=>[i+1,source])));
     return list;
   }
 

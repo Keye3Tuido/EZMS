@@ -97,7 +97,7 @@ function makeFormulaEquations(deps) {
       .sort(([a,cellsA],[b,cellsB])=>Number(b>0n)-Number(a>0n) || cellsA[0]-cellsB[0]);
     const preview=signedPreview(terms);
     const singleArea=terms.length===1 && terms[0][0]===1n;
-    const parts=partition?.previous?[reversed?'−(上一式左侧)':'上一式左侧']
+    const parts=partition?.previous?[reversed?'−(式 ':'式 ',equationNumber(partition.previous),reversed?' 左侧)':' 左侧']
       :singleArea?subject(jointAreas.has(target) && target.length===terms[0][1].length?target:terms[0][1],preview.weights)
         :terms.length?expression(terms,preview.weights):['0'];
     let note;
@@ -130,7 +130,7 @@ function makeFormulaEquations(deps) {
       note.push('。');
       if(i===components.length-1) return writeEquation(combined,target,undefined,undefined,{note,previous});
       const rest=groupTerms([...remaining]);
-      let left=['上一式左侧'];
+      let left=previous?['式 ',equationNumber(previous),' 左侧']:[];
       if(!previous) {
         const coefficient=local.coefficients.get(scope[0]);
         const active=scope.every(cell=>local.coefficients.get(cell)===coefficient)
@@ -141,7 +141,7 @@ function makeFormulaEquations(deps) {
       previous=transferLine([chainRow('',...left),
         chainRow('=',signedNumber(subtotal),...remainingExpression(rest,true,'剩余项'))],note,signedPreview(rest));
     }
-    return writeEquation(combined,target,undefined,undefined,{note:['各分量均已相消。']});
+    return writeEquation(combined,target,inputs);
   }
 
   const signedNumber=value=>String(value).replace(/^-/,'−');

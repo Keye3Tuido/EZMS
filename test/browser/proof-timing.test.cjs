@@ -4,6 +4,78 @@ const {skip,withBrowser,until}=require('./harness.cjs');
 
 test("浏览器实测（5/12）：proof-timing",{skip,timeout:150000},t=>withBrowser(t,async({t,send,page,click,loadGame,touch})=>{
 
+  await t.test('普通提示没有结论时等待面板候选并应用 D3',async()=>{
+    await loadGame("_#*)s|4.)u4J(l>zce.F'",undefined,()=>page(`(() => {
+      const send=Worker.prototype.postMessage;
+      Worker.prototype.postMessage=function(data,...rest) {
+        const receive=this.onmessage;
+        if(data.kind==='shortest' && !window.minimumStarted) {
+          window.minimumStarted=true;
+          this.onmessage=()=>{};
+        }
+        if(data.kind==='hint') this.onmessage=event=>{
+          if(data.preview) window.releaseCandidate=()=>receive.call(this,event);
+          else {
+            window.ordinaryStatus=event.data.status;
+            receive.call(this,event);
+          }
+        };
+        return send.call(this,data,...rest);
+      };
+    })()`));
+    await page("q('reasonMenu').click();q('hint').click()");
+    await until(()=>page("window.minimumStarted && !!window.releaseCandidate && !!q('proof').querySelector('.proof-pending')"),'未建立面板等待状态');
+    await page("q('apply').click()");
+    await until(()=>page("!!window.ordinaryStatus && q('board').getAttribute('aria-busy')==='false'"),'普通提示未返回');
+    assert.equal(await page('window.ordinaryStatus'),'minimum-unavailable');
+    assert.equal(await page("q('roundProgress').value"),0);
+    await page('releaseCandidate()');
+    await until(()=>page("q('roundProgress').value>0 && !q('apply').disabled"),'普通提示未给出结论后丢掉了本次点击');
+    const confirmed=await page("[...q('board').querySelectorAll('[data-cell]')].filter(el=>el.ariaLabel.includes('已确认')).map(el=>Number(el.dataset.cell))");
+    assert.deepEqual(confirmed,[19]);
+  });
+
+
+  await t.test('停止自动求解立即解锁手动按钮，迟到核验不会应用旧请求',async()=>{
+    for(const retry of [false,true]) {
+      await loadGame(':%6Y%',undefined,()=>page(`(() => {
+        const send=Worker.prototype.postMessage;
+        window.minimumRequests=0;
+        Worker.prototype.postMessage=function(data,...rest) {
+          const receive=this.onmessage;
+          if(data.kind==='shortest' && ++window.minimumRequests===1) {
+            this.onmessage=event=>{
+              if(!event.data.progress) window.releaseMinimum=()=>{
+                this.onmessage=receive;
+                receive.call(this,event);
+              };
+            };
+          }
+          return send.call(this,data,...rest);
+        };
+      })()`));
+      await page("q('reasonMenu').click();q('apply').click()");
+      await until(()=>page("!!window.releaseMinimum && q('apply').disabled && !q('solve').disabled"),'手动求解未进入等待');
+      assert.deepEqual(await page(`(() => {
+        q('solve').click();
+        const started=q('solve').textContent.includes('停止求解');
+        q('solve').click();
+        return {started,label:q('solve').textContent.trim(),disabled:q('apply').disabled};
+      })()`),{started:true,label:'自动求解',disabled:false});
+      assert.equal(await page("q('roundProgress').value"),0);
+      if(retry) await page("q('apply').click()");
+      if(retry) assert.equal(await page("q('apply').disabled"),true,'新的求解未接手等待');
+      assert.equal(await page('window.minimumRequests'),1,'同一盘面应复用原核验');
+      await page('releaseMinimum()');
+      if(retry) await until(()=>page("q('roundProgress').value===3 && !q('apply').disabled"),'新点击未应用核验结果');
+      else {
+        await page('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))',true);
+        assert.equal(await page("q('roundProgress').value"),0,'已取消的手动求解错误落标');
+      }
+    }
+  });
+
+
   await t.test('大盘准备核心公式时切到推导链，保留旧结论直到新链就绪',async()=>{
     const seed="T&7+`[jEMZjxD|./!Vp]}9{YV),tvNy./='Sb@j%D;9ZTC~~:l+PrZzO>kBdZ.^n=VOK=xRdQ8]PIm,SfE^f?)&%*-m%j-G)R|28u0:7^_;y(CWuJTO*X;Ci_zo*udbwpmkZ";
     await loadGame(seed,undefined,()=>page(`(() => {

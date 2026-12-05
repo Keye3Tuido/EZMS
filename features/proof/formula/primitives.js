@@ -155,6 +155,32 @@ function makeFormulaPrimitives(deps) {
     number.dataset.equation=String(id);
     return number;
   }
+  function orderProofLines(list,sourceByLine,kept) {
+    const lines=[...list.children];
+    const sources=[];
+    const ordered=[];
+    for(const [index,line] of lines.entries()) {
+      const id=index+1;
+      if(kept && !kept.has(id)) continue;
+      const numbers=[...line.querySelectorAll('[data-equation]')];
+      const clues=new Set();
+      if(sourceByLine.has(id)) clues.add(sourceByLine.get(id));
+      for(const number of numbers.slice(1)) {
+        for(const clue of sources[Number(number.dataset.equation)]) clues.add(clue);
+      }
+      sources[id]=clues;
+      ordered.push({id,line,numbers,count:clues.size});
+    }
+    // 引用式的线索是当前式线索的子集。稳定排序让前置公式仍排在引用者之前。
+    ordered.sort((a,b)=>a.count-b.count);
+    const numbering=new Map(ordered.map(({id},i)=>[id,i+1]));
+    for(const {numbers} of ordered) for(const number of numbers) {
+      const id=String(numbering.get(Number(number.dataset.equation)));
+      number.dataset.equation=number.textContent=id;
+    }
+    list.replaceChildren(...ordered.map(({line})=>line));
+  }
+
   function chainRow(operator,...parts) {
     const row=element('div','formula-chain-row');
     const expression=element('div','formula-chain-expression');
@@ -176,7 +202,7 @@ function makeFormulaPrimitives(deps) {
     return term;
   }
 
-  return {proofPreview,signedProofPreview,chip,formulaRegions,regionChips,cancellationChip,equationNumber,chainRow,reflectComparison,reverseSign,formulaTerm};
+  return {proofPreview,signedProofPreview,chip,formulaRegions,regionChips,cancellationChip,equationNumber,orderProofLines,chainRow,reflectComparison,reverseSign,formulaTerm};
 }
 
 if(typeof module!=='undefined') module.exports=makeFormulaPrimitives;

@@ -325,8 +325,8 @@ test("浏览器实测（4/12）：highlight-restore",{skip,timeout:150000},t=>wi
 
 
   for(const minimumFirst of [false,true]) {
-    const name=minimumFirst ? '求解一步等待期间已展示后台证明，普通求解无结果时直接落标' :
-      '尚无候选时求解一步未落标，窗口仍接收已核验的证明';
+    const name=minimumFirst ? '后台证明先返回时，求解一步无需等待普通提示' :
+      '普通求解先返回且无结论时，等待面板证明再落标';
     await t.test(name,async()=>{
       await loadGame(':%6Y%',undefined,()=>page(`(() => {
         const send=Worker.prototype.postMessage;
@@ -355,20 +355,17 @@ test("浏览器实测（4/12）：highlight-restore",{skip,timeout:150000},t=>wi
         q('proofProgress').textContent.includes('尚未确认最短')`),'测试未建立等待后台证明的状态');
       await page("q('apply').click()");
       await until(()=>page("!!window.deliverStep && q('apply').disabled"),'普通求解未进入等待状态');
-      const showMinimum=async()=>{
-        await page('deliverPendingMinimum()');
-        await until(()=>page(`q('proof').querySelector('.proof-caption')?.textContent.includes('已验证') &&
-          !!q('proof').querySelector('.proof-top .targets.mine')`),'窗口未显示已核验的证明');
-      };
-      if(minimumFirst) await showMinimum();
-      assert.equal(await page("q('roundProgress').value"),0);
-      await page('deliverStep()');
-      await until(()=>page("!q('apply').disabled"),'求解一步未返回');
-      if(minimumFirst) {
-        await until(()=>page("q('roundProgress').value > 0"),'求解一步没有用已经显示的证明落标');
-      } else {
-        await showMinimum();
+      if(!minimumFirst) {
         assert.equal(await page("q('roundProgress').value"),0);
+        await page('deliverStep()');
+        assert.equal(await page("q('apply').disabled"),true,'尚无候选时应继续等待');
+      }
+      await page('deliverPendingMinimum()');
+      await until(()=>page("q('roundProgress').value > 0 && !q('apply').disabled"),'求解一步没有用面板证明落标');
+      if(minimumFirst) {
+        const marked=await page("q('roundProgress').value");
+        await page('deliverStep()');
+        assert.equal(await page("q('roundProgress').value"),marked,'迟到的普通提示改变了本轮标记');
       }
     });
   }

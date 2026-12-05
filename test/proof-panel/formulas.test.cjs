@@ -2,6 +2,27 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const {engine,seeds,renderSteps,render,renderMove}=require('./helpers.cjs');
 
+test('同一轮的推导链按不同公开线索数升序显示，公式仍引用前面的编号',()=>{
+  const game=seeds.decode(':%6Y%');
+  const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
+  const list=renderSteps(game,move,new WeakMap(),new WeakMap(),[],'chain');
+  const sources=[];
+  for(const [i,row] of list.children.entries()) {
+    const [marker,...refs]=row.querySelectorAll('[data-equation]');
+    assert.equal(marker.textContent,String(i+1));
+    const clues=new Set(i<3?[i]:[]);
+    for(const ref of refs) {
+      const number=Number(ref.textContent);
+      assert.equal(ref.dataset.equation,ref.textContent);
+      assert.ok(number>=1 && number<=i,`式 ${i+1} 引用了式 ${number}`);
+      for(const clue of sources[number-1]) clues.add(clue);
+    }
+    sources.push(clues);
+  }
+  assert.deepEqual(sources.map(clues=>clues.size),[1,1,1,1,2,2,2,3,3,3]);
+});
+
+
 test("局面 F'!.; 用全盘矩形减去 C3 邻域矩形表示 21 个等价安全格",()=>{
   const seed="F'!.;", game=seeds.decode(seed);
   const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
@@ -104,9 +125,9 @@ test('最短推导独立渲染整数界和结论，共用线索前提',()=>{
   assert.equal(rendered.length,rows.length+tree.steps+1);
   assert.equal(original.children[1].textContent,'2·B1−A1 = 0');
   assert.match(bound.children[2].textContent,/代入假设并移项.*雷数是整数/);
-  for(const row of [bound,result]) {
-    assert.deepEqual(row.querySelectorAll('.proof-note [data-equation]').map(ref=>ref.textContent),['4']);
-  }
+  const refs=row=>row.querySelectorAll('.proof-note [data-equation]').map(ref=>ref.textContent);
+  assert.deepEqual(refs(bound),['4']);
+  assert.deepEqual(refs(result),['4','5']);
   assert.equal(bound.children[1].children[1].children[0].textContent,'=');
   assert.equal(result.classes.has('conclusion-safe'),true);
   const conclusion=result.children[1].children;
@@ -259,11 +280,13 @@ test('核心反证在原式和比较式都已转正时直接引用原式',()=>{
   for(const {source,rhs} of rows) game.visible[source]=rhs;
   const conclusions=[[1,1],[8,0]].map(([cell,value])=>({cell,cells:[cell],value,tree:shortestTree(rows,cell,value)}));
   const rendered=renderMove(game,{shortest:{rows,conclusions}},[],'core');
-  const result=rendered.at(-1);
-  assert.equal(result.formula,'D2 = 0');
-  assert.deepEqual(result.refs,[6]);
-  assert.equal(rendered[result.refs[0]-1].formula,'B1+2·E1 = 1');
-  assert.match(result.note,/式 6 代入假设后要求等于 1.*B1\+2·E1 ≥ 2/);
+  const result=rendered.find(row=>row.safe && row.formula==='D2 = 0');
+  const [equation,bound]=result.refs.map(id=>rendered[id-1]);
+  assert.equal(result.refs.length,2);
+  assert.equal(equation.formula,'B1+2·E1 = 1');
+  assert.match(bound.note,/E1 ≥ 1，与待排除的 E1 ≤ 0 矛盾/);
+  assert.ok(rendered.indexOf(bound)<rendered.indexOf(result));
+  assert.match(result.note,/式 \d+ 代入假设后要求等于 1.*B1\+2·E1 ≥ 2/);
 });
 
 

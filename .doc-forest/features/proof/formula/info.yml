@@ -16,5 +16,6 @@ files:
   purpose: 线性界、区域界、代入与共享关系
 - name: primitives.js
   purpose: 区域按钮、预览范围、方程编号与带符号项
+  details: 根据公式引用汇总所用公开线索，稳定排序后同步更新公式编号与引用。
 - name: shortest-steps.js
   purpose: 把最短证明逐行写成公式，可分帧生成

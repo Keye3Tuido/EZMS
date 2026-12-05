@@ -31,6 +31,7 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
   const header=viewport.querySelector('header');
   let proofVisible=false, reasonCollapsed=false, proofReturn, proofMode, proofRequest, activePreview;
   let proofStyle='core', renderedProof, renderedStyle, renderedTraces, chainJob;
+  let shownStep, finishStepWait;
   const chainTraces=new WeakMap();
   const chainTimeout=5000;
   const {layoutRadial,positionProofWindow,syncProofLayout,observe:observeToolLayout}=makeLayout({
@@ -47,6 +48,7 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
   function cancelProofRequest() {
     if(activePreview?.onCandidate) detachMinimumProof(activePreview.game,activePreview.onCandidate);
     const previousCurrent=activePreview?.previousCurrent;
+    activePreview?.finishQuick?.();
     activePreview=undefined;
     if(previousCurrent) showVerification();
     proofProgress.textContent='';
@@ -57,7 +59,19 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
     controls();
   }
 
-  function clearHint(keepProof=false) {
+  function cancelStepWait() {
+    if(!finishStepWait) return;
+    const finish=finishStepWait;
+    finishStepWait=undefined;
+    finish(null);
+    controls();
+  }
+
+  function clearHint(keepProof=false,preserveShown=false) {
+    if(!preserveShown) {
+      shownStep=undefined;
+      cancelStepWait();
+    }
     cancelProofRequest();
     renderedProof=undefined;
     if(getGame()) {
@@ -193,26 +207,77 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
     return result?.move ? result : undefined;
   }
 
+  function publishShownStep(session,result) {
+    session.result=result;
+    if(isEditing()) return;
+    const {game,visible}=session;
+    shownStep=result.move ? {game,visible,confirmed:game.manual?.marked.size,result} : undefined;
+    if(result.move) finishStepWait?.(result);
+  }
+
+  function lastShownStep() {
+    const game=getGame();
+    if(shownStep && shownStep.game===game && shownStep.visible===game.visible &&
+      shownStep.confirmed===game.manual?.marked.size) return shownStep.result;
+  }
+
+  async function waitForStep(game,{requestOrdinary,acceptOrdinary=false}={}) {
+    const cached=cachedMinimumProof(game);
+    if(cached && !cached.move.provisional && !cached.batchPending) return cached;
+    let finish;
+    const shown=new Promise(resolve=>{finish=resolve;});
+    finishStepWait=finish;
+    controls();
+    try {
+      let ordinaryPending=!!requestOrdinary;
+      const ordinary=requestOrdinary?.().then(result=>{
+        ordinaryPending=false;
+        return result;
+      });
+      async function fromMinimum() {
+        const result=await findMinimumProof(game);
+        if(result?.move) return result;
+        // 核验失败时，仍在生成或渲染的面板候选可以完成本步。
+        while(result?.status==='error' && finishStepWait===finish && currentPreview(activePreview) && activePreview.finishQuick) {
+          await activePreview.quick;
+        }
+        return cachedMinimumProof(game) ?? await ordinary ?? result;
+      }
+      const results=[shown,fromMinimum()];
+      if(acceptOrdinary && ordinary) results.push(ordinary.then(result=>result?.move ? result : shown));
+      const result=await Promise.race(results);
+      if(finishStepWait!==finish) return null;
+      // 已取得可用证明，把对局通道交给棋盘核对。
+      if(result?.move && ordinaryPending) gameRequests.cancel();
+      return result;
+    } finally {
+      // 取消后可以立即发起新求解，旧请求退出时不得解除新的等待。
+      if(finishStepWait===finish) {
+        finishStepWait=undefined;
+        finish(null);
+        controls();
+      }
+    }
+  }
+
   // 预览流程读写的控制器状态。
   const previewState={get proofStyle() {return proofStyle;}, get renderedProof() {return renderedProof;}, set renderedProof(value) {renderedProof=value;}, get renderedTraces() {return renderedTraces;}, get chainJob() {return chainJob;}, get proofRequest() {return proofRequest;}, set proofRequest(value) {proofRequest=value;}, get activePreview() {return activePreview;}, set activePreview(value) {activePreview=value;}};
-  const {minimumPending,batchPending,announceImprovement,showMinimumProgress,publishPreview,previewNextProof,previewShortestProof}=makePreview({state:previewState,$,reasonView,getGame,isEditing,ready,shortestRequests,previewNext,controls,renderProof,publishVerification,chainTraces,updateShownProofClues,cancelChain,prepareChain,display,currentPreview,findMinimumProof,cachedMinimumProof,rememberQuickProof,proofClueCount,compareProofs,sameProof,proofProgress});
+  const {minimumPending,batchPending,announceImprovement,showMinimumProgress,publishPreview,previewNextProof,previewShortestProof}=makePreview({state:previewState,$,reasonView,getGame,isEditing,ready,shortestRequests,previewNext,controls,renderProof,publishVerification,chainTraces,updateShownProofClues,cancelChain,prepareChain,display,currentPreview,publishShownStep,findMinimumProof,cachedMinimumProof,rememberQuickProof,proofClueCount,compareProofs,sameProof,proofProgress});
 
   async function requestHint(trigger,mode) {
     // 线索和推导走独立的请求通道，答案核对期间仍可切换已打开的面板。
     const switching=mode && proofVisible && !isEditing();
-    if(!(mode?canPreviewProof():ready()) || isAuto() || gameRequests.busy && !switching) return;
+    if(!(mode?canPreviewProof():ready()) || isAuto() || (!mode && finishStepWait) || gameRequests.busy && !switching) return;
     dismissSearchResult();
     clearSelection();
-    const preview=mode ? undefined : activePreview;
-    const previewing=currentPreview(preview);
-    const shown=previewing ? currentShownStep() : undefined;
+    const previewing=!mode && currentPreview(activePreview);
     if(mode) {
       if(!compactReason.matches && reasonCollapsed) setReasonCollapsed(false);
       proofMode=mode;
       proofReturn=trigger;
     }
     if(!previewing) {
-      clearHint(!!mode || proofVisible);
+      clearHint(!!mode || proofVisible,true);
       renderProof();
     }
     if(mode && compactReason.matches) {
@@ -221,15 +286,25 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
       if(split || mode==='hint') $('closeProof').focus({preventScroll:true});
     }
     if(mode) return previewNextProof(mode);
-    const g=getGame(), task=getRun();
-    let a=shown ?? await next();
-    if(task!==getRun() || g!==getGame() || !ready() || !a) return;
-    // 普通求解等待期间，同一个推导窗口可能已经展示了可用证明。
-    if(!a.move && previewing && currentPreview(preview)) a=currentShownStep() ?? a;
-    // 棋盘核对期间，同一窗口可能已完整展示更晚的核验结果。
-    const latestProof=previewing?()=>currentShownStep(preview):undefined;
-    const staged=await stageStep(a,latestProof);
-    if(task!==getRun() || g!==getGame() || !ready() || !proofVisible) return;
+    const g=getGame(), task=getRun(), visible=g.visible, confirmed=g.manual?.marked.size;
+    const stillCurrent=()=>task===getRun() && g===getGame() && visible===g.visible && confirmed===g.manual?.marked.size && ready();
+    let a=lastShownStep();
+    if(!a) {
+      // 面板仍在计算时并行取普通提示，以最后发布的推导为准。
+      const result=await waitForStep(g,{requestOrdinary:previewing?next:undefined});
+      if(!result || !stillCurrent()) return;
+      a=lastShownStep()??result;
+      if(!a.move && !previewing) {
+        if(gameRequests.busy) return;
+        a=await next();
+      }
+    }
+    if(!stillCurrent() || !a) return;
+    // 核对期间以最后展示的推导为准，包括已经关窗的情况。
+    const staged=await stageStep(a,lastShownStep);
+    if(task!==getRun() || g!==getGame() || !ready()) return;
+    if(staged) shownStep=undefined;
+    if(!proofVisible) return;
     if(!staged) {
       if(!previewing && !currentPreview(activePreview)) display(a,proofMode==='focus');
       return;
@@ -308,7 +383,7 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
   }
 
   function closeProof() {
-    clearHint();
+    clearHint(false,true);
     controls();
     renderProof();
     focusProofReturn();
@@ -337,10 +412,10 @@ function makeProofController({$,element,viewport,reasonView,proofTargets,proofRo
   }
   function showMode(editing) { $('reasonMenu').hidden=editing; }
 
-  return {controls:refreshControls,showMode,showVerification,updateProofPreview,cancelProofRequest,clearHint,showPendingProof,showAutoStopped,displayAutoStep,currentShownStep,
-    requestHint,previewNextProof,closeProof,layoutRadial,positionProofWindow,
+  return {controls:refreshControls,showMode,showVerification,updateProofPreview,cancelProofRequest,cancelStepWait,clearHint,showPendingProof,showAutoStopped,displayAutoStep,currentShownStep,
+    requestHint,waitForStep,previewNextProof,closeProof,layoutRadial,positionProofWindow,
     get visible(){return proofVisible;},get mode(){return proofMode;},get pending(){return !!proofRequest;},
-    get previewing(){return !!currentPreview(activePreview);},
+    get previewing(){return !!currentPreview(activePreview);},get applying(){return !!finishStepWait;},
     get highlight(){return proofHighlight;},get areaPreview(){return hover.areaPreview;},get selectionClues(){return hover.selectionClues;}};
 }
 

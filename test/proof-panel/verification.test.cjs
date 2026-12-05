@@ -442,20 +442,28 @@ test('求解一步未改变棋盘时，窗口继续接收当前推导的核验�
 });
 
 
-test('未显示候选时求解一步没有落标，已核验结果仍回填',async()=>{
-  const ui=controllerTestElements(), {$}=ui;
-  const game={visible:[1,-1,0],flags:new Set()};
+test('普通求解无结论时等核验结束，再应用同一份证明或解锁',async()=>{
   const verified={status:'move',prior:[],move:{sources:[0],shortest:{steps:1}}};
-  const quick=Promise.withResolvers(), exact=Promise.withResolvers();
-  const proof=proofHarness(ui,{game,gameRequests:{busy:false,cancel(){}},previewNext:()=>quick.promise,
-    next:async()=>({status:'minimum-unavailable'}),findMinimumProof:()=>exact.promise,stageStep:async()=>false});
-  const opening=proof.requestHint($('hint'),'hint');
-  await proof.requestHint($('apply'));
-  exact.resolve(verified);
-  await Promise.resolve();
-  assert.equal(proof.currentShownStep(),verified);
-  quick.resolve(null);
-  await opening;
+  for(const result of [verified,{status:'stuck'}]) {
+    const ui=controllerTestElements(), {$}=ui;
+    const game={visible:[1,-1,0],flags:new Set()};
+    const quick=Promise.withResolvers(), exact=Promise.withResolvers(), staged=[];
+    const proof=proofHarness(ui,{game,gameRequests:{busy:false,cancel(){}},previewNext:()=>quick.promise,
+      next:async()=>({status:'minimum-unavailable'}),findMinimumProof:()=>exact.promise,
+      stageStep:async proof=>{if(proof.move) staged.push(proof);return false;}});
+    const opening=proof.requestHint($('hint'),'hint');
+    const applying=proof.requestHint($('apply'));
+    await Promise.resolve();
+    assert.equal(proof.applying,true);
+    assert.deepEqual(staged,[]);
+    exact.resolve(result);
+    await applying;
+    assert.equal(proof.applying,false);
+    assert.equal(proof.currentShownStep(),result.move?result:undefined);
+    assert.deepEqual(staged,result.move?[result]:[]);
+    quick.resolve(null);
+    await opening;
+  }
 });
 
 test('本步多集合数在盘面检查、技巧提示和最短推导中一致，并显示在本步卡片',()=>{

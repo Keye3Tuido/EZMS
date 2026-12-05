@@ -40,7 +40,7 @@ test("浏览器实测（6/12）：answers-and-editor",{skip,timeout:150000},t=>w
     await until(async()=>{
       before=await page(proofState);
       return before.conclusion && before.formula && before.caption?.includes('已验证') &&
-        !before.progress.includes('正在补齐');
+        before.caption.includes('共享域推导链') && !before.progress.includes('正在补齐');
     },'答案核对阻塞了新局面经验证的结论或公式');
     assert.equal(await page("q('roundProgress').value"),0);
     await page('releaseAnswers()');

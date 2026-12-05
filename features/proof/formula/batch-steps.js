@@ -2,7 +2,7 @@
 
 // 批量推导步骤：把一步推导及其同组结论写成公式列表。
 function makeBatchSteps(deps) {
-  const {element,format,equivalentGroups,proofRows,signedProofPreview,chip,formulaRegions,cancellationChip,equationNumber,chainRow,reflectComparison,reverseSign,formulaTerm,prepareShortestSteps}=deps;
+  const {element,format,equivalentGroups,proofRows,signedProofPreview,chip,formulaRegions,cancellationChip,equationNumber,orderProofLines,chainRow,reflectComparison,reverseSign,formulaTerm,prepareShortestSteps}=deps;
 
   function steps(game,batch,conclusionWeights=new Map(),traces) {
     if(batch.shortest) {
@@ -14,7 +14,7 @@ function makeBatchSteps(deps) {
     const list = element('ol','proof-steps'), rows = new Map(), emitted = new Map(), lines = [];
     list.setAttribute('role','list');
     const targets=new Map([...batch.safe.map(v=>[v,0]),...batch.mines.map(v=>[v,1])]);
-    const covered=new Set();
+    const covered=new Map(), sourceByLine=new Map();
     const visited = new Set();
     const gather = node => {
       if (visited.has(node)) return;
@@ -145,15 +145,16 @@ function makeBatchSteps(deps) {
       const isolate=!mixedConclusion && fresh.some(([v])=>Math.abs(weights.get(v))>1);
       const expanded=mixedConclusion || isolate;
       const line=element('li','proof-line'), formula=element('div','formula');
+      const id=list.children.length+1;
       for(const [v,value] of fresh) {
         if(!expanded) line.classList.add(value?'conclusion-mine':'conclusion-safe');
-        covered.add(v);
+        covered.set(v,id);
         if(Math.abs(weights.get(v))>1) conclusionWeights.set(v,weights.get(v));
       }
-      const id=list.children.length+1;
       const marker=equationNumber(id);
       marker.classList.add('equation-marker');
       if (sourceRow) {
+        sourceByLine.set(id,sourceRow.source);
         formula.classList.add('clue-equation');
         const s=sourceRow.source, clueRegion=s>=0, name=clueRegion?format.coordinate(s,game.board.w):'全盘';
         const scope=clueRegion?`${name} 的邻域`:name;
@@ -267,15 +268,11 @@ function makeBatchSteps(deps) {
       visit(inequality);
     }
     const group=m.symmetric.filter(v=>!m.vs.includes(v) && !covered.has(v));
-    if(group.length) add(ones(group),'=',m.value?group.length:0,['与 ',chip(game,m.vs),' 等价']);
+    const basis=m.vs.map(v=>covered.get(v)).find(Boolean);
+    if(group.length) add(ones(group),'=',m.value?group.length:0,
+      [...(basis?['由式 ',equationNumber(basis),'，']:[]),'与 ',chip(game,m.vs),' 等价']);
     }
-    const numbering=new Map(format.usedLines(lines).map((id,i)=>[id,i+1]));
-    for(const [i,line] of [...list.children].entries()) {
-      if(!numbering.has(i+1)) line.remove();
-      else for(const number of line.querySelectorAll('[data-equation]')) {
-        number.textContent=String(numbering.get(Number(number.dataset.equation)));
-      }
-    }
+    orderProofLines(list,sourceByLine,new Set(format.usedLines(lines)));
     return list;
   }
 

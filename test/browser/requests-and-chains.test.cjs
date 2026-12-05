@@ -240,15 +240,92 @@ test("浏览器实测（2/12）：requests-and-chains",{skip,timeout:150000},t=>
   });
 
 
-  await t.test('求解一步使用当前显示的推导并落在同一批格子上',async()=>{
-    await loadGame(':JY=N');
+  await t.test('求解一步在打开、关闭或未打开面板时都确认同一批格子',async()=>{
+    for(const mode of ['open','closed','unopened']) {
+      await loadGame(':JY=N');
+      await page("q('reasonMenu').click()");
+      if(mode!=='unopened') {
+        await page("q('hint').click()");
+        await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('已验证') && !q('proofProgress').textContent"),'最短推导未就绪');
+        const targets=await page("[...q('proof').querySelectorAll('.proof-top .proof-cell')].map(el=>el.textContent)");
+        assert.deepEqual(targets,['B3']);
+        if(mode==='closed') await page("q('hint').click()");
+      }
+      await page("q('apply').click()");
+      await until(()=>page("q('roundProgress').value>0"),'求解一步未落标');
+      assert.deepEqual(await page("[...q('board').querySelectorAll('[data-cell]')].flatMap((el,i)=>el.getAttribute('aria-label').includes('已确认')?[i]:[])"),[9],mode);
+      assert.equal(await page("q('hint').getAttribute('aria-pressed')"),String(mode==='open'),mode);
+    }
+  });
+
+
+  await t.test('关窗后仍应用同一盘面最后展示的候选，即使后台已补齐',async()=>{
+    for(const close of [false,true]) {
+      await loadGame(':%6Y%',undefined,()=>page(`(() => {
+        const send=Worker.prototype.postMessage;
+        Worker.prototype.postMessage=function(data,...rest) {
+          if(data.kind==='hint' && data.preview) return;
+          if(data.kind==='shortest' && !window.releaseMinimum) {
+            const receive=this.onmessage;
+            this.onmessage=event=>{
+              if(event.data.progress) {
+                if(!event.data.progress.batchPending) receive.call(this,event);
+              } else window.releaseMinimum=()=>{
+                this.onmessage=receive;
+                receive.call(this,event);
+              };
+            };
+          }
+          return send.call(this,data,...rest);
+        };
+      })()`));
+      await page("q('reasonMenu').click();q('hint').click()");
+      await until(()=>page(`!!window.releaseMinimum && !q('apply').disabled &&
+        q('proof').querySelector('.proof-caption')?.textContent.includes('最佳推导')`),'候选未展示');
+      assert.deepEqual(await page("[...q('proof').querySelectorAll('.proof-top .proof-cell')].map(el=>el.textContent)"),['B2']);
+      if(close) await page("q('closeProof').click();releaseMinimum()");
+      await page("q('apply').click()");
+      await until(()=>page("q('roundProgress').value>0 && !q('apply').disabled"),'候选未落标');
+      const confirmed=await page("[...q('board').querySelectorAll('[data-cell]')].filter(el=>el.ariaLabel.includes('已确认')).map(el=>Number(el.dataset.cell))");
+      assert.deepEqual(confirmed,[5],close?'关闭面板':'保持面板打开');
+      if(close) {
+        await page("q('apply').click()");
+        await until(()=>page("q('roundProgress').value>1 && !q('apply').disabled"),'盘面确认格子后未采用新的推导');
+      }
+    }
+  });
+
+
+  await t.test('求解一步等待期间可直接应用新展示的候选',async()=>{
+    await loadGame(':%6Y%',undefined,()=>page(`(() => {
+      const send=Worker.prototype.postMessage;
+      Worker.prototype.postMessage=function(data,...rest) {
+        const receive=this.onmessage;
+        if(data.kind==='shortest' && !window.minimumRequested) {
+          window.minimumRequested=true;
+          this.onmessage=event=>{
+            if(!event.data.progress) window.minimumHeld=true;
+          };
+        }
+        if(data.kind==='hint') this.onmessage=event=>{
+          if(data.preview) window.showCandidate=()=>receive.call(this,event);
+          else {
+            receive.call(this,event);
+            window.ordinaryDelivered=!!event.data.move;
+          }
+        };
+        return send.call(this,data,...rest);
+      };
+    })()`));
     await page("q('reasonMenu').click();q('hint').click()");
-    await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短')"),'最短推导未就绪');
-    const targets=await page("[...q('proof').querySelectorAll('.proof-top .proof-cell')].map(el=>el.textContent)");
-    assert.deepEqual(targets,['B3']);
+    await until(()=>page("window.minimumHeld && !!window.showCandidate && !q('apply').disabled"),'未建立等待候选的状态');
     await page("q('apply').click()");
-    await until(()=>page("[...q('board').querySelectorAll('[data-cell]')].some(el=>el.getAttribute('aria-label').includes('已确认'))"),'求解一步未落标');
-    assert.deepEqual(await page("[...q('board').querySelectorAll('[data-cell]')].flatMap((el,i)=>el.getAttribute('aria-label').includes('已确认')?[i]:[])"),[9]);
+    await until(()=>page("window.ordinaryDelivered && q('apply').disabled"),'求解未进入核验等待');
+    assert.equal(await page("q('roundProgress').value"),0);
+    await page('showCandidate()');
+    await until(()=>page("q('roundProgress').value>0 && !q('apply').disabled"),'候选已返回，求解仍在等待最终核验');
+    const confirmed=await page("[...q('board').querySelectorAll('[data-cell]')].filter(el=>el.ariaLabel.includes('已确认')).map(el=>Number(el.dataset.cell))");
+    assert.deepEqual(confirmed,[5,7,15]);
   });
 
 

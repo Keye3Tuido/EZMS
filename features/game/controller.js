@@ -3,7 +3,7 @@
 function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepAction,gameRequests,getGame,isEditing,ready,generation:generation,
   proof,feedback,boardView,boardOverlays,updateOperationCard,historyControls,controls,render,say,dismissSearchResult,
   scheduleVerification,clearSelection,discardOpenedMarks,resetDraftTotals:resetDraftTotals,prepareGame,mount,coord}) {
-  let auto=false, run=0;
+  let auto=false, run=0, judgmentRequest;
   const {ask,cancel:cancelPlayRequest}=gameRequests;
   const {removeFlag}=gameModel;
 
@@ -27,7 +27,7 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
     text.toggleAttribute('data-complete',complete);
     updateOperationCard();
     // 标齐后，求解一步直接提交这一批；未标齐时才执行下一条推导。
-    $('apply').disabled = locked || !live;
+    $('apply').disabled = locked || !live || proof.applying;
     historyControls();
   }
 
@@ -47,17 +47,29 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
     auto=false;
     run++;
     cancelPlayRequest();
+    proof.cancelStepWait();
     if(wasSolving) proof.showAutoStopped();
     controls();
   }
+  function judging(g) {
+    return judgmentRequest?.game===g && judgmentRequest.view===g.visible && judgmentRequest.run===run;
+  }
+
   async function judge(g) {
     if(g.judgment?.status==='complete') return g.judgment;
+    if(judging(g)) return judgmentRequest.result;
+    if(gameRequests.busy) return null;
     const view=g.visible;
-    const result=await ask('classify',{p:g.p,visible:view});
-    if(g!==getGame() || g.visible!==view || !ready() || !result || result.status==='error') return null;
-    g.judgment=result;
-    if(g.answers) render();
-    return result;
+    const request=judgmentRequest={game:g,view,run};
+    request.result=ask('classify',{p:g.p,visible:view}).then(result=>{
+      if(g!==getGame() || !judging(g) || !ready() || !result || result.status==='error') return null;
+      g.judgment=result;
+      if(g.answers) render();
+      return result;
+    }).finally(()=>{
+      if(judgmentRequest===request) judgmentRequest=undefined;
+    });
+    return request.result;
   }
 
   async function toggleAnswers() {
@@ -189,7 +201,7 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
     const g=getGame(), task=run;
     a=latestProof?.()??a;
     if(auto && proof.visible && !latestProof && a) proof.displayAutoStep(a);
-    if(!a?.move) return false;
+    if(!a?.move || gameRequests.busy && !judging(g)) return false;
     const judgment=await judge(g);
     if(task!==run || g!==getGame() || !ready()) return false;
     if(judgment?.status!=='complete') {say('未能核对当前局面。','error');return false;}
@@ -227,6 +239,7 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
     let followPreview=!g.manual?.done && proof.previewing;
     auto = true;
     const task=++run;
+    proof.cancelStepWait();
     // 取得普通提示和核对格子期间，面板仍可收到当前盘面的首份证明。
     if(!followPreview) {
       if(proof.visible) proof.showPendingProof();
@@ -242,7 +255,17 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
         }
         const latestProof=followPreview?proof.currentShownStep:undefined;
         followPreview=false;
-        const a=latestProof?.()??await next(g.batchAutoSolve);
+        let a=latestProof?.();
+        if(!a) {
+          a=latestProof
+            ? await proof.waitForStep(g,{requestOrdinary:()=>next(g.batchAutoSolve),acceptOrdinary:true})
+            : await next(g.batchAutoSolve);
+        }
+        if(task!==run || !ready()) break;
+        // 普通提示的证明预算用尽时，仍可按全部公开条件确认本轮剩余格子。
+        if(!g.batchAutoSolve && ['minimum-unavailable','batch-unavailable'].includes(a?.status)) {
+          a=await next(true);
+        }
         if(task!==run || !ready() || !await stageStep(a,latestProof)) break;
         // Let the red marks paint before another proof or the automatic commit.
         await new Promise(resolve=>setTimeout(resolve,250));

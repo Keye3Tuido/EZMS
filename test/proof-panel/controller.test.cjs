@@ -12,7 +12,7 @@ test('停止求解控件只在状态变化时更新，并立即作废待处理�
   const worker={postMessage(){},addEventListener(){},terminate(){calls.push('terminate');}};
   const gameRequests=makeGameRequests({openWorker:()=>worker,onBusyChange(){}});
   const game={visible:[],proven:new Set(),flags:new Set(),original:{opening:[]}};
-  const round=roundHarness({$,game,gameRequests,proof:{currentShownStep(){},cancelProofRequest(){},showAutoStopped(){}}});
+  const round=roundHarness({$,game,gameRequests,proof:{currentShownStep(){},cancelProofRequest(){},cancelStepWait(){},showAutoStopped(){}}});
   const result=$('solve').onclick();
   assert.equal(gameRequests.busy,true);
   round.updateSolveControl(true);
@@ -78,12 +78,12 @@ test('求解一步落红标后按新局面刷新，并保留原模式和折叠�
     const ui=controllerTestElements(), {$}=ui, events=[];
     const game={flags:new Set(),judgment:{status:'complete',state:['safe']}};
     const gameRequests={busy:false,cancel(){}};
-    let initial=!!scenario.mode, round;
-    const proof=proofHarness(ui,{game,gameRequests,events,next:async()=>{
-      if(initial) {initial=false;return {status:'confirmed'};}
+    let round;
+    const proof=proofHarness(ui,{game,gameRequests,events,
+      findMinimumProof:async()=>scenario.mode || game.manual ? null : {status:'error'},next:async()=>{
       if(game.manual?.marked.size) {events.push(['preview',[...game.manual.marked]]);return {status:'confirmed'};}
-      return {move:{safe:[0],mines:[]}};
-    },stageStep:result=>round.stageStep(result)});
+      return {status:'move',move:{sources:[0],safe:[0],mines:[]}};
+    },stageStep:(result,latest)=>round.stageStep(result,latest)});
     round=roundHarness({$,game,gameRequests,proof,makeManualBatch:()=>({
       done:false,marked:new Map(),recordStep(safe){this.marked.set(safe[0],'safe');this.done=!!scenario.done;}
     }),showMarks:()=>{
@@ -108,6 +108,28 @@ test('求解一步落红标后按新局面刷新，并保留原模式和折叠�
       assert.equal(proof.visible,true);
     }
   }
+});
+
+
+test('面板等待首份证明时，求解一步采用同一份推导',async()=>{
+  const ui=controllerTestElements(), {$}=ui;
+  const game={visible:[1,-1,-1],flags:new Set()};
+  const ordinary={status:'move',move:{sources:[0],safe:[1],mines:[]}};
+  const verified={status:'move',move:{sources:[0],shortest:{steps:1},safe:[2],mines:[]}};
+  const quick=Promise.withResolvers(), minimum=Promise.withResolvers(), staged=[];
+  const proof=proofHarness(ui,{game,gameRequests:{busy:false,cancel(){}},next:async()=>ordinary,
+    previewNext:()=>quick.promise,findMinimumProof:()=>minimum.promise,
+    stageStep:async(result,latest)=>{staged.push(latest()??result);return false;}});
+  const opening=proof.requestHint($('hint'),'hint');
+  const applying=proof.requestHint($('apply'));
+  await Promise.resolve();
+  assert.deepEqual(staged,[]);
+  minimum.resolve(verified);
+  await applying;
+  quick.resolve(null);
+  await opening;
+  assert.equal(proof.currentShownStep(),verified);
+  assert.deepEqual(staged,[verified]);
 });
 
 
@@ -190,18 +212,20 @@ test('54 条线索的实盘先在共享区合界，再回代确定两侧独占�
   assert.equal(stages.filter(row=>row.note.includes('按互不相交的区域分项')).length,2);
   const premises=stages.map(row=>row.refs.at(-1));
   assert.deepEqual(premises.sort((a,b)=>a-b),Array.from({length:54},(_,i)=>i+1));
-  const partitionCells=new Set();
+  const cellsByStage=new Map();
   for(const stage of stages) {
     const [previous,added]=stage.refs;
     if(added) assert.ok(chain[previous-1].note.includes('内代入式'));
     const scope=move.shortest.rows[(added??previous)-1].vs;
+    const partitionCells=new Set(added?cellsByStage.get(chain[previous-1]):[]);
+    cellsByStage.set(stage,partitionCells);
     assert.ok(stage.noteTargets.some(({cells})=>scope.length===cells.length && scope.every(cell=>cells.includes(cell))));
     for(const cell of scope) partitionCells.add(cell);
     if(!added) {
       const active=stage.formulaTargets.filter(({label})=>label!=='剩余项');
       assert.deepEqual(active.map(({cells})=>cells),[scope]);
     } else {
-      assert.ok(stage.formula.startsWith('上一式左侧'));
+      assert.ok(stage.formula.startsWith(`式 ${previous} 左侧`));
       assert.ok(stage.formulaTargets.every(({label})=>label==='剩余项'));
     }
     const remainder=stage.formulaTargets.at(-1);
@@ -214,11 +238,10 @@ test('54 条线索的实盘先在共享区合界，再回代确定两侧独占�
       const left=[...partitionCells].sort((a,b)=>a-b);
       assert.deepEqual(stage.previewCells,left,stage.formula);
       assert.deepEqual(stage.signedAreas,[left,[]],stage.formula);
-      partitionCells.clear();
     }
   }
-  assert.deepEqual(stages.filter(row=>!row.formulaTargets.length).map(row=>row.formula),
-    ['上一式左侧 = 125','上一式左侧 = 67']);
+  assert.deepEqual(stages.filter(row=>!row.formulaTargets.length).map(row=>Number(row.formula.split(' = ').at(-1))).sort((a,b)=>a-b),
+    [67,125]);
   assert.deepEqual(chain.filter(row=>row.safe || row.mine).map(row=>[row.safe,row.mine]).sort(),
     [[false,true],[true,false]]);
   const sharedIndex=chain.findIndex(row=>row.note.includes('上下界相同') && row.formulaTargets.some(({cells})=>

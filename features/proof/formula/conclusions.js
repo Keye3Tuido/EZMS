@@ -92,6 +92,10 @@ function makeFormulaConclusions(deps) {
       const reference={...original,reversed:original.reversed!==cert.reflected};
       return equationOperation(reference,`代入假设后要求等于 ${cert.reflected?-rhs:rhs}，与`);
     }
+    function withBounds(note,conditions) {
+      const numbers=conditions.map(condition=>condition.number).filter(Boolean);
+      return numbers.length?[...note,' 沿用式 ',...references(numbers),' 的区域界。']:note;
+    }
     function* emit(node,conditions,root=false) {
       yield;
       if(!node.cells) {
@@ -121,18 +125,18 @@ function makeFormulaConclusions(deps) {
               const note=coefficient===shownUnit
                 ? ['式 ',equationNumber(original.number),` 只涉及 ${label(target)}。`]
                 : ['由 ',...equationDivision(original,coefficient),`化简得${subject}的雷数。`];
-              return line(isolated.formula,note,preview,kind);
+              return line(isolated.formula,withBounds(note,conditions),preview,kind);
             }
             const contextNote=conditions.length
-              ? `若 ${context}，沿用已收紧的区域界，得出的界与假设矛盾，故 ${label([cell])} = ${value}。`
+              ? `若 ${context}，得出的界与假设矛盾，故 ${label([cell])} = ${value}。`
               : `按格数放缩，${subject}只能取所示整数值。`;
             const comparison=isolated.preview.cells.size ? isolated.preview : preview;
-            return line(isolated.formula,['由 ',...equationOperation(original,'移项。'),contextNote],comparison,kind);
+            return line(isolated.formula,withBounds(['由 ',...equationOperation(original,'移项。'),contextNote],conditions),comparison,kind);
           }
         }
         return line(root?conclusion():cert.formula,
-          [`若 ${context}，式 `,...contradiction(original,cert,node.rhs),
-            ...(root?cert.formula:['上式']),'矛盾。'],
+          withBounds([`若 ${context}，式 `,...contradiction(original,cert,node.rhs),
+            ...(root?cert.formula:['上式']),'矛盾。'],conditions),
           root?preview:cert.preview,root?kind:undefined);
       }
       const region=label(node.cells);
@@ -146,18 +150,21 @@ function makeFormulaConclusions(deps) {
         const cert=certificate(witness);
         const original=writeCombinedEquation(cert);
         const isolated=isolate(cert,witness.rhs,node.cells,conditions,kept.side,cell);
+        let number;
         if(isolated) {
           let inference='雷数是整数，因此';
           if(isolated.exact) inference='化简可得';
           if(isolated.roundedResult!==undefined) inference=`雷数是整数，按${rejectsLower?'下界向上':'上界向下'}取整得`;
-          line(isolated.formula,[`若 ${describe(conditions)}，由式 `,...equationOperation(original,'代入假设并移项。'),
-            `${inference} ${region} ${relation(kept)} ${isolated.roundedResult??kept.value}，与待排除的 ${region} ${relation(rejected)} ${rejected.value} 矛盾。`],isolated.preview);
+          const note=[`若 ${describe(conditions)}，由式 `,...equationOperation(original,'代入假设并移项。'),
+            `${inference} ${region} ${relation(kept)} ${isolated.roundedResult??kept.value}，与待排除的 ${region} ${relation(rejected)} ${rejected.value} 矛盾。`];
+          number=line(isolated.formula,withBounds(note,conditions),isolated.preview);
         } else {
           const branch=[...conditions,rejected];
-          line(cert.formula,[`若 ${describe(branch)}，式 `,...contradiction(original,cert,witness.rhs),'上式矛盾。',
-            `雷数是整数，因此 ${region} ${relation(kept)} ${kept.value}。`],cert.preview);
+          const note=[`若 ${describe(branch)}，式 `,...contradiction(original,cert,witness.rhs),'上式矛盾。',
+            `雷数是整数，因此 ${region} ${relation(kept)} ${kept.value}。`];
+          number=line(cert.formula,withBounds(note,conditions),cert.preview);
         }
-        return yield* emit(rest,[...conditions,kept],root);
+        return yield* emit(rest,[...conditions,{...kept,number}],root);
       }
       const left=yield* emit(node.lower,[...conditions,leftCondition]);
       const right=yield* emit(node.upper,[...conditions,rightCondition]);

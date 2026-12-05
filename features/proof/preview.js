@@ -2,7 +2,7 @@
 
 // 推导预览：在推导面板中发布候选与最短证明，跟踪后台核验并按需切换推导链样式。
 function makeProofPreview(deps) {
-  const {state,$,reasonView,getGame,isEditing,ready,shortestRequests,previewNext,controls,renderProof,publishVerification,chainTraces,updateShownProofClues,cancelChain,prepareChain,display,currentPreview,findMinimumProof,cachedMinimumProof,rememberQuickProof,proofClueCount,compareProofs,sameProof,proofProgress}=deps;
+  const {state,$,reasonView,getGame,isEditing,ready,shortestRequests,previewNext,controls,renderProof,publishVerification,chainTraces,updateShownProofClues,cancelChain,prepareChain,display,currentPreview,publishShownStep,findMinimumProof,cachedMinimumProof,rememberQuickProof,proofClueCount,compareProofs,sameProof,proofProgress}=deps;
 
   const minimumPending='正在后台核验，尚未确认最短。';
   const batchPending='已验证最短方案，正在补齐同组结论。';
@@ -26,7 +26,7 @@ function makeProofPreview(deps) {
     if(superseded()) return;
     function commit(prepared) {
       display(result,weak,preserveReading,prepared,keepPin);
-      session.result=result;
+      publishShownStep(session,result);
       onShown?.();
     }
     const proof=result.move?.shortest;
@@ -109,29 +109,38 @@ function makeProofPreview(deps) {
         if(cached.move.provisional || cached.batchPending) void previewShortestProof(session,cached);
         return;
       }
-      // Quick hints and exact certificates can arrive in either order.
+      // 求解等待的是候选发布，异步渲染期间也算候选仍在计算。
+      session.quick=new Promise(resolve=>{
+        session.finishQuick=()=>{
+          session.finishQuick=undefined;
+          resolve();
+        };
+      });
       void previewShortestProof(session);
       const result=await previewNext();
       if(result && currentPreview(session) && (isEditing() || ready())) {
-        session.enqueue(()=>{
-          const previous=session.result;
-          if(session.minimumSettled || session.minimumVerified || previous?.move?.shortest && !previous.move.provisional) return;
-          if(!result.move) {
-            if(!previous && ['confirmed','invalid'].includes(result.status)) return publishPreview(session,result);
-            return;
-          }
-          const difference=compareProofs(result,previous);
-          if(previous?.move && (difference===null || difference>=0)) return;
-          const candidate={...result,move:{...result.move,provisional:true}};
-          rememberQuickProof(session.game,candidate);
-          return publishPreview(session,candidate,!!previous,false,()=>{
-            if(session.result!==candidate) return;
-            announceImprovement(session,candidate,difference);
-            showMinimumProgress(session,session.minimumError || minimumPending);
-          });
+        session.enqueue(async()=>{
+          try {
+            const previous=session.result;
+            if(session.minimumSettled || session.minimumVerified || previous?.move?.shortest && !previous.move.provisional) return;
+            if(!result.move) {
+              if(!previous && ['confirmed','invalid'].includes(result.status)) await publishPreview(session,result);
+              return;
+            }
+            const difference=compareProofs(result,previous);
+            if(previous?.move && (difference===null || difference>=0)) return;
+            const candidate={...result,move:{...result.move,provisional:true}};
+            rememberQuickProof(session.game,candidate);
+            await publishPreview(session,candidate,!!previous,false,()=>{
+              if(session.result!==candidate) return;
+              announceImprovement(session,candidate,difference);
+              showMinimumProgress(session,session.minimumError || minimumPending);
+            });
+          } finally { session.finishQuick?.(); }
         });
-      }
+      } else session.finishQuick?.();
     } catch {
+      session.finishQuick?.();
       if(currentPreview(session)) proofProgress.textContent='推导显示失败。关闭并重新打开推导可重试。';
     } finally {
       if(state.proofRequest===session) {
@@ -159,8 +168,9 @@ function makeProofPreview(deps) {
       if(sameCertificate) {
         const traces=chainTraces.get(result.move.shortest);
         if(session.mode==='focus' || state.proofStyle==='core' || traces && state.renderedTraces===traces) {
-          session.result=state.renderedProof=result;
+          state.renderedProof=result;
           reasonView.updateCaption(result.move);
+          publishShownStep(session,result);
           updateShownProofClues(result);
           renderProof({atomic:true});
           done();
