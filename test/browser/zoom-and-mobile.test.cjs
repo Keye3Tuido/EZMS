@@ -206,6 +206,60 @@ test("浏览器实测（12/12）：zoom-and-mobile",{skip,timeout:150000},t=>wit
     await page("q('cancel').click()");
   });
 
+  await t.test('矮屏搜索候选时难度提示完整可见，且不挡住开局按钮和搜索卡片',async()=>{
+    await send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:5});
+    try {
+      await loadGame(undefined,()=>phoneSize(320,568));
+      await page("Object.defineProperty(navigator,'hardwareConcurrency',{value:2}); q('width').value=8; q('height').value=8; q('generate').click()");
+      await until(()=>page("!q('useCandidate').disabled && !q('searchCard').hidden && q('status').textContent.includes('当前最难')"),'未出现候选和搜索进度',20000);
+      const layout=await page(`(() => {
+        const hint=q('candidateHint'), button=q('useCandidate');
+        hint.scrollIntoView({block:'center'});
+        const bounds=element=>element.getBoundingClientRect();
+        const hintBox=bounds(hint), buttonBox=bounds(button), cardBox=bounds(q('searchCard'));
+        const text=document.createRange(); text.selectNodeContents(hint);
+        const {left,right,top,bottom}=text.getBoundingClientRect();
+        return {text:hint.textContent, readable:right>left && bottom>top && left>=0 && right<=innerWidth && top>=0 && bottom<=innerHeight,
+          cardBelowHint:cardBox.top>=hintBox.bottom, hintBelowButton:hintBox.top>=buttonBox.bottom,
+          buttonExposed:document.elementFromPoint(buttonBox.x+buttonBox.width/2,buttonBox.y+buttonBox.height/2)?.closest('button')===button};
+      })()`);
+      assert.deepEqual(layout,{text:'搜索越久，棋局难度可能越高',readable:true,cardBelowHint:true,hintBelowButton:true,buttonExposed:true});
+      await page("q('useCandidate').click()");
+      assert.equal(await page("getComputedStyle(q('candidateHint')).display"),'none','开局后应隐藏提示');
+    } finally {
+      await send('Emulation.setTouchEmulationEnabled',{enabled:false});
+    }
+  });
+
+  await t.test('窄屏游戏完整显示两位数及更长的总雷数和棋盘规格',async()=>{
+    await send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:5});
+    try {
+      await loadGame(undefined,()=>phoneSize(320,568));
+      for (const mines of [24,123,1234]) {
+        const seed=await page(`(() => {
+          const codec=makePositionSeeds(makeMinesEngine().adj);
+          return codec.encode(codec.create(30,100,'20'+'1'.repeat(${mines})+'0'.repeat(2998-${mines})));
+        })()`);
+        await loadGame(seed,()=>phoneSize(320,568));
+        const layout=await page(`(() => {
+          const title=q('size'), total=q('totalMines'), head=title.closest('.board-head');
+          const text=document.createRange(); text.selectNodeContents(total);
+          const {left,right,top}=text.getBoundingClientRect(), titleBox=title.getBoundingClientRect();
+          const dimensions=document.createRange(); dimensions.selectNode(title.firstChild);
+          const controls=[q('remaining').closest('.counter'),q('gameTime'),q('restart')];
+          const firstControl=controls[0].getBoundingClientRect();
+          return {text:total.textContent, clipped:title.scrollWidth>title.clientWidth || left<titleBox.left || right>titleBox.right,
+            titleSingleLine:Math.abs(top-dimensions.getBoundingClientRect().top)<1,
+            overlapsControls:right>firstControl.left, sameControlRow:controls.every(control=>Math.abs(control.getBoundingClientRect().y+control.getBoundingClientRect().height/2-firstControl.y-firstControl.height/2)<1),
+            overflow:head.scrollWidth>head.clientWidth || document.documentElement.scrollWidth>innerWidth};
+        })()`);
+        assert.deepEqual(layout,{text:`${mines} 雷`,clipped:false,titleSingleLine:true,overlapsControls:false,sameControlRow:true,overflow:false});
+      }
+    } finally {
+      await send('Emulation.setTouchEmulationEnabled',{enabled:false});
+    }
+  });
+
   await t.test('触屏手机和平板竖屏的控件足够大，不横向溢出，棋盘规格完整显示',async()=>{
     try {
       await send('Network.setUserAgentOverride',{userAgent:'Mozilla/5.0 (Linux; Android 14) Mobile'});

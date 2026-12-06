@@ -1,5 +1,5 @@
 /* 触屏手机和平板竖屏：加大点按区域，拉开分组间距。只在粗指针设备上生效，电脑端布局不变。
-   这里只改固定尺寸和间距，不随状态切换，控件出现或消失时不推动其他元素。 */
+   优先保留棋盘规格和总雷数的显示空间。 */
 
 /* 棋盘区内的双指捏合交给棋盘缩放，不缩放整页。 */
 /* 棋盘以滚动区为定位父元素，缩放据此读取不受滚动影响的排版位置。
@@ -46,9 +46,40 @@
 /* 手机：棋盘规格本身说明这是棋盘，省下「棋盘」二字，规格和雷数不再被截断。 */
 @media (pointer: coarse) and (max-width: 520px) {
   .board-title > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  /* 标题行按钮略窄，30 × 100 这类长规格在 375 宽也能完整显示。 */
   .board-head { gap: 4px; }
   .board-head .icon-button { width: 36px; }
+  .board-head:not(:has(#editTools:not([hidden]))) {
+    flex-wrap: wrap;
+    column-gap: 2px;
+    padding-inline-end: 7px;
+  }
+  .board-head:not(:has(#editTools:not([hidden]))) .board-title {
+    flex: none;
+    overflow: visible;
+    white-space: nowrap;
+  }
+  .board-head:not(:has(#editTools:not([hidden]))) .board-title strong { overflow: visible; }
+  .board-head:not(:has(#editTools:not([hidden]))) #markHistory { order: 1; }
+  .board-head:not(:has(#editTools:not([hidden]))) #markHistory.is-inactive { display: none; }
+}
+
+/* 候选出现后，搜索卡片从提示框下方开始，保留原来的滚动空间。 */
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1000px) {
+  .game {
+    --start-hint-offset: 34px;
+    --start-hint-line-height: 1.2rem;
+    --start-hint-padding: 2px;
+  }
+  .start-hint {
+    inset-block-start: calc(50% + var(--start-hint-offset));
+    line-height: var(--start-hint-line-height);
+    padding-block: var(--start-hint-padding);
+  }
+  #gameViewport:not(.mobile-proof-split) .game:has(#useCandidate:not(:disabled)) .search-card {
+    --start-hint-end: calc(var(--start-hint-offset) + var(--start-hint-line-height) + 2 * var(--start-hint-padding));
+    /* 搜索卡片以底栏为定位基准，减去棋盘下半部的高度。 */
+    inset-block: calc(var(--start-hint-end) + 4px - var(--stage) / 2) auto;
+  }
 }
 
 /* 没有鼠标悬停时，「鼠标指向格子后按键」的说明用不上。 */
