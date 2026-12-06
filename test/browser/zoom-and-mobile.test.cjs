@@ -17,6 +17,10 @@ test("浏览器实测（12/12）：zoom-and-mobile",{skip,timeout:150000},t=>wit
     const codec=makePositionSeeds(makeMinesEngine().adj);
     return codec.encode(codec.create(16,18,'21'+'0'.repeat(286)));
   })()`);
+  const jumboSeed=()=>page(`(() => {
+    const codec=makePositionSeeds(makeMinesEngine().adj);
+    return codec.encode(codec.create(60,60,'21'+'0'.repeat(58)+'22'+'0'.repeat(3535)+'120'));
+  })()`);
   const mouse=async(type,x,y,extra={})=>send('Input.dispatchMouseEvent',{type,x,y,button:'left',clickCount:1,...extra});
 
   await t.test('鼠标滚轮以指针为中心缩放棋盘，Shift+滚轮仍横向滚动',async()=>{
@@ -57,6 +61,91 @@ test("浏览器实测（12/12）：zoom-and-mobile",{skip,timeout:150000},t=>wit
     await frame();
     assert.equal(await page('zoom()'),1,'在输入框中按减号不缩放棋盘');
     await page('document.activeElement.blur()');
+  });
+
+  await t.test('大棋盘落笔只更新受影响棋格并保留键盘焦点',async()=>{
+    await loadGame(undefined,()=>phoneSize(390,780));
+    await loadGame(await jumboSeed(),()=>phoneSize(390,780));
+    await settle();
+    const result=await page(`(() => {
+      const board=q('board'), cell=i=>board.querySelector('[data-cell="'+i+'"]');
+      const initial=board.querySelector('[data-cell][tabindex="0"]').dataset.cell;
+      q('markMenu').click();q('markFlower').querySelector('[data-ink="x"]').click();
+      const observe=new MutationObserver(()=>{});
+      observe.observe(board,{subtree:true,attributes:true,attributeFilter:['aria-label','tabindex']});
+      cell(64).click();
+      const first=[...new Set(observe.takeRecords().map(record=>record.target.dataset.cell))];
+      const marked=cell(64).ariaLabel;
+      cell(64).click();
+      const second=[...new Set(observe.takeRecords().map(record=>record.target.dataset.cell))];
+      observe.disconnect();
+      return {initial,first:first.slice(0,8),second:second.slice(0,8),firstCount:first.length,secondCount:second.length,
+        marked,erased:cell(64).ariaLabel,tabStops:[...board.querySelectorAll('[data-cell][tabindex="0"]')].map(b=>b.dataset.cell)};
+    })()`);
+    assert.deepEqual(result.first.sort(),[result.initial,'64'].sort());
+    assert.deepEqual(result.second,['64']);
+    assert.equal(result.firstCount,2);
+    assert.equal(result.secondCount,1);
+    assert.match(result.marked,/蓝色 x/);
+    assert.doesNotMatch(result.erased,/蓝色/);
+    assert.deepEqual(result.tabStops,['64']);
+
+    await page("q('board').querySelector('[data-cell=\"64\"]').focus()");
+    const key=async(key,windowsVirtualKeyCode,text='')=>{
+      await send('Input.dispatchKeyEvent',{type:'keyDown',key,code:key,windowsVirtualKeyCode,text});
+      await send('Input.dispatchKeyEvent',{type:'keyUp',key,code:key,windowsVirtualKeyCode});
+    };
+    const active=()=>page(`(() => {
+      const {dataset,tabIndex,ariaLabel}=document.activeElement;
+      return [dataset.cell,tabIndex,ariaLabel?.includes('蓝色 x')];
+    })()`);
+    await key('ArrowRight',39);
+    assert.deepEqual(await active(),['65',0,false]);
+    await key('Enter',13,'\r');
+    assert.deepEqual(await active(),['65',0,true]);
+    await key('Enter',13,'\r');
+    assert.deepEqual(await active(),['65',0,false]);
+  });
+
+  await t.test('大棋盘合并和拆分蓝笔只重算受影响的连片',async()=>{
+    await loadGame(undefined,()=>phoneSize(390,780));
+    await loadGame(await jumboSeed(),()=>phoneSize(390,780));
+    const result=await page(`(() => {
+      const board=q('board'), changes=[];
+      const overlays=makeBoardOverlays({$:q,inkPath,
+        inkComponents:window.inkComponents,
+        inkTrails:(cells,w)=>{changes.push([...cells]);return inkTrails(cells,w);}});
+      const paths=color=>[...overlays.inkDrawing.querySelectorAll('path.'+color)];
+      const slash={symbol:'/',level:0};
+      const remote=Array.from({length:16},(_,i)=>(4+Math.floor(i/4))*60+4+i%4);
+      const blue=new Map([64,66,...remote].map(i=>[i,slash])), red=new Map();
+      const game={board:{w:60},notes:{layers:{red,blue}},visible:new Int8Array(3600).fill(-1)};
+      const paint=()=>{changes.length=0;overlays.paintInk(game,true);return changes.slice();};
+      paint();
+      const bluePaths=paths('blue'), remoteNode=bluePaths.at(-1), remoteD=remoteNode.getAttribute('d');
+      blue.set(65,slash);
+      const merge=paint(), mergedCount=paths('blue').length;
+      const mergeRetained=paths('blue').includes(remoteNode);
+      blue.delete(65);
+      const split=paint(), splitCount=paths('blue').length;
+      const splitRetained=paths('blue').includes(remoteNode);
+      const firstD=paths('blue').find(p=>p!==remoteNode).getAttribute('d');
+      red.set(64,slash);
+      const addRed=paint();
+      const offsetApplied=!paths('blue').some(p=>p.getAttribute('d')===firstD);
+      const redCount=paths('red').length;
+      red.clear();
+      const clearRed=paint(), restored=paths('blue').some(p=>p.getAttribute('d')===firstD);
+      const remoteUnchanged=paths('blue').includes(remoteNode) && remoteNode.getAttribute('d')===remoteD;
+      board.style.setProperty('--board-zoom','1.25');
+      const zoom=paint(), zoomRepainted=paths('blue').length===3 && !paths('blue').some(p=>p.getAttribute('d')===remoteD);
+      return {merge,split,mergedCount,splitCount,mergeRetained,splitRetained,addRed,clearRed,offsetApplied,redCount,restored,
+        remoteUnchanged,zoom,zoomRepainted};
+    })()`);
+    assert.deepEqual(result,{
+      merge:[[64,65,66]],split:[[64],[66]],mergedCount:2,splitCount:3,mergeRetained:true,splitRetained:true,
+      addRed:[[64]],clearRed:[],offsetApplied:true,redCount:1,restored:true,remoteUnchanged:true,zoom:[],zoomRepainted:true,
+    });
   });
 
   await t.test('缩小大棋盘时蓝笔层号仍在右下角清晰显示',async()=>{

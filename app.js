@@ -30,7 +30,7 @@
   const gameModel=makeGameModel({engine,seeds,makeMarkHistory,makeSelectionHistory:regionSelection.history});
   const editorModel=makeEditorModel({engine,seeds,gameModel});
   const {positionGame,copyPosition}=gameModel;
-  const boardOverlays=makeBoardOverlays({$,contour,inkTrails,inkPath});
+  const boardOverlays=makeBoardOverlays({$,contour,inkComponents,inkTrails,inkPath});
   const boardView=makeBoardView({$,format,icon,element,feedback,overlays:boardOverlays,inkGlyph,selectBoardRectangle:(...rect)=>selectBoardRectangle(...rect)});
   const coord = i => format.coordinate(i,game.board.w);
 

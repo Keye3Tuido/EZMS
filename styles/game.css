@@ -213,6 +213,7 @@ input, select { background: #fcfcfe; }
   grid-template-columns: var(--row-axis) repeat(var(--cols),var(--tile));
   grid-template-rows: var(--column-axis);
   grid-auto-rows: var(--tile);
+  font-size: max(min(14px, calc(var(--tile) * .6)), calc(var(--tile) * .375)); /* 棋格继承，缩放时只计算一次。 */
   gap: var(--grid-gap);
   width: max-content;
   margin: 0 auto;
@@ -232,7 +233,7 @@ input, select { background: #fcfcfe; }
 .board:not(.selecting) .axis > .icon { visibility: hidden; }
 .board.selecting .axis:not(:disabled) { color: #6232a0; background: #eee4fa; }
 .board.selecting .axis:not(:disabled):is(:hover,:focus-visible) { background: #e2d0f6; }
-.cell { position: relative; --press: 1; border-radius: 0; font-size: max(min(14px, calc(var(--tile) * .6)), calc(var(--tile) * .375)); font-weight: 700; }
+.cell { position: relative; --press: 1; border-radius: 0; font-size: inherit; font-weight: 700; }
 .cell, .drag-flag { --cell-icon-size: calc(var(--tile) * .375); }
 .cell .icon { width: min(80%, var(--cell-icon-size)); height: min(80%, var(--cell-icon-size)); }
 .cell.covered { background: var(--tile-covered); border: 0; }
@@ -284,7 +285,6 @@ input, select { background: #fcfcfe; }
 .selection-token.negative { color: #674b0b; background: #faecc0; }
 .selection-token.clue-token { min-inline-size: 1.7em; border: 1px solid currentColor; border-radius: 50%; text-align: center; white-space: nowrap; }
 .selection-token:is(:hover,:focus-visible) { outline: 1px solid currentColor; outline-offset: -1px; }
-
 #roundText[data-complete] { color: var(--action-hover); font-weight: 680; }
 #operationText[data-tone='rejected'] { color: #8e1634; font-weight: 750; }
 #roundProgress { display: block; appearance: none; width: min(100%,14rem); height: 4px; margin-top: 6px; overflow: hidden; border: 0; border-radius: 3px; background: var(--action-tint); }

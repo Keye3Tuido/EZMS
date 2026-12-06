@@ -76,7 +76,9 @@ function makeBoardView({$,format,icon,element,feedback,overlays,inkGlyph,selectB
   }
 
   function time(game) {
-    $('time').textContent = game?.started == null ? '0' : String(Math.floor(((game.ended ?? Date.now()) - game.started)/1000));
+    const timer=$('time');
+    const seconds=game?.started == null ? '0' : String(Math.floor(((game.ended ?? Date.now()) - game.started)/1000));
+    if(timer.textContent!==seconds) timer.textContent=seconds;
   }
 
   function proofClasses(highlight,activeSelectionClues) {
@@ -163,13 +165,16 @@ function makeBoardView({$,format,icon,element,feedback,overlays,inkGlyph,selectB
         feedback.visual('flag',b.querySelector('.icon'),65);
         feedback.tile('flagSet',b,155);
       }
-      b.tabIndex = i === focus ? 0 : -1;
-      b.setAttribute('aria-label',`${format.coordinate(i,board.w)} ${label}${first.has(i) ? '，开局给出' : ''}${confirmed==='mine'?'，已确认有雷':confirmed==='safe'?'，已确认安全':red?`，红色笔记：${red.symbol==='x'?'雷':'安全'}`:''}${blue?`，蓝色 ${blue.symbol}${blue.level>1?` ${blue.level} 层`:''}`:''}${archived?`，绿色持久标${archived.symbol==='o'?'雷':'安全'}`:''}`);
+      const tabIndex=i===focus?0:-1;
+      if(b.getAttribute('tabindex')!==String(tabIndex)) b.tabIndex=tabIndex;
+      const accessibleLabel=`${format.coordinate(i,board.w)} ${label}${first.has(i) ? '，开局给出' : ''}${confirmed==='mine'?'，已确认有雷':confirmed==='safe'?'，已确认安全':red?`，红色笔记：${red.symbol==='x'?'雷':'安全'}`:''}${blue?`，蓝色 ${blue.symbol}${blue.level>1?` ${blue.level} 层`:''}`:''}${archived?`，绿色持久标${archived.symbol==='o'?'雷':'安全'}`:''}`;
+      if(b.getAttribute('aria-label')!==accessibleLabel) b.setAttribute('aria-label',accessibleLabel);
     }
     const total=$('totalMines'), totalText=hasTotal?`${board.mines} 雷`:'— 雷';
     if(total.textContent!==totalText) total.textContent=totalText;
-    $('remaining').textContent = !hasTotal?'—':!editing && state === 'won' ? '0' : board.mines-flags.size;
-    $('totalMines').classList.toggle('clue-total', clues.has(-1));
+    const remaining=$('remaining'), remainingText=!hasTotal?'—':!editing && state==='won'?'0':String(board.mines-flags.size);
+    if(remaining.textContent!==remainingText) remaining.textContent=remainingText;
+    total.classList.toggle('clue-total', clues.has(-1));
     overlays.paintInk(game,editing);
     time(game);
   }

@@ -1,11 +1,23 @@
 // 棋盘笔迹路径、标记符号和坐标定位。
+function* inkComponents(cells,width) {
+  const pending=new Set([...cells].sort((a,b)=>a-b));
+  for(const start of pending) {
+    const component=[start];
+    pending.delete(start);
+    for(const i of component) {
+      const neighbors=[...(i%width?[i-1]:[]),...(i%width<width-1?[i+1]:[]),i-width,i+width];
+      for(const v of neighbors) if(pending.delete(v)) component.push(v);
+    }
+    yield component;
+  }
+}
+
 function inkTrails(cells,width) {
-  const all=new Set([...cells].sort((a,b)=>a-b)), paths=[];
-  const neighbors=i=>[...(i%width?[i-1]:[]),...(i%width<width-1?[i+1]:[]),i-width,i+width].filter(v=>all.has(v));
-  const closes=trail=>trail.length>2 && neighbors(trail[0]).includes(trail.at(-1));
-  for(const start of all) {
-    const component=[start], seen=new Set(component);
-    for(const i of component) for(const v of neighbors(i)) if(!seen.has(v)) {seen.add(v);component.push(v);}
+  const paths=[];
+  for(const component of inkComponents(cells,width)) {
+    const all=new Set(component);
+    const neighbors=i=>[...(i%width?[i-1]:[]),...(i%width<width-1?[i+1]:[]),i-width,i+width].filter(v=>all.has(v));
+    const closes=trail=>trail.length>2 && neighbors(trail[0]).includes(trail.at(-1));
     const edges=component.flatMap(i=>neighbors(i).filter(v=>i<v).map(v=>[i,v]));
     edges.sort(([a,b],[c,d])=>neighbors(a).length+neighbors(b).length-neighbors(c).length-neighbors(d).length || a-c || b-d);
     const links=new Map(component.map(i=>[i,[]]));
@@ -74,7 +86,6 @@ function inkTrails(cells,width) {
       improve(0,0);
     }
     for(const cells of best) paths.push({cells,closed:closes(cells)});
-    for(const i of component) all.delete(i);
   }
   return paths;
 }

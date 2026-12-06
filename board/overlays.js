@@ -1,5 +1,5 @@
 // 棋盘覆盖层只读取局面和高亮数据，维护笔迹与区域路径。
-function makeBoardOverlays({$,contour,inkTrails,inkPath}) {
+function makeBoardOverlays({$,contour,inkComponents,inkTrails,inkPath}) {
   const proofDrawing=document.createElementNS('http://www.w3.org/2000/svg','svg');
   proofDrawing.classList.add('board-proof');
   proofDrawing.setAttribute('aria-hidden','true');
@@ -12,65 +12,90 @@ function makeBoardOverlays({$,contour,inkTrails,inkPath}) {
   const inkDrawing=document.createElementNS('http://www.w3.org/2000/svg','svg');
   inkDrawing.classList.add('board-ink');
   inkDrawing.setAttribute('aria-hidden','true');
-  let paintedInk='';
+  const inkLayers=['red','blue'].map(color=>{
+    const group=document.createElementNS(inkDrawing.namespaceURI,'g');
+    inkDrawing.append(group);
+    return {color,group,entries:new Map()};
+  });
+  let paintedInk='',inkGeometry='';
   const proofKinds=['cancelled','positive','negative','element','selection-positive','selection-negative'];
+
   function paintInk(game,editing) {
     if(!game) return;
     const red=editing?game.notes.layers.red:game.manual?.marked;
     const blue=game.notes.layers.blue;
     if(!red?.size && !blue.size) {
-      if(paintedInk) inkDrawing.replaceChildren();
+      if(paintedInk) for(const layer of inkLayers) {
+        layer.group.replaceChildren();
+        layer.entries.clear();
+      }
       paintedInk='';
       return;
     }
-    const {w}=game.board, root=$('board'), style=getComputedStyle(root);
-    const [axis,tile]=style.gridTemplateColumns.split(' ',2).map(parseFloat);
-    const [axisY,height]=style.gridTemplateRows.split(' ',2).map(parseFloat);
-    const dx=tile+parseFloat(style.columnGap),dy=height+parseFloat(style.rowGap);
-    const left=axis+dx-tile/2, top=axisY+dy-height/2;
-    if(!Number.isFinite(left+top)) return;
-    const redCells=red?.keys()??[];
+    const geometry=boardGeometry();
+    if(!geometry) return;
+    const {w}=game.board, {width,boardHeight,tile,height,dx,dy,left,top}=geometry;
     const covered=([i])=>game.visible[i]<0;
-    const visibleRed=new Map([...redCells].map(i=>[i,confirmedInk(game,i,editing)]).filter(covered));
-    const layers=[['red',visibleRed],['blue',[...blue].filter(covered)]];
-    const width=parseFloat(style.width), boardHeight=parseFloat(style.height);
-    const key=JSON.stringify([w,width,boardHeight,tile,height,dx,dy,left,top,...layers.map(([,ink])=>[...ink])]);
+    const visibleRed=new Map([...(red?.keys()??[])].map(i=>[i,confirmedInk(game,i,editing)]).filter(covered));
+    const visibleBlue=[...blue].filter(covered);
+    const geometryKey=JSON.stringify([w,geometry]);
+    const key=JSON.stringify([geometryKey,[...visibleRed],visibleBlue]);
     if(key===paintedInk) return;
-    paintedInk=key;
+    const resized=geometryKey!==inkGeometry;
+    if(resized) inkDrawing.setAttribute('viewBox',`0 0 ${width} ${boardHeight}`);
     const center=i=>[left+i%w*dx,top+Math.floor(i/w)*dy];
-    const paths=document.createDocumentFragment();
-    const draw=(color,d,weight)=>{
-      const path=document.createElementNS(inkDrawing.namespaceURI,'path');
-      path.setAttribute('class',color);
-      path.setAttribute('d',d);
-      path.setAttribute('stroke-width',weight);
-      paths.append(path);
-    };
     const weight=Math.max(1.2,tile*.054);
-    for(const [color,ink] of layers) {
-      const lines=new Map();
+
+    function paintLayer(layer,ink) {
+      const {color,group,entries}=layer;
+      const next=new Map(), lines=new Map();
+      function keep(id,offsets,draw,trails) {
+        const previous=entries.get(id);
+        if(!resized && previous?.offsets===offsets) {
+          next.set(id,previous);
+          return;
+        }
+        previous?.paths.forEach(path=>path.remove());
+        const paths=draw().map(d=>{
+          const path=document.createElementNS(inkDrawing.namespaceURI,'path');
+          path.setAttribute('class',color);
+          path.setAttribute('d',d);
+          path.setAttribute('stroke-width',weight);
+          return path;
+        });
+        group.append(...paths);
+        next.set(id,{paths,offsets,trails});
+      }
       for(const [i,{symbol,level}] of ink) {
         if(symbol==='x') {
-          const [x,cy]=center(i);
           const ranked=color==='blue' && level>1;
-          const y=ranked?cy-height*.17:cy;
-          const r=tile*(ranked?.20:color==='blue'?.29:.36);
-          draw(color,`M${x-r},${y-r}L${x+r},${y+r}M${x-r},${y+r}L${x+r},${y-r}`,weight);
+          keep(`x:${i}:${ranked}`,'',()=>{
+            const [x,cy]=center(i), y=ranked?cy-height*.17:cy;
+            const r=tile*(ranked?.20:color==='blue'?.29:.36);
+            return [`M${x-r},${y-r}L${x+r},${y+r}M${x-r},${y+r}L${x+r},${y-r}`];
+          });
         } else if(symbol==='/') {
           if(!lines.has(level)) lines.set(level,[]);
           lines.get(level).push(i);
         }
       }
-      for(const cells of lines.values()) for(const {cells:trail,closed} of inkTrails(cells,w)) {
-        const points=trail.map(center);
-        const overlaps=color==='blue' && trail.some(i=>visibleRed.get(i)?.symbol==='/');
-        draw(color,inkPath(points,tile,overlaps?tile*.13:0,closed),weight);
+      for(const [level,cells] of lines) for(const component of inkComponents(cells,w)) {
+        // 连片格集合和棋盘宽度不变时，缩放与红蓝错位只影响画法，不需要重选路径。
+        const id=`/:${w}:${level}:${component.join(',')}`;
+        const trails=entries.get(id)?.trails??inkTrails(component,w);
+        const offsets=trails.map(({cells})=>color==='blue' && cells.some(i=>visibleRed.get(i)?.symbol==='/'));
+        keep(id,offsets.map(Number).join(''),()=>trails.map(({cells,closed},i)=>
+          inkPath(cells.map(center),tile,offsets[i]?tile*.13:0,closed)),trails);
       }
+      for(const [id,entry] of entries) if(!next.has(id)) entry.paths.forEach(path=>path.remove());
+      layer.entries=next;
     }
-    inkDrawing.setAttribute('viewBox',`0 0 ${width} ${boardHeight}`);
-    inkDrawing.replaceChildren(paths);
+    paintLayer(inkLayers[0],visibleRed);
+    paintLayer(inkLayers[1],visibleBlue);
+    paintedInk=key;
+    inkGeometry=geometryKey;
   }
-  function proofGeometry() {
+  function boardGeometry() {
     const root=$('board'), style=getComputedStyle(root);
     const columns=style.gridTemplateColumns.split(' ',2).map(parseFloat);
     const rows=style.gridTemplateRows.split(' ',2).map(parseFloat);
@@ -89,7 +114,7 @@ function makeBoardOverlays({$,contour,inkTrails,inkPath}) {
 
   function paintProofAreas(game,activeAreaPreview) {
     if(!activeAreaPreview || !game) { proofDrawing.replaceChildren(); return; }
-    const geo=proofGeometry();
+    const geo=boardGeometry();
     if(!geo) return;
     const {w,h}=game.board, {width,boardHeight,tile,height,dx,dy,left,top}=geo;
     const step=Math.min(tile,height);
