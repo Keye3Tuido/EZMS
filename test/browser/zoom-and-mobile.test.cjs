@@ -59,6 +59,47 @@ test("浏览器实测（12/12）：zoom-and-mobile",{skip,timeout:150000},t=>wit
     await page('document.activeElement.blur()');
   });
 
+  await t.test('缩小大棋盘时蓝笔层号仍在右下角清晰显示',async()=>{
+    await loadGame(undefined,()=>phoneSize(390,780));
+    const seed=await page(`(() => {
+      const codec=makePositionSeeds(makeMinesEngine().adj);
+      return codec.encode(codec.create(30,10,'21'+'0'.repeat(28)+'22'+'0'.repeat(265)+'120'));
+    })()`);
+    await loadGame(seed,()=>phoneSize(390,780));
+    await setup();
+    await page(`window.noteCell=i=>q('board').querySelector('[data-cell="'+i+'"]');
+      const pen=s=>q('markFlower').querySelector('[data-ink="'+s+'"]');
+      const mark=(first)=>['x','s','o','/'].forEach((s,i)=>{pen(s).click();noteCell(first+i).click();});
+      q('markMenu').click();pen('+').click();mark(32);
+      for(let rank=2;rank<99;rank++) pen('+').click();
+      mark(36);q('markMenu').click();noteCell(32).scrollIntoView({block:'center'});`);
+    const badges=()=>page(`(() => {
+      const boardInk=q('board').querySelector('.board-ink');
+      boardInk.style.pointerEvents='all';
+      try {
+        return Array.from({length:8},(_,i)=>{
+          const cell=noteCell(32+i), badge=cell.querySelector('.ink-rank');
+          const c=cell.getBoundingClientRect(), b=badge.getBoundingClientRect();
+          badge.style.pointerEvents='auto';
+          const onTop=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2)===badge;
+          badge.style.removeProperty('pointer-events');
+          const backdrop=getComputedStyle(badge).backgroundColor===getComputedStyle(cell).backgroundColor;
+          const inCorner=b.right<=c.right && b.right>=c.right-2 && b.bottom<=c.bottom && b.bottom>=c.bottom-2
+            && b.left>=c.left && b.top>=c.top;
+          return [badge.textContent,onTop,backdrop,inCorner];
+        });
+      } finally {boardInk.style.removeProperty('pointer-events');}
+    })()`);
+    const expected=Array.from({length:8},(_,i)=>[i<4?'2':'99',true,true,true]);
+    assert.deepEqual(await badges(),expected,'默认大小的角标独立显示');
+    for(let i=0;i<8;i++) await send('Input.dispatchKeyEvent',{type:'keyDown',key:'-',code:'Minus'});
+    await until(()=>page('cellBox(32).width<=12'),'棋格未缩到最小');
+    await page('noteCell(32).focus(); noteCell(32).scrollIntoView({block:"center"});');
+    await frame();
+    assert.equal(await page('noteCell(32).matches(":focus-visible")'),true);
+    assert.deepEqual(await badges(),expected,'缩小并聚焦棋格后，角标仍在笔画上方并完整落在棋格内');
+  });
+
   await t.test('缩放后鼠标拖旗照常，拖动未开格平移棋盘且不触发点按',async()=>{
     await loadGame(await flagSeed(),()=>size(960,720));
     await setup();

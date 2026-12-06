@@ -51,20 +51,20 @@ function makeBoardOverlays({$,contour,inkTrails,inkPath}) {
       const lines=new Map();
       for(const [i,{symbol,level}] of ink) {
         if(symbol==='x') {
-          const [x,y]=center(i), r=tile*(color==='blue'?.29:.36);
+          const [x,cy]=center(i);
+          const ranked=color==='blue' && level>1;
+          const y=ranked?cy-height*.17:cy;
+          const r=tile*(ranked?.20:color==='blue'?.29:.36);
           draw(color,`M${x-r},${y-r}L${x+r},${y+r}M${x-r},${y+r}L${x+r},${y-r}`,weight);
-        } else if(symbol==='/' || symbol==='//') {
-          const group=symbol==='/'?0:level;
-          if(!lines.has(group)) lines.set(group,[]);
-          lines.get(group).push(i);
+        } else if(symbol==='/') {
+          if(!lines.has(level)) lines.set(level,[]);
+          lines.get(level).push(i);
         }
       }
-      for(const [rank,cells] of lines) for(const {cells:trail,closed} of inkTrails(cells,w)) {
+      for(const cells of lines.values()) for(const {cells:trail,closed} of inkTrails(cells,w)) {
         const points=trail.map(center);
-        const overlaps=color==='blue' && !rank && trail.some(i=>visibleRed.get(i)?.symbol==='/');
-        for(const shift of rank?[-tile*.09,tile*.09]:[overlaps?tile*.13:0]) {
-          draw(color,inkPath(points,tile,shift,closed),weight*(rank?.78:1));
-        }
+        const overlaps=color==='blue' && trail.some(i=>visibleRed.get(i)?.symbol==='/');
+        draw(color,inkPath(points,tile,overlaps?tile*.13:0,closed),weight);
       }
     }
     inkDrawing.setAttribute('viewBox',`0 0 ${width} ${boardHeight}`);

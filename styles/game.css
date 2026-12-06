@@ -15,9 +15,7 @@
   .board-head:not(:has(#editTools:not([hidden]))) .board-title strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .board-head:not(:has(#editTools:not([hidden]))) > :not(.board-title) { flex-shrink: 0; }
 }
-
 .layout { --stage: max(240px, calc(100dvh - 352px)); } /* 棋盘区固定为这个高度，留出底栏，使提交按钮在一屏内。 */
-.cell { position: relative; }
 .mark-history button { touch-action: none; }
 .mark-history .icon { pointer-events: none; }
 .board-proof { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; overflow: visible; pointer-events: none; fill: none; stroke-linecap: round; stroke-linejoin: round; }
@@ -39,9 +37,13 @@
 .board.writing-ink .cell.open { cursor: default; }
 .ink-glyph { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .cell > .ink-glyph { position: absolute; z-index: 2; top: 50%; left: 50%; width: 70%; height: 70%; transform: translate(-50%, -50%); color: #1753b2; }
-.ink-rank { color: #124baa; }
+.cell:focus-visible:has(> .ink-rank) { z-index: auto; }
+.cell > .ink-glyph:has(+ .ink-rank) { top: 33%; width: 48%; height: 48%; }
 .archived-note { position: absolute; z-index: 2; top: 1px; left: 25%; width: max(5px, calc(var(--tile) * .19)); transform: translateX(-50%); fill: none; stroke: #195c39; stroke-width: 1.7; stroke-linecap: round; pointer-events: none; }
-.ink-rank { position: absolute; right: 2px; bottom: 2px; font: 700 .59em/1 system-ui,sans-serif; pointer-events: none; }
+.ink-rank {
+  position: absolute; z-index: 3; right: 0; bottom: 0; padding: 0 .1em; border-radius: .25em 0 0 0; pointer-events: none;
+  color: #124baa; background-color: inherit; font: 700 clamp(6px, calc(var(--tile) * .24), 11px)/.85 system-ui,sans-serif;
+}
 .mark-history { display: flex; gap: 3px; }
 .is-inactive { visibility: hidden; pointer-events: none; }
 .reason-status { padding: 8px 0; }
@@ -108,7 +110,6 @@ aside .proof-pane {
   background: conic-gradient(var(--hold-ink, #275ed4) var(--hold-progress, 0deg), var(--hold-track, #c0d1f5) 0);
   mask: radial-gradient(farthest-side, transparent calc(100% - 4px), black calc(100% - 3px));
 }
-
 main {
   display: flex;
   flex-direction: column;
@@ -143,7 +144,6 @@ h1 .game-emblem { display: block; flex: none; width: 27px; height: 27px; color: 
 }
 .header-tools > .icon-button { background: transparent; border-color: transparent; }
 .header-tools > .icon-button[aria-pressed="true"] { color: var(--action-hover); }
-
 .primary { background: var(--action); border-color: var(--action); }
 .primary:hover:not(:disabled) { background: var(--action-hover); border-color: var(--action-hover); }
 .setup-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 9px 18px; padding: 12px 0; margin-bottom: 18px; border-top: 1px solid var(--line); }
@@ -232,7 +232,7 @@ input, select { background: #fcfcfe; }
 .board:not(.selecting) .axis > .icon { visibility: hidden; }
 .board.selecting .axis:not(:disabled) { color: #6232a0; background: #eee4fa; }
 .board.selecting .axis:not(:disabled):is(:hover,:focus-visible) { background: #e2d0f6; }
-.cell { --press: 1; border-radius: 0; font-size: max(min(14px, calc(var(--tile) * .6)), calc(var(--tile) * .375)); font-weight: 700; }
+.cell { position: relative; --press: 1; border-radius: 0; font-size: max(min(14px, calc(var(--tile) * .6)), calc(var(--tile) * .375)); font-weight: 700; }
 .cell, .drag-flag { --cell-icon-size: calc(var(--tile) * .375); }
 .cell .icon { width: min(80%, var(--cell-icon-size)); height: min(80%, var(--cell-icon-size)); }
 .cell.covered { background: var(--tile-covered); border: 0; }

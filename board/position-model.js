@@ -1,6 +1,7 @@
 // 局面数据、棋局历史和旗标操作可独立于页面使用。
 function makeGameModel({engine,seeds,makeMarkHistory,makeSelectionHistory}) {
   const noteColors=['red','blue','archivedBlue'];
+  const oldBlueSymbols=new Map([['v','x'],['ʌ','o'],['e','s'],['//','/']]);
 
   function positionGame({board,visible=engine.opening(board),flags=[],notes=[],numbers=false},p={}) {
     const opened=visible.filter(n=>n>=0).length;
@@ -8,7 +9,8 @@ function makeGameModel({engine,seeds,makeMarkHistory,makeSelectionHistory}) {
     for (const [i,color] of noteColors.entries()) {
       for(const [cell,mark] of notes[i]??[]) {
         if(color!=='red' && history.layers.red.has(cell)) continue;
-        history.layers[color].set(cell,color==='red' && mark.symbol==='s'?{...mark,symbol:'/'}:mark);
+        const symbol=color==='blue'?oldBlueSymbols.get(mark.symbol):color==='red' && mark.symbol==='s'?'/':undefined;
+        history.layers[color].set(cell,symbol?{...mark,symbol}:mark);
       }
     }
     return {board,original:board,originalVisible:visible,originalFlags:[...flags],p:{...p,w:board.w,h:board.h,mines:board.mines},

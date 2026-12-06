@@ -27,6 +27,15 @@ test('回合提交准备保持原旗标和确认状态，应用开格后才更�
   assert.deepEqual(game.flags,new Set());
 });
 
+test('载入旧笔记时保留层号并转换为共用符号',()=>{
+  const position=seeds.create(3,2,'100000');
+  position.notes[1]=['v','ʌ','e','//'].map((symbol,cell)=>[cell,{symbol,level:cell+2}]);
+  const game=gameModel.positionGame(position);
+  const expected=['x','o','s','/'].map((symbol,cell)=>[cell,{symbol,level:cell+2}]);
+  assert.deepEqual([...game.notes.layers.blue],expected);
+  assert.deepEqual(gameModel.copyPosition(game).notes[1],expected);
+});
+
 test('数字草稿调整尺寸时重映射数字和标记，原棋局保留',()=>{
   const editor=makeEditorModel({engine,seeds,gameModel});
   const game=gameModel.positionGame(seeds.numbers(3,2,2,'.1..2.',[3]));
@@ -47,7 +56,7 @@ test('数字草稿调整尺寸时重映射数字和标记，原棋局保留',()=
 
 test('游戏加红标、清除同格的蓝绿标和确认进度一起撤销重做',()=>{
   const notes=makeMarkHistory();
-  const green={symbol:'o',level:0}, blue={symbol:'//',level:4};
+  const green={symbol:'o',level:0}, blue={symbol:'/',level:4};
   notes.edit('archivedBlue',[[0,green],[1,green]]);
   notes.edit('blue',[[0,blue],[1,blue]]);
   const batch=makeManualBatch(['mine','safe'],new Set(),engine.confirmationTargets,notes);
@@ -71,7 +80,7 @@ test('游戏加红标、清除同格的蓝绿标和确认进度一起撤销重�
 
 test('编辑器单格红标和整笔红标分别与同格蓝绿标一起撤销重做',()=>{
   const notes=makeMarkHistory();
-  const blue={symbol:'v',level:3}, green={symbol:'/',level:0};
+  const blue={symbol:'x',level:3}, green={symbol:'/',level:0};
   const mine={symbol:'x',level:0}, safe={symbol:'/',level:0};
   notes.edit('blue',[[0,blue],[1,blue],[2,blue]]);
   notes.edit('archivedBlue',[[0,green],[1,green],[2,green]]);
@@ -100,7 +109,7 @@ test('编辑器单格红标和整笔红标分别与同格蓝绿标一起撤销�
 
 test('提交回合后，剩余笔记的撤销重做不会恢复已确认格的旧蓝绿标',()=>{
   const game=gameModel.positionGame(seeds.create(3,2,'100000'));
-  const green={symbol:'o',level:0}, blue={symbol:'v',level:3};
+  const green={symbol:'o',level:0}, blue={symbol:'x',level:3};
   game.notes.edit('archivedBlue',[[0,green],[2,green]]);
   game.notes.edit('blue',[[0,blue],[2,blue]]);
   game.manual=makeManualBatch(['mine','both','both','both','both','both'],game.flags,engine.confirmationTargets,game.notes);

@@ -1,10 +1,11 @@
 // 将画笔的指针和按键交互转成标记操作，并同步工具状态。
 function makeBoardInput({$,icon,inkGlyph,say,canAct,getGame,changed,confirmationChanged,sound,menu,closeReason}) {
   const flower=$('markFlower'), launcher=$('markMenu');
-  const rows=[[['x','拟定为雷'],['o','拟推为雷'],['v','拟定为雷'],['ʌ','拟推为雷'],['+','提高层级']],
-    [['s','拟定安全'],['/','拟推安全'],['e','拟定安全'],['//','拟推安全'],['−','降低层级']]];
-  const advanced=s=>['v','ʌ','e','//'].includes(s), buttons=new Map();
-  let selected='',level=2,hold,suppress,stroke,red=false;
+  const rows=[[['x','拟定为雷'],['o','拟推为雷'],['+','提高层级']],
+    [['s','拟定安全'],['/','拟推安全'],['−','降低层级']]];
+  const buttons=new Map();
+  let selected='',level=1,hold,suppress,stroke,red=false;
+  const levelForMark=()=>red || level===1?0:level;
   const color=()=>red?'red':'blue';
   const markSound=(pen,adding)=>pen==='red'?(adding?'red':'redErase'):(adding?'ink':'erase');
   const canMarkCell=(game,i,pen)=>game.visible[i]<0 && (pen==='red' || !game.manual?.marked.has(i));
@@ -21,14 +22,15 @@ function makeBoardInput({$,icon,inkGlyph,say,canAct,getGame,changed,confirmation
   }
   function refresh() {
     for(const [symbol,{button,label}] of buttons) {
-      const rank=advanced(symbol)?level:0;
-      button.innerHTML=`${inkGlyph(symbol)||symbol}${rank>2?`<sub>${rank}</sub>`:''}`;
+      const pen=symbol!=='+' && symbol!=='−';
+      const rank=pen?levelForMark():0;
+      button.innerHTML=`${inkGlyph(symbol)||symbol}${rank?`<sub aria-hidden="true">${rank}</sub>`:''}`;
       button.title=rank?`第 ${rank} 层：${label}`:(red && redLabels[symbol] || label);
       if(symbol==='+') button.title=`${label}（长按取交集）`;
-      if(symbol==='−') button.title+=level===2?'（长按清除第二层拟推）':'（长按清除最高层拟推）';
+      if(symbol==='−') button.title+=level<=2?'（长按清除第二层拟推）':'（长按清除最高层拟推）';
       button.ariaLabel=button.title;
       button.hidden=red && !redLabels[symbol];
-      if(!['+','−','cursor'].includes(symbol)) button.setAttribute('aria-pressed',String(selected===symbol));
+      if(pen) button.setAttribute('aria-pressed',String(selected===symbol));
     }
     $('board').classList.toggle('writing-ink',!!selected);
     history();
@@ -80,7 +82,7 @@ function makeBoardInput({$,icon,inkGlyph,say,canAct,getGame,changed,confirmation
     const activate=()=>{
       if(!canAct()) return;
       endStroke();
-      if(symbol==='+' || symbol==='−') {level=Math.min(99,Math.max(2,level+(symbol==='+'?1:-1)));say(`拟定层级 ${level}`);}
+      if(symbol==='+' || symbol==='−') {level=Math.min(99,Math.max(1,level+(symbol==='+'?1:-1)));say(`蓝笔层级 ${level}`);}
       else {
         selected=selected===symbol?'':symbol;
         say(selected?button.title:'已取消记号工具。');
@@ -97,9 +99,9 @@ function makeBoardInput({$,icon,inkGlyph,say,canAct,getGame,changed,confirmation
     },activate);
     else if(symbol==='−') bindHold(button,()=>{
       endStroke();
-      const cleared=getGame().notes.clearDeductions(level===2?level:undefined);
+      const cleared=getGame().notes.clearDeductions(level<=2?2:undefined);
       if(cleared) changed([],'erase'); else sound('click');
-      const rank=level===2?'第二层':'最高层';
+      const rank=level<=2?'第二层':'最高层';
       say(cleared?`已清除${rank}拟推标记。`:`没有可清除的${rank}拟推标记。`);
       history();
     },activate);
@@ -126,8 +128,8 @@ function makeBoardInput({$,icon,inkGlyph,say,canAct,getGame,changed,confirmation
       const g=getGame(), notes=g.notes;
       if(!canMarkCell(g,i,color())) {sound('click');return true;}
       g.focus=i;
-      const existing=notes.layers[color()].get(i), levelForMark=advanced(selected)?level:0;
-      const mark=erase || existing?.symbol===selected && existing?.level===levelForMark?undefined:{symbol:selected,level:levelForMark};
+      const existing=notes.layers[color()].get(i), rank=levelForMark();
+      const mark=erase || existing?.symbol===selected && existing?.level===rank?undefined:{symbol:selected,level:rank};
       if(notes.edit(color(),[[i,mark]])) changed([i],markSound(color(),!!mark));
       else sound('click');
       history();
@@ -139,7 +141,7 @@ function makeBoardInput({$,icon,inkGlyph,say,canAct,getGame,changed,confirmation
     endStroke();
     const game=getGame();
     game.focus=i;
-    stroke={game,color:color(),mark:{symbol:selected,level:advanced(selected)?level:0}};
+    stroke={game,color:color(),mark:{symbol:selected,level:levelForMark()}};
     return true;
   }
   function drawStroke(cells) {
@@ -170,7 +172,7 @@ function makeBoardInput({$,icon,inkGlyph,say,canAct,getGame,changed,confirmation
   historyButton('redoMark','redo');
   refresh();
   function reset(editing) {
-    red=editing;level=2;
+    red=editing;level=1;
     flower.toggleAttribute('data-red-pen',red);
     launcher.toggleAttribute('data-red-pen',red);
     const label=red?'红色记号':'蓝色记号';

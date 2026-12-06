@@ -150,7 +150,7 @@ function makeBoardView({$,format,icon,element,feedback,overlays,inkGlyph,selectB
       const archived=n<0?game.notes.layers.archivedBlue.get(i):undefined;
       if(blue) {
         if(blue.symbol!=='x') body+=inkGlyph(blue.symbol);
-        if(blue.level>2) body+=`<sub class="ink-rank">${blue.level}</sub>`;
+        if(blue.level>1) body+=`<sub class="ink-rank" aria-hidden="true">${blue.level}</sub>`;
       }
       if(archived) body+=`<svg class="archived-note" viewBox="0 0 12 12" aria-hidden="true">${archived.symbol==='o'?'<circle cx="6" cy="6" r="4"/>':'<path d="M2 10L10 2"/>'}</svg>`;
       if (b.classList.contains('proof-preview')) marks.push('proof-preview');

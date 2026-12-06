@@ -4,11 +4,11 @@ const {engine,positionSeeds,manualStepAction,makeMarkHistory,makeManualBatch,ink
 
 test('clear blue removes the ordinary layer first and the archive on a separate action', () => {
   const h=makeMarkHistory();
-  const x={symbol:'x',level:0}, v={symbol:'v',level:2};
+  const x={symbol:'x',level:0}, layeredX={symbol:'x',level:2};
   h.edit('red',[[1,x]]);
   h.edit('blue',[[0,x]]);
   h.archiveBlue();
-  h.edit('blue',[[0,v]]);
+  h.edit('blue',[[0,layeredX]]);
   assert.equal(h.clearBlue(),true);
   assert.equal(h.layers.blue.size,0);
   assert.equal(h.layers.archivedBlue.size,1);
@@ -17,7 +17,7 @@ test('clear blue removes the ordinary layer first and the archive on a separate 
   assert.equal(h.clearBlue(),false);
   assert.equal(h.layers.red.size,1);
   h.undo(); assert.equal(h.layers.archivedBlue.size,1);
-  h.undo(); assert.equal(h.layers.blue.get(0),v);
+  h.undo(); assert.equal(h.layers.blue.get(0),layeredX);
   h.redo(); assert.equal(h.layers.blue.size,0);
   h.redo(); assert.equal(h.layers.archivedBlue.size,0);
 });
@@ -25,7 +25,7 @@ test('clear blue removes the ordinary layer first and the archive on a separate 
 
 test('clearing second-level deductions preserves assumptions and other layers', () => {
   const h=makeMarkHistory();
-  const original=[['v',2],['e',2],['ʌ',2],['//',2],['ʌ',3],['//',4],['/',0]]
+  const original=[['x',2],['s',2],['o',2],['/',2],['o',3],['/',4],['/',0]]
     .map(([symbol,level],i)=>[i,{symbol,level}]);
   h.edit('blue',original);
   assert.equal(h.clearDeductions(2),true);
@@ -38,22 +38,22 @@ test('clearing second-level deductions preserves assumptions and other layers', 
 
 test('a blue stroke writes, overwrites or erases each visited cell in one history entry', () => {
   const h=makeMarkHistory();
-  const x={symbol:'x',level:0}, v={symbol:'v',level:3};
+  const x={symbol:'x',level:0}, layeredX={symbol:'x',level:3};
   h.edit('red',[[3,x]]);
   h.edit('blue',[[1,x]]);
-  const paint=h.stroke('blue',0,v);
+  const paint=h.stroke('blue',0,layeredX);
   assert.equal(paint.visit(0),true);
   assert.equal(paint.visit(1),true);
   assert.equal(paint.visit(3),false);
   assert.equal(paint.visit(0),false);
-  assert.equal(h.layers.blue.get(1),v);
+  assert.equal(h.layers.blue.get(1),layeredX);
   assert.equal(paint.finish(),true);
   assert.equal(paint.visit(2),false);
   h.undo(); assert.deepEqual([...h.layers.blue],[[1,x]]);
   h.redo(); assert.equal(h.layers.blue.size,2);
 
   h.edit('blue',[[2,x]]);
-  const erase=h.stroke('blue',1,{...v});
+  const erase=h.stroke('blue',1,{...layeredX});
   for(const cell of [1,2,0,2]) erase.visit(cell);
   erase.finish();
   assert.equal(h.layers.blue.size,0);

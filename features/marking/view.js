@@ -115,9 +115,6 @@ const inkShapes=new Map([
   ['x','<path d="M4 4L20 20M20 4L4 20"/>'],
   ['o','<circle cx="12" cy="12" r="10"/>'],
   ['s','<path d="M20 5C17 1 6 1 5 7C4 12 20 11 20 17C19 23 8 23 4 19"/>'],
-  ['e','<path d="M3 12H21C21 6 17 2 12 2C7 2 3 6 3 12C3 18 7 22 13 22C16 22 18 21 20 19"/>'],
-  ['v','<path d="M3 3L11 20Q12 22 13 20L21 3"/>'],
-  ['ʌ','<path d="M3 21L11 4Q12 2 13 4L21 21"/>'],
 ]);
 function inkGlyph(symbol) {
   const shape=inkShapes.get(symbol);

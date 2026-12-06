@@ -150,7 +150,7 @@ test('Base92 note records preserve every mark across radix boundaries', () => {
 
 test('numeric Base92 seeds preserve public digits, flags and covered red notes, and omit blue notes', () => {
   const draft=positionSeeds.numbers(4,3,5,'.0123.45678.',[0,5]);
-  const position={...draft,flags:new Set(draft.flags),notes:{layers:{red:new Map([[2,{symbol:'x',level:0}],[9,{symbol:'s',level:0}],[11,{symbol:'s',level:0}]]),blue:new Map([[3,{symbol:'v',level:2}],[10,{symbol:'//',level:99}]])}}};
+  const position={...draft,flags:new Set(draft.flags),notes:{layers:{red:new Map([[2,{symbol:'x',level:0}],[9,{symbol:'s',level:0}],[11,{symbol:'s',level:0}]]),blue:new Map([[3,{symbol:'x',level:2}],[10,{symbol:'/',level:99}]])}}};
   const seed=positionSeeds.encode(position);
   assert.equal(seed,positionSeeds.encode(positionSeeds.numbers(4,3,5,'.0123.45678.',[0,5],[[11,1,0]])));
   assert.match(seed,/~~/);

@@ -122,7 +122,7 @@ function makeMarkHistory() {
       for(const [cell,mark] of layers.blue) {
         change.push(['blue',cell,mark,undefined]);
         if(!covered(cell)) continue;
-        const symbol=['x','o','v','ʌ'].includes(mark.symbol)?'o':['s','/','e','//'].includes(mark.symbol)?'/':null;
+        const symbol=['x','o'].includes(mark.symbol)?'o':['s','/'].includes(mark.symbol)?'/':null;
         if(!symbol) continue;
         const before=layers.archivedBlue.get(cell);
         if(!initialize && !before) continue;
@@ -137,7 +137,7 @@ function makeMarkHistory() {
     clearDeductions(level) {
       const advanced=[...layers.blue].filter(([,m])=>m.level>1);
       const rank=level??advanced.reduce((n,[,m])=>Math.max(n,m.level),0);
-      return edit('blue',advanced.filter(([,m])=>m.level===rank && ['ʌ','//'].includes(m.symbol)).map(([i])=>[i]));
+      return edit('blue',advanced.filter(([,m])=>m.level===rank && ['o','/'].includes(m.symbol)).map(([i])=>[i]));
     },
     get canUndo() {return !!past.length;}, get canRedo() {return !!future.length;},
     undo(onChange) {return move(past,future,true,onChange);},

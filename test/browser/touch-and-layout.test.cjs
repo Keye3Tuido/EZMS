@@ -62,7 +62,8 @@ test("浏览器实测（1/12）：touch-and-layout",{skip,timeout:150000},t=>wit
         for(const [symbol,id] of [['+','archiveMark'],['−','eraseDeduction']]) {
           q('markFlower').querySelector('[data-ink="'+symbol+'"]').id=id;
         }
-        q('markFlower').querySelector('[data-ink="ʌ"]').click();
+        q('archiveMark').click();
+        q('markFlower').querySelector('[data-ink="o"]').click();
         q('board').querySelector('[data-cell="1"]').click()`);
       await waitForHits(['eraseDeduction','archiveMark','markMenu'],'画笔长按按钮可点击');
       assert.equal(await page('inkState().blue'),true);
@@ -75,6 +76,36 @@ test("浏览器实测（1/12）：touch-and-layout",{skip,timeout:150000},t=>wit
       await send('Network.setUserAgentOverride',{userAgent:''});
       await send('Emulation.setTouchEmulationEnabled',{enabled:false});
     }
+  });
+
+  await t.test('四个蓝笔共用符号，用加减号切层并按原层级撤销和恢复',async()=>{
+    await loadGame('>#ii',()=>size(390,780));
+    await page(`window.pen=s=>q('markFlower').querySelector('[data-ink="'+s+'"]');
+      window.notesCell=i=>q('board').querySelector('[data-cell="'+i+'"]');
+      window.glyph=e=>e.querySelector('.ink-glyph')?.innerHTML??null;
+      q('markMenu').click()`);
+    assert.deepEqual(await page("[...q('markFlower').querySelectorAll('[data-ink]:not([hidden])')].map(b=>b.dataset.ink)"),['x','o','+','s','/','−']);
+    const first=await page(`(() => {
+      const symbols=['x','o','s','/'];
+      for(const [offset,symbol] of symbols.entries()) {pen(symbol).click();notesCell(4+offset).click();}
+      return symbols.map((symbol,i)=>[glyph(pen(symbol)),glyph(notesCell(4+i)),pen(symbol).querySelector('sub')?.textContent??null]);
+    })()`);
+    assert.ok(first.every(([,,rank])=>rank===null));
+    const second=await page(`(() => {
+      pen('+').click();
+      const symbols=['x','o','s','/'];
+      for(const [offset,symbol] of symbols.entries()) {pen(symbol).click();notesCell(4+offset).click();}
+      return symbols.map((symbol,i)=>[glyph(pen(symbol)),glyph(notesCell(4+i)),pen(symbol).querySelector('sub')?.textContent,
+        notesCell(4+i).querySelector('.ink-rank')?.textContent]);
+    })()`);
+    assert.deepEqual(second,first.map(([button,cell])=>[button,cell,'2','2']));
+    assert.equal(await page("q('board').querySelectorAll('.board-ink .blue').length"),2,'二层叉和斜杠各绘制一条路径');
+    await page("q('undoMark').click()");
+    assert.doesNotMatch(await page('notesCell(7).ariaLabel'),/2 层/);
+    await page("q('redoMark').click();pen('+').click()");
+    assert.deepEqual(await page("[pen('/').querySelector('sub').textContent,pen('/').getAttribute('aria-pressed'),notesCell(7).querySelector('.ink-rank').textContent]"),['3','true','2']);
+    await page("notesCell(7).click();pen('−').click();pen('−').click();pen('−').click()");
+    assert.deepEqual(await page("[pen('/').querySelector('sub')===null,notesCell(7).querySelector('.ink-rank').textContent]"),[true,'3']);
   });
 
   await t.test('完整显示的普通棋盘支持触屏直接拖旗',async()=>{

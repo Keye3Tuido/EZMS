@@ -113,33 +113,33 @@
               <thead><tr><th scope="col">层级</th><th scope="col">拟定为雷</th><th scope="col">拟推为雷</th><th scope="col">拟定安全</th><th scope="col">拟推安全</th></tr></thead>
               <tbody>
                 <tr><th scope="row">第一层</th><td><code>x</code></td><td><code>o</code></td><td><code>s</code></td><td><code>/</code></td></tr>
-                <tr><th scope="row">第二层</th><td><code>v</code></td><td><code>ʌ</code></td><td><code>e</code></td><td><code>//</code></td></tr>
-                <tr><th scope="row">第三层</th><td><code>v<sub>3</sub></code></td><td><code>ʌ<sub>3</sub></code></td><td><code>e<sub>3</sub></code></td><td><code>//<sub>3</sub></code></td></tr>
+                <tr><th scope="row">第二层</th><td><code>x<sub>2</sub></code></td><td><code>o<sub>2</sub></code></td><td><code>s<sub>2</sub></code></td><td><code>/<sub>2</sub></code></td></tr>
+                <tr><th scope="row">第三层</th><td><code>x<sub>3</sub></code></td><td><code>o<sub>3</sub></code></td><td><code>s<sub>3</sub></code></td><td><code>/<sub>3</sub></code></td></tr>
               </tbody>
             </table>
           </div>
-          <p>第二层是在第一层的假设上再加一层，第三层是在第二层上继续加一层。安全拟推在棋盘上画成蓝色单线或双线，表里用 / 和 // 表示。第二层记号可以直接选用。短按 <kbd>+</kbd>、<kbd>−</kbd> 调整新写入的高层记号，棋盘上已有的记号保留原层级。第三层及以上用下标显示层数。</p>
+          <p>第二层是在第一层的假设上再加一层，第三层是在第二层上继续加一层。短按 <kbd>+</kbd>、<kbd>−</kbd> 切换当前层级。四个记号在各层沿用同一套符号，第二层起在按钮和棋格右下角显示层号。切层后，棋盘上已有的记号保留原来的层级。</p>
           <h3>实战一 · 把被否定的第二层假设改记为第一层拟推</h3>
           <p>在游戏页点「导入种子」，输入 <code>&gt;#ii</code> 可打开动图里的棋局。第一行的 A1、B1、C1、D1 依次是 1、2、1、1。</p>
           <ol class="steps">
             <li><strong>第一层先假定 A2 是雷。</strong>选蓝笔菜单里的 <code>x</code>，点 A2。A1 的 1 已经凑齐，选 <code>/</code> 给 B2 记上拟推安全。</li>
-            <li><strong>第二层再假定 C2 安全。</strong>用 <code>e</code> 标 C2。D1 周围只剩 D2 能放雷，用 <code>ʌ</code> 标 D2 为拟推雷。这时 B1 周围的 A2、B2、C2 只凑出一颗雷，和 B1 的数字 2 矛盾。</li>
-            <li><strong>长按 <kbd>−</kbd>，把 C2 改记为第一层拟推雷。</strong>长按先擦掉 D2 的第二层拟推。在第一层假设下，C2 安全已经被否定，所以直接用 <code>o</code> 覆盖 C2 的 <code>e</code>。D1 的 1 也已凑齐，再用 <code>/</code> 把 D2 记成第一层拟推安全。</li>
+            <li><strong>第二层再假定 C2 安全。</strong>短按 <kbd>+</kbd>，用 <code>s<sub>2</sub></code> 标 C2。D1 周围只剩 D2 能放雷，用 <code>o<sub>2</sub></code> 标 D2 为拟推雷。这时 B1 周围的 A2、B2、C2 只凑出一颗雷，和 B1 的数字 2 矛盾。</li>
+            <li><strong>长按 <kbd>−</kbd>，把 C2 改记为第一层拟推雷。</strong>长按先擦掉 D2 的第二层拟推。在第一层假设下，C2 安全已经被否定，所以短按 <kbd>−</kbd> 回到第一层，再用 <code>o</code> 覆盖 C2 的 <code>s<sub>2</sub></code>。D1 的 1 也已凑齐，再用 <code>/</code> 把 D2 记成第一层拟推安全。</li>
           </ol>
           <figure class="guide-demo">
-            <a href="guide-media/notes.gif" target="_blank" rel="noopener" aria-label="在新标签页查看原图 · 分层标记与回退假设">
-              <img src="guide-media/notes.gif" width="676" height="564" loading="lazy" alt="真实棋盘上先假定 A2 是雷，再假定 C2 安全。核对 B1 发现矛盾，长按减号擦掉 D2 的第二层拟推，把 C2 改记为第一层拟推雷，再推出 D2 安全。">
+            <a href="guide-media/notes.gif?v=20261206-2" target="_blank" rel="noopener" aria-label="在新标签页查看原图 · 分层标记与回退假设">
+              <img src="guide-media/notes.gif?v=20261206-2" width="676" height="564" loading="lazy" alt="真实棋盘上先假定 A2 是雷，再假定 C2 安全。核对 B1 发现矛盾，长按减号擦掉 D2 的第二层拟推，把 C2 改记为第一层拟推雷，再推出 D2 安全。">
             </a>
             <figcaption>蓝笔开着时，先点符号，再点对应棋格。动图可点击查看原图。</figcaption>
           </figure>
-          <p class="callout">画笔设在第二层时，长按 <kbd>−</kbd> 清除第二层的拟推。设在更高层时，清除棋盘上最高层的拟推。拟定记号会保留。若第二层的拟定被否定，就用相反的第一层拟推覆盖它。原来拟定安全就改记 <code>o</code>，原来拟定为雷就改记 <code>/</code>。</p>
+          <p class="callout">画笔设在第一或第二层时，长按 <kbd>−</kbd> 清除第二层的拟推。设在更高层时，清除棋盘上最高层的拟推。拟定记号会保留。若第二层的拟定被否定，就用相反的第一层拟推覆盖它。原来拟定安全就改记 <code>o</code>，原来拟定为雷就改记 <code>/</code>。</p>
           <h3>实战二 · 用绿标保留两种假设的共同结论</h3>
           <p>还是用种子 <code>&gt;#ii</code> 的棋局。这次只看 A1 和 B1 两条线索。A1 的数字 1 告诉你 A2、B2 恰有一颗雷，B1 的数字 2 还多算了 C2。先假定 A2 是雷，推出 B2 安全和 C2 是雷，长按 <kbd>+</kbd> 把这一组记号存成绿标。再假定 A2 安全，推出 B2 是雷、C2 仍是雷。再长按 <kbd>+</kbd>，A2、B2 的绿标消失，C2 的绿色小圆圈留下。</p>
           <figure class="guide-demo">
-            <a href="guide-media/intersection.gif" target="_blank" rel="noopener" aria-label="在新标签页查看原图 · 比较两种假设并取交集">
-              <img src="guide-media/intersection.gif" width="676" height="564" loading="lazy" alt="真实棋盘上分别假定 A2 是雷和 A2 安全。每次完成一组推论后长按加号，最后只留下 C2 的绿色雷记号。">
+            <a href="guide-media/intersection.gif?v=20261206-2" target="_blank" rel="noopener" aria-label="在新标签页查看原图 · 比较两种假设并取交集">
+              <img src="guide-media/intersection.gif?v=20261206-2" width="676" height="564" loading="lazy" alt="真实棋盘上分别假定 A2 是雷和 A2 安全。每次完成一组推论后长按加号，最后只留下 C2 的绿色雷记号。">
             </a>
-            <figcaption>第二次取交集后，C2 保留绿色小圆圈。最后两次长按蓝笔，依次清除蓝标和绿标。</figcaption>
+            <figcaption>第二次取交集后，C2 保留绿色小圆圈。</figcaption>
           </figure>
           <div class="legend">
             <div><span class="tile mark-green" aria-hidden="true">○</span><p><strong>绿色小圆圈</strong><br>取交集保存的雷记号。</p></div>

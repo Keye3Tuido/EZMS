@@ -379,7 +379,7 @@ test('mark history keeps marks on other cells separate and treats clears as one 
   const h=makeMarkHistory();
   const mark=(symbol,level=0)=>({symbol,level});
   h.edit('red',[[4,mark('x')]]);
-  h.edit('blue',[[0,mark('v',3)],[1,mark('//',3)],[2,mark('ʌ',2)],[3,mark('ʌ',3)]]);
+  h.edit('blue',[[0,mark('x',3)],[1,mark('/',3)],[2,mark('o',2)],[3,mark('o',3)]]);
   h.clearDeductions();
   assert.deepEqual([...h.layers.blue.keys()],[0,2]);
   h.undo(); assert.equal(h.layers.blue.size,4);
@@ -390,13 +390,13 @@ test('mark history keeps marks on other cells separate and treats clears as one 
   h.undo(); assert.equal(h.layers.red.get(4).symbol,'x');
   h.edit('red',[[4]]); assert.equal(h.layers.red.size,0);
   h.undo(); assert.equal(h.layers.red.size,1);
-  assert.equal(h.layers.blue.get(0).symbol,'v');
+  assert.equal(h.layers.blue.get(0).symbol,'x');
 });
 
 
 test('blue archiving takes marks from all levels and makes one undoable change', () => {
   const h=makeMarkHistory();
-  const source=['x','o','s','/','v','ʌ','e','//'].map((symbol,i)=>[i,{symbol,level:i<4?0:i%2+2}]);
+  const source=['x','o','s','/','x','o','s','/'].map((symbol,i)=>[i,{symbol,level:i<4?0:i%2+2}]);
   h.edit('blue',source);
   assert.equal(h.archiveBlue(),'archived');
   assert.equal(h.layers.blue.size,0);
@@ -414,7 +414,7 @@ test('blue archiving takes marks from all levels and makes one undoable change',
 
 test('blue archiving can start with only an advanced mark', () => {
   const h=makeMarkHistory();
-  h.edit('blue',[[1,{symbol:'v',level:2}]]);
+  h.edit('blue',[[1,{symbol:'x',level:2}]]);
   assert.equal(h.archiveBlue(),'archived');
   assert.equal(h.layers.blue.size,0);
   assert.deepEqual([...h.layers.archivedBlue],[[1,{symbol:'o',level:0}]]);
@@ -429,7 +429,7 @@ test('blue archiving keeps matching marks, removes conflicts, and preserves othe
   h.edit('blue',[[0,mark('o')],[1,mark('x')],[2,mark('/')],[3,mark('/')]]);
   h.archiveBlue();
   const original=new Map(h.layers.archivedBlue);
-  h.edit('blue',[[0,mark('v',2)],[1,mark('//',3)],[2,mark('ʌ',4)],[4,mark('e',3)]]);
+  h.edit('blue',[[0,mark('x',2)],[1,mark('/',3)],[2,mark('o',4)],[4,mark('s',3)]]);
   assert.deepEqual(h.layers.archivedBlue,original);
   h.archiveBlue();
   assert.deepEqual(h.layers.archivedBlue,new Map([[0,mark('o')],[3,mark('/')]]));
