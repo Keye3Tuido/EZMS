@@ -57,7 +57,7 @@ test("浏览器实测（11/12）：tools-and-generation",{skip,timeout:150000},t
     })()`);
     // 持续搜索期间最优候选以只读方式显示在棋盘上，点「开局」后开始游玩。
     await until(()=>page("!document.getElementById('useCandidate').disabled || document.getElementById('status').dataset.tone==='error'"),'默认参数搜索未返回候选');
-    assert.equal(await page("document.getElementById('board').querySelectorAll('[data-cell]').length"),25);
+    assert.equal(await page("document.getElementById('board').querySelectorAll('[data-cell]').length"),36);
     await page("document.getElementById('useCandidate').click()");
     const {tone,text,cells}=await page(`(() => {
       const status=document.getElementById('status');
@@ -66,7 +66,7 @@ test("浏览器实测（11/12）：tools-and-generation",{skip,timeout:150000},t
     })()`);
     assert.deepEqual(await page('searchErrors'),[],'生成线程异常退出');
     assert.equal(tone,'success',text);
-    assert.equal(cells,25);
+    assert.equal(cells,36);
   });
 
 
@@ -154,7 +154,7 @@ test("浏览器实测（11/12）：tools-and-generation",{skip,timeout:150000},t
       window.sample=0;
       crypto.getRandomValues=values=>values.fill(sample);
       q('width').value=6;
-      q('height').value=5;
+      q('height').value=6;
       q('levelNormal').click();
     })()`);
     // 同一抽样值的线程总生成同一棋局，持续搜索不会替换候选。
@@ -175,28 +175,28 @@ test("浏览器实测（11/12）：tools-and-generation",{skip,timeout:150000},t
     assert.notEqual(third,first);
   });
 
-  await t.test('棋盘边长小于 5 时拒绝生成并聚焦对应输入',async()=>{
+  await t.test('棋盘边长小于 6 时拒绝生成并聚焦对应输入',async()=>{
     await page(`(() => {
       window.q=id=>document.getElementById(id);
-      q('width').value=4;q('height').value=5;
+      q('width').value=5;q('height').value=5;
     })()`);
     await page("q('generate').click()");
     await until(()=>page("q('status').dataset.tone==='error'"),'未提示尺寸下限');
-    assert.match(await page("q('status').textContent"),/宽度至少为 5。/);
+    assert.match(await page("q('status').textContent"),/宽度至少为 6。/);
     assert.equal(await page("document.activeElement===q('width')"),true,'应聚焦宽度输入');
-    await page("q('width').value=5;q('height').value=4;q('generate').click()");
-    await until(()=>page("q('status').textContent.includes('高度至少为 5。')"),'未提示高度下限');
+    await page("q('width').value=6;q('height').value=5;q('generate').click()");
+    await until(()=>page("q('status').textContent.includes('高度至少为 6。')"),'未提示高度下限');
     assert.equal(await page("document.activeElement===q('height')"),true,'应聚焦高度输入');
   });
 
-  await t.test('5×5 小棋盘连续生成互不相同',async()=>{
+  await t.test('6×6 最小棋盘连续生成互不相同',async()=>{
     await page(`(() => {
       window.q=id=>document.getElementById(id);
       Object.defineProperty(navigator,'hardwareConcurrency',{value:2});
       window.sample=0;
       crypto.getRandomValues=values=>values.fill(sample);
-      q('width').value=5;
-      q('height').value=5;
+      q('width').value=6;
+      q('height').value=6;
       q('levelNormal').click();
     })()`);
     const generate=async value=>{

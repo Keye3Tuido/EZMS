@@ -35,7 +35,7 @@ function makeGenerationFlow({$,engine,readDimensions,getGame,isAuto,isProofVisib
 
   function readSettings() {
     // 生成棋局的边长下限：更小的棋盘无法稳定构造需要推理且互不重复的局面。
-    const {w,h}=readDimensions('width','height',5);
+    const {w,h}=readDimensions('width','height',6);
     const level=$('settings').querySelector('input[name="level"]:checked')?.value??'normal';
     return {w,h,level};
   }

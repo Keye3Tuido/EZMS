@@ -3,8 +3,8 @@
 const generationMarkup = {
   'generation-settings': `
     <form id="settings" class="settings" autocomplete="off" novalidate aria-label="棋局设置">
-      <label>宽度<input id="width" type="number" min="5" value="5" required></label>
-      <label>高度<input id="height" type="number" min="5" value="5" required></label>
+      <label>宽度<input id="width" type="number" min="6" value="6" required></label>
+      <label>高度<input id="height" type="number" min="6" value="6" required></label>
       <div class="form-actions"><button id="generate" class="primary" type="submit">生成棋局</button><button id="cancel" type="button" class="is-inactive" aria-hidden="true" disabled>取消</button></div>
       <fieldset id="difficultyLevel" class="level-switch">
         <legend>难度</legend>

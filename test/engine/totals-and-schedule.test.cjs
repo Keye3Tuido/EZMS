@@ -64,7 +64,7 @@ test('单路和并行生成在辅助线程失效后仍保留原目标',async()=>
   const makePool=require('../../features/generation/worker-pool');
   const makeGenerationView=require('../../features/generation/view');
   const makeDimensionsReader=require('../../board/dimensions-input');
-  const p={w:5,h:5,level:'dense'};
+  const p={w:6,h:6,level:'dense'};
   for(const [hardwareConcurrency,failStartup] of [[2,false],[18,false],[18,true]]) {
     const launched=[], mounted=[], errors=[], elements=new Map();
     const values={width:p.w,height:p.h};
