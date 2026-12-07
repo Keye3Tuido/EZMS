@@ -19,6 +19,17 @@ function makeGenerationController({rank,scheduleFor,logicalCores,randomSeed,open
   }
 
   function start(p) {
+    // 普通档与网络档的会话目标线索数：每次生成在线索带上随机取一个，所有线程共用。
+    // 候选按与目标的距离比较，开局规模随会话散开；同一随机输入仍得到同一棋局。
+    // 网络档取构造带面积的 5%～11%。普通档不整体降难度：上限取实测可达的面积的 7.5%（至少 7），
+    // 目标最多比上限低一条线索。
+    if(p.level==='normal' || p.level==='network') {
+      const area=p.w*p.h, network=p.level==='network';
+      const hi=network ? Math.max(3,Math.round(area*.11)) : Math.max(7,Math.round(area*.075));
+      const lo=network ? Math.max(3,Math.round(area*.05)) : Math.max(5,hi-1);
+      const peak=lo+Math.floor(randomSeed()/4294967296*(hi-lo+1));
+      p={...p,variant:{peak}};
+    }
     const {target,compareCandidates}=rank(p);
     const schedule=scheduleFor(p,logicalCores());
     closestCandidate=undefined;

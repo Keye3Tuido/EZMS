@@ -174,4 +174,43 @@ test("浏览器实测（11/12）：tools-and-generation",{skip,timeout:150000},t
     assert.equal(second,first);
     assert.notEqual(third,first);
   });
+
+  await t.test('棋盘边长小于 5 时拒绝生成并聚焦对应输入',async()=>{
+    await page(`(() => {
+      window.q=id=>document.getElementById(id);
+      q('width').value=4;q('height').value=5;
+    })()`);
+    await page("q('generate').click()");
+    await until(()=>page("q('status').dataset.tone==='error'"),'未提示尺寸下限');
+    assert.match(await page("q('status').textContent"),/宽度至少为 5。/);
+    assert.equal(await page("document.activeElement===q('width')"),true,'应聚焦宽度输入');
+    await page("q('width').value=5;q('height').value=4;q('generate').click()");
+    await until(()=>page("q('status').textContent.includes('高度至少为 5。')"),'未提示高度下限');
+    assert.equal(await page("document.activeElement===q('height')"),true,'应聚焦高度输入');
+  });
+
+  await t.test('5×5 小棋盘连续生成互不相同',async()=>{
+    await page(`(() => {
+      window.q=id=>document.getElementById(id);
+      Object.defineProperty(navigator,'hardwareConcurrency',{value:2});
+      window.sample=0;
+      crypto.getRandomValues=values=>values.fill(sample);
+      q('width').value=5;
+      q('height').value=5;
+      q('levelNormal').click();
+    })()`);
+    const generate=async value=>{
+      await page(`window.sample=${value};q('generate').click()`);
+      await until(()=>page("!q('useCandidate').disabled"),'未显示候选');
+      await page("q('useCandidate').click()");
+      await until(()=>page(`!q('generate').disabled && q('status').dataset.tone==='success'`),'未开局已认证棋局');
+      const seed=await page("q('exportPosition').click();q('positionSeedText').value");
+      await page("q('closeSeedDialog').click()");
+      await until(()=>page("!q('seedDialog').open"),'未关闭种子窗口');
+      return seed;
+    };
+    const first=await generate(0), second=await generate(1);
+    assert.ok(first && second);
+    assert.notEqual(second,first);
+  });
 }));

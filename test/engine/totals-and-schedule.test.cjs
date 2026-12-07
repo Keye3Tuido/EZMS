@@ -167,6 +167,21 @@ test('五档难度按各轮代价的不同汇总比较候选',()=>{
 });
 
 
+test('普通与网络档按会话抽取的目标线索数比较候选，未抽取时保持原顺序',()=>{
+  // 均满足两档结构：单轮、只含 ±1、没有三数共盖格。
+  const report=clues=>({stepFacts:[{round:0,clues}],clues,advancedDensity:.1,averageClues:1.5});
+  const few=report(8), many=report(16);
+  const order=(level,p)=>[few,many].sort(engine.generationRanking({w:12,h:12,level,...p}).compareClosest);
+  // 会话目标为 8 时贴近 8 的候选优先，目标为 16 时反过来。
+  for(const level of ['normal','network']) {
+    assert.deepEqual(order(level,{variant:{peak:8}}),[few,many]);
+    assert.deepEqual(order(level,{variant:{peak:16}}),[many,few]);
+    // 未抽取目标时旧顺序不变：峰值与各轮难度更大的在前。
+    assert.deepEqual(order(level,{}),[many,few]);
+  }
+});
+
+
 test('认证报告记录单步推导牵涉的多集合数',()=>{
   // 用户反馈的 20×20 棋局含 8 组恰好三条数字共同覆盖的区域。
   const {board,visible,flags}=positionSeeds.decode("_%/U:wf8?bk(%}h@X3dTT?4R)[/62v{mRSsDs6Y>t]ww(xlFhzBE@6Eqw>8MT|p/I,aKK/iW2P!?+z'A=wTw=Rnr/hsoItHE;");

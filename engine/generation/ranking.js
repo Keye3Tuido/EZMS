@@ -29,6 +29,12 @@ function makeGenerationRanking(deps) {
     return !p.level || p.level==='normal' ? [1,Infinity] : [Infinity,1];
   }
 
+  // 普通档与网络档的会话目标线索数：页面每次生成抽取一个（见 features/generation/worker-pool.js），
+  // 候选按与目标的距离比较，开局规模随会话散开。未抽取时返回 undefined，沿用原比较顺序。
+  function levelPeakTarget(p) {
+    return p?.variant?.peak;
+  }
+
   function levelTargets({w,h,level}) {
     // 普通以外的四档把峰值目标设为棋盘上限，搜索持续改进候选，直到玩家开局。
     if(!level || level==='normal') return;
@@ -43,6 +49,7 @@ function makeGenerationRanking(deps) {
     const multi=target.multiPercent/100;
     const fits=report=>report.averageClues>=target.average && report.advancedDensity>=multi && report.clues>=target.peak;
     const exponents=p.level ? levelExponents(p) : null, scores=new WeakMap();
+    const sessionPeak=levelPeakTarget(p);
     const score=report=>{
       if(!scores.has(report)) {
         const a=assess(report.stepFacts);
@@ -51,7 +58,10 @@ function makeGenerationRanking(deps) {
         // 结构之后先比本档的含量：网络比峰值线索数，权解比加权线性步数，密排比单步多集合数，数推比整数推导步数；
         // 权解与数推档第三比峰值线索数，第四比最难一轮。标量形式按位进位：含量与峰值各占三位十进制，汇总值在 1e10 以下。
         const structure=structureScore(a,p.level), content=levelContent(a,p.level), tiebreak=levelTiebreak(a,p.level);
-        scores.set(report,{levels:[structure,content,tiebreak,...exponents.flatMap(q=>a.levels(q).slice().reverse())],
+        // 普通档与网络档的会话目标线索数（ranking 上方 levelPeakTarget）：贴近目标的候选优先，
+        // 开局规模随会话变化，不再都收敛到同一难度上限。未设目标时该层恒为 0，比较顺序与原来一致。
+        const near=sessionPeak==null?0:-Math.abs(a.peakClues-sessionPeak)/Math.max(1,sessionPeak);
+        scores.set(report,{levels:[structure,near,content,tiebreak,...exponents.flatMap(q=>a.levels(q).slice().reverse())],
           primary:((structure*1000+content)*1000+tiebreak)*1e10+a.at(exponents[0]),structure});
       }
       return scores.get(report);
