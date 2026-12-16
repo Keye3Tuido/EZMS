@@ -233,7 +233,7 @@
     prefetch:makeGamePrefetch({makePool:makeGenerationController,coreShards,pick:()=>pureMode.pick(),
       poolOptions:{rank:engine.generationRanking,scheduleFor:engine.generationSchedule,randomSeed,openWorker:openGameWorker,
         logicalCores:()=>Math.min(2,navigator.hardwareConcurrency||2)}}),
-    positionGame,verificationSummary,mount,getGame,round,boardView,ready,
+    positionGame,verificationSummary,mount,getGame,round,boardView,ready,busy:()=>gameRequests.busy || round.auto,
     countdown:(()=>{let running=0;return {run:s=>{running++;return new Promise(r=>setTimeout(r,s*1000)).finally(()=>{running--;});},get active(){return running>0;}};})()}) : undefined;
   if(pureMode) window.ezmsPure=pureMode.api;
   setInterval(time,250);

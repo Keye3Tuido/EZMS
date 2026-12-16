@@ -4,7 +4,7 @@
 // 开局后立刻在后台预生成下一局。本轮标齐后倒计时 3 秒再开格并插旗；通关后倒计时 10 秒换局。
 // 点格、提示、求解一格都走游戏本身的对局控制器；api 挂到 window 上，以后接入弹幕时直接调用。
 function makePureMode({prefetch,positionGame,verificationSummary,mount,getGame,round,boardView,countdown,ready,
-  random=Math.random,commitDelay=3000,nextDelay=10000}) {
+  busy=()=>false,random=Math.random,commitDelay=3000,nextDelay=10000,retryDelay=300}) {
   const levels=['normal','network','weighted','integer','dense'];
   const listeners=new Map();
   // phase：loading 首局未开局；playing 对局中；committing 标齐后倒计时并开格；won 通关后倒计时换局。
@@ -57,15 +57,18 @@ function makePureMode({prefetch,positionGame,verificationSummary,mount,getGame,r
   }
 
   // 标齐后倒计时，结束后调用游戏的开格并插旗；红标只会是正确的确认，局面不会再变，不设取消路径。
-  // 开格请求偶尔撞上正在进行的核对时稍后重试，避免本轮卡在已标齐的状态。
+  // 开格请求撞上正在进行的核对或失败时，隔 retryDelay 一直重试，直到开格成功、本轮不再标齐或换了局；
+  // 否则本轮停在已标齐的状态，所有操作都会返回 busy 而无法恢复。
   async function commit() {
     const id=current, g=getGame();
     phase='committing';
     emit('committing',{seconds:commitDelay/1000});
     await runCountdown(commitDelay,'commit');
-    for(let tries=0;tries<10 && id===current && getGame()===g;tries++) {
-      if(await round.commit(g) || !g.manual?.done) break;
-      await wait(300);
+    while(id===current && getGame()===g && g.manual?.done) {
+      let done=false;
+      try {done=await round.commit(g);} catch(error) {console.error(error);}
+      if(done) break;
+      await wait(retryDelay);
     }
     if(id===current && phase==='committing') phase='playing';
   }
@@ -86,11 +89,12 @@ function makePureMode({prefetch,positionGame,verificationSummary,mount,getGame,r
     if(type==='marked' && detail?.done && phase==='playing') void commit();
   }
 
-  // 操作前检查：首局未开局为 loading；倒计时、请求进行中、本轮已标齐或游戏暂不可操作为 busy。
+  // 操作前检查：首局未开局为 loading；倒计时、本模块或游戏的请求进行中、本轮已标齐或游戏暂不可操作为 busy。
+  // busy() 与 round.play 的拦截条件一致，避免点格被游戏丢弃却报告成功。
   function blocked(game) {
     const g=getGame();
     if(phase==='loading' || !g) return 'loading';
-    if(phase!=='playing' || countdown.active || pending || g.manual?.done || !ready()) return 'busy';
+    if(phase!=='playing' || countdown.active || pending || busy() || g.manual?.done || !ready()) return 'busy';
     if(game && g.state!=='playing') return 'busy';
     return undefined;
   }
@@ -107,13 +111,13 @@ function makePureMode({prefetch,positionGame,verificationSummary,mount,getGame,r
     return column<=w && row<=h ? (row-1)*w+column-1 : undefined;
   }
 
-  // 已打开的格（点数字会变成双击开格）和已插旗的格（点旗会拔旗）不接受。
+  // 已打开的格不接受（点数字会变成双击开格）。已插旗的格：flag 与手点相同，经 round.play 拔旗；open 不接受。
   function act(cell,marking) {
     try {
       const reason=blocked(true);
       if(reason) return {ok:false,reason};
       const g=getGame(), i=cellIndex(g,cell);
-      if(i===undefined || g.visible[i]>=0 || g.flags.has(i)) return {ok:false,reason:'invalid'};
+      if(i===undefined || g.visible[i]>=0 || g.flags.has(i) && !marking) return {ok:false,reason:'invalid'};
       round.play(i,marking);
       return {ok:true};
     } catch(error) {
@@ -153,7 +157,8 @@ function makePureMode({prefetch,positionGame,verificationSummary,mount,getGame,r
     const cell=[...move.safe??[],...mines].filter(i=>!g.manual?.marked?.has(i) && !g.flags.has(i)).sort((a,b)=>a-b)[0];
     if(cell===undefined) return {ok:false,reason:'busy'};
     await round.recordManual(g,[cell],mines.includes(cell)?'mine':'safe');
-    return {ok:true};
+    // 核对未完成或局面已变时游戏不会落标，此时报告 busy。
+    return getGame()===g && g.manual?.marked?.has(cell) ? {ok:true} : {ok:false,reason:'busy'};
   });
 
   function state() {
