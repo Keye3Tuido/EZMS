@@ -184,21 +184,31 @@ function makeInferenceCertificate() {
     const coefficients=w=>list.map(({rows})=>rows.reduce((s,i)=>s+w[i],0));
     const closeAt=Array.from({length:k},()=>[]);
     list.forEach((region,j)=>closeAt[Math.max(...region.rows)].push(j));
-    const w=new Int8Array(k);
+    // 各区域的系数和随线索权重增量维护，检查区域时不再逐条重加；搜索顺序与节点数不变。
+    const w=new Int8Array(k), sum=new Int32Array(list.length), regionsOf=Array.from({length:k},()=>[]);
+    list.forEach((region,j)=>{for(const i of region.rows) regionsOf[i].push(j);});
+    const setWeight=(i,x)=>{
+      const delta=x-w[i];
+      if(delta) for(const j of regionsOf[i]) sum[j]+=delta;
+      w[i]=x;
+    };
     const closed=j=>{
-      const c=list[j].rows.reduce((s,i)=>s+w[i],0);
+      const c=sum[j];
       return j===Q ? d[j]*c>=1 : d[j] ? d[j]*c>=0 : c===0;
     };
     let nodes=0, plain=false;
     (function search(i) {
       if(plain || ++nodes>cap) return;
       if(i===k) {plain=true;return;}
+      const closing=closeAt[i];
       for(const x of [0,1,-1]) {
-        w[i]=x;
-        if(closeAt[i].every(closed)) search(i+1);
+        setWeight(i,x);
+        let ok=true;
+        for(const j of closing) if(!closed(j)) {ok=false;break;}
+        if(ok) search(i+1);
         if(plain) return;
       }
-      w[i]=0;
+      setWeight(i,0);
     })(0);
     if(plain) return 0;
     const capped=nodes>cap;
