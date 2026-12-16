@@ -4,7 +4,7 @@ Status: maintained by cleararch. Sections 1-3 are regenerated from the code on e
 
 ## 1. Context
 
-52 rules assessed: info 18, pass 23, review 5, warn 6.
+52 rules assessed: info 18, pass 22, review 6, warn 6.
 
 ## 2. Results
 
@@ -22,7 +22,7 @@ Status: maintained by cleararch. Sections 1-3 are regenerated from the code on e
 | DEP-10 | auto | pass | no framework base classes or annotations inside |
 | DEP-11 | semantic | review | judged per change; see section 4 |
 | CMP-01 | semantic | review | judged per change; see section 4 |
-| CMP-02 | measure | info | 22 of 200 frequently co-changing file pairs cross component boundaries |
+| CMP-02 | measure | info | 21 of 200 frequently co-changing file pairs cross component boundaries |
 | CMP-03 | measure | info | no interface has 8 or more methods |
 | CMP-04 | measure | warn | release metadata: none |
 | CMP-05 | measure | info | 17 components; toward CCP (split by change) |
@@ -90,18 +90,18 @@ inner layers depend on abstractions or entities
 
 ### CMP-02
 
-22 of 200 frequently co-changing file pairs cross component boundaries
+21 of 200 frequently co-changing file pairs cross component boundaries
 
 ```json
 {
   "co_changing_pairs": 200,
-  "pairs_across_components": 22,
-  "pairs_within_components": 178,
+  "pairs_across_components": 21,
+  "pairs_within_components": 179,
   "window_days": 90
 }
 ```
+- features/game/controller.js + index.html: 9 commits together (100%)
 - board/view.js + index.html: 8 commits together (89%)
-- features/game/controller.js + index.html: 8 commits together (100%)
 - index.html + shell/feedback.js: 8 commits together (100%)
 - app.js + board/view.js: 6 commits together (67%)
 - features/generation/controller.js + index.html: 6 commits together (100%)
@@ -296,8 +296,8 @@ main holds 0 types and 55 branches
   "tests_using_internals": 0
 }
 ```
-- test/proof-panel/helpers.cjs: depends on 13 production files
 - test/engine/difficulty.test.cjs: depends on 12 production files
+- test/proof-panel/helpers.cjs: depends on 13 production files
 
 ### TST-05
 
@@ -385,13 +385,13 @@ change rate per component (boundaries belong between different rates)
     "engine-generation": 9,
     "engine-inference": 3,
     "features-editor": 2,
-    "features-game": 16,
+    "features-game": 17,
     "features-generation": 7,
     "features-marking": 6,
     "features-proof": 14,
     "features-seed": 1,
     "features-selection": 4,
-    "root": 99,
+    "root": 100,
     "shell": 8,
     "worker": 1
   },

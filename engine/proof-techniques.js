@@ -31,14 +31,20 @@ function makeProofTechniques({range,random,split,equivalentGroups}) {
     }
     function combine(a,b) {
       const terms=[];
-      let i=0,j=0,overlap=false;
+      let i=0,j=0,overlap=false,span=0;
+      // 跨度只增不减，超过 16 格即可提前放弃，结果与合并完再判断相同。
       while(i<a.terms.length || j<b.terms.length) {
         const x=a.terms[i],y=b.terms[j];
-        if(!y || (x && x[0]<y[0])) {terms.push(x);i++;}
-        else if(!x || x[0]>y[0]) {terms.push(y);j++;}
-        else {if(x[1]+y[1]) terms.push([x[0],x[1]+y[1]]);i++;j++;overlap=true;}
+        let term;
+        if(!y || (x && x[0]<y[0])) {term=x;i++;}
+        else if(!x || x[0]>y[0]) {term=y;j++;}
+        else {term=x[1]+y[1] ? [x[0],x[1]+y[1]] : undefined;i++;j++;overlap=true;}
+        if(!term) continue;
+        span+=groups[term[0]].length;
+        if(span>16) return null;
+        terms.push(term);
       }
-      if(!overlap || !terms.length || spans(terms)>16) return null;
+      if(!overlap || !terms.length) return null;
       return {kind:'sum',a,b,terms,rhs:a.rhs+b.rhs,sources:[...new Set([...a.sources,...b.sources])]};
     }
     function explore(a,b,save) {

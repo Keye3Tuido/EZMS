@@ -48,33 +48,33 @@ function makeInferenceMinimum(deps) {
       const values=new Int8Array(visible.length).fill(-1), trail=[];
       let assignedMines=0;
       // 每条线索维护剩余雷数与未定格数，赋值和撤销时增量更新，传播时不再逐格重数。
-      const remaining=new Int32Array(equations.length), open=new Int32Array(equations.length), rowsOf=new Map();
+      const remaining=new Int32Array(equations.length), open=new Int32Array(equations.length), rowsOf=new Array(visible.length);
       equations.forEach((row,j)=>{
         remaining[j]=row.rhs;
         open[j]=row.vs.length;
-        for(const v of row.vs) {
-          if(!rowsOf.has(v)) rowsOf.set(v,[]);
-          rowsOf.get(v).push(j);
-        }
+        for(const v of row.vs) (rowsOf[v]??=[]).push(j);
       });
       function assign(v,x) {
         values[v]=x;
         trail.push(v);
         assignedMines+=x;
-        for(const j of rowsOf.get(v)??[]) {open[j]--;remaining[j]-=x;}
+        const own=rowsOf[v];
+        if(own) for(const j of own) {open[j]--;remaining[j]-=x;}
       }
       function undo(mark) {
         while(trail.length>mark) {
           const v=trail.pop(), x=values[v];
           assignedMines-=x;
           values[v]=-1;
-          for(const j of rowsOf.get(v)??[]) {open[j]++;remaining[j]+=x;}
+          const own=rowsOf[v];
+          if(own) for(const j of own) {open[j]++;remaining[j]+=x;}
         }
       }
       assign(target,1-value);
       if(targetOutsideUnknown) assignedMines=0;
       let quickBudget=4096;
-      function search() {
+      // 上层已赋值的变量在子搜索期间保持不变，从上层找到的位置继续向后找未定格。
+      function search(start=0) {
         if(quickBudget--<=0 || --left<0) return null;
         const mark=trail.length;
         let changed;
@@ -93,7 +93,9 @@ function makeInferenceMinimum(deps) {
             }
           }
         } while(changed);
-        const v=variables.find(v=>values[v]<0);
+        let index=start;
+        while(index<variables.length && values[variables[index]]>=0) index++;
+        const v=variables[index];
         if(v===undefined) {
           let remaining=p.mines-marks.size-assignedMines;
           for(const v of unused) if(values[v]<0) values[v]=Number(remaining-->0);
@@ -104,7 +106,7 @@ function makeInferenceMinimum(deps) {
         for(const x of before>=0 && values[before]===0 ? [0] : [first,1-first]) {
           const fork=trail.length;
           assign(v,x);
-          const found=search();
+          const found=search(index+1);
           if(found!==false) return found;
           undo(fork);
         }

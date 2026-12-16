@@ -120,6 +120,7 @@ function makeConstraintTransfer(deps) {
       }
       return joined&countMask;
     }
+    const shifts=Array.from({length:Math.max(0,...[...grouped.values()].map(g=>g.cells.length))+1},(_,k)=>BigInt(k));
     const tables=[];
     for(const groups of components) {
       // 优先缩小仍待完成的线索边界。宽分区同分时沿当前边界推进，避免同时展开多支。
@@ -149,27 +150,55 @@ function makeConstraintTransfer(deps) {
         const nextActive=boundary.filter(id=>capacity.get(id)>0);
         order?.changed(ids,nextActive);
         const next=new Map();
+        // 下一层状态的键：各活跃线索的剩余需求按 9 进制编码（需求不超过 8），过宽时退回字符串。
+        const width=nextActive.length, numeric=width<=16;
+        const nextSlot=new Int32Array(width), nextRhs=new Int32Array(width), nextAffected=new Uint8Array(width);
+        let affectedWeight=0;
+        for(let i=0,weight=1;i<width;i++,weight*=9) {
+          const id=nextActive[i];
+          nextSlot[i]=slots.has(id)?slots.get(id):-1;
+          nextRhs[i]=local[id].rhs;
+          nextAffected[i]=Number(affected.has(id));
+          if(nextAffected[i]) affectedWeight+=weight;
+        }
+        const choiceSlot=Int32Array.from(ids,id=>slots.has(id)?slots.get(id):-1);
+        const choiceRhs=Int32Array.from(ids,id=>local[id].rhs), choiceCapacity=Int32Array.from(ids,id=>capacity.get(id));
+        const current=new Int32Array(width);
         for(const from of states.values()) {
-          const need=id=>slots.has(id)?from.values[slots.get(id)]:local[id].rhs;
+          const fromValues=from.values;
           let min=0,max=size;
-          for(const id of ids) {
-            min=Math.max(min,need(id)-capacity.get(id));
-            max=Math.min(max,need(id));
+          for(let j=0;j<choiceSlot.length;j++) {
+            const need=choiceSlot[j]>=0?fromValues[choiceSlot[j]]:choiceRhs[j];
+            if(need-choiceCapacity[j]>min) min=need-choiceCapacity[j];
+            if(need<max) max=need;
+          }
+          let baseKey=0;
+          for(let i=0,weight=1;i<width;i++,weight*=9) {
+            current[i]=nextSlot[i]>=0?fromValues[nextSlot[i]]:nextRhs[i];
+            baseKey+=current[i]*weight;
           }
           for(let k=min;k<=max;k++) {
             if(nodes+reverseEdges>=budget) return result('budget');
             nodes++;
-            const support=(from.counts<<BigInt(k))&countMask;
+            const support=(from.counts<<shifts[k])&countMask;
             if(!support) continue;
             // 每条前向保留的边都会在反向扫描时再访问一次，提前留出这一节点。
             if(!totalsOnly) {
               if(nodes+reverseEdges>=budget) return result('budget');
               reverseEdges++;
             }
-            const values=nextActive.map(id=>need(id)-(affected.has(id)?k:0));
-            const key=values.join(',');
-            if(!next.has(key)) next.set(key,{counts:0n,values,edges:[]});
-            const to=next.get(key);
+            let key;
+            if(numeric) key=baseKey-k*affectedWeight;
+            else {
+              key='';
+              for(let i=0;i<width;i++) key+=(i?',':'')+(current[i]-(nextAffected[i]?k:0));
+            }
+            let to=next.get(key);
+            if(!to) {
+              const values=new Array(width);
+              for(let i=0;i<width;i++) values[i]=current[i]-(nextAffected[i]?k:0);
+              next.set(key,to={counts:0n,values,edges:[]});
+            }
             to.counts|=support;
             if(!totalsOnly) from.edges.push({to,k});
           }
@@ -179,7 +208,7 @@ function makeConstraintTransfer(deps) {
         states=next;
         active=nextActive;
       }
-      tables.push({layers,end:states.get('')});
+      tables.push({layers,end:states.get(0)??states.get('')});
     }
     if(totalsOnly) {
       // 只合并各独立分区的可行雷数，无需保留格子投影或回溯路径。
