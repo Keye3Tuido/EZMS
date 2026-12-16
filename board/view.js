@@ -8,6 +8,7 @@ function makeBoardView({$,format,icon,element,feedback,overlays,inkGlyph,selectB
     proofPaint++;
     highlightedCells.clear();
     const root = $('board');
+    root.classList.remove('celebrating');
     root.parentElement.hidden = !game;
     root.hidden = !game;
     if(!game) {
@@ -179,6 +180,16 @@ function makeBoardView({$,format,icon,element,feedback,overlays,inkGlyph,selectB
     time(game);
   }
 
+  // 通关效果：按棋格到中心的距离错开，金色波纹由中心向外扫过（styles/motion.css）。换局时 mount 清除。
+  function celebrate(game) {
+    const {w,h}=game.board, cx=(w-1)/2, cy=(h-1)/2;
+    for(const [i,b] of buttons.entries()) b.style.setProperty('--d',String(Math.hypot(i%w-cx,Math.floor(i/w)-cy)));
+    const root=$('board');
+    root.classList.remove('celebrating');
+    void root.offsetWidth;
+    root.classList.add('celebrating');
+  }
+
   function updateAxes(active,disabled) {
     $('board').classList.toggle('selecting',active);
     for(const axis of selectionAxes) {
@@ -187,5 +198,5 @@ function makeBoardView({$,format,icon,element,feedback,overlays,inkGlyph,selectB
     }
   }
 
-  return {mount,render,renderProof,scrollToFocus,showSize,time,updateAxes,get buttons() {return buttons;}};
+  return {mount,render,renderProof,celebrate,scrollToFocus,showSize,time,updateAxes,get buttons() {return buttons;}};
 }

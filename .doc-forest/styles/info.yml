@@ -3,7 +3,7 @@ purpose: 管理页面和指南的样式
 contents_summary: 按基础与棋盘、推导公式、游戏布局和覆盖层、触屏布局、全屏、手机分屏及动画加载样式。入口保留样式的层叠顺序。
 files:
 - name: animation.css
-  purpose: 动画模式只显示铺满窗口的棋盘、透明背景，以及从中心向外扫过的通关效果
+  purpose: 动画模式只显示铺满窗口的棋盘、透明背景
 - name: base.css
   purpose: 定义主题、控件和基础棋盘样式
 - name: fullscreen.css
@@ -15,6 +15,6 @@ files:
 - name: mobile.css
   purpose: 加大触屏手机和平板竖屏的点按区域与分组间距，不影响鼠标设备；允许棋盘区捏合缩放
 - name: motion.css
-  purpose: 统一按钮、圆弧菜单、面板和对话框的过渡，保留长按进度反馈
+  purpose: 统一按钮、圆弧菜单、面板和对话框的过渡，保留长按进度反馈；游戏与动画页共用的通关波纹效果
 - name: split-screen.css
   purpose: 定义手机棋盘与推导分屏的布局

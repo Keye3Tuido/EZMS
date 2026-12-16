@@ -3,7 +3,7 @@
 // 动画模式（/anm）：页面只显示棋盘，循环「随机抽档位和尺寸 → 生成 → 开局 → 自动求解 → 通关效果」。
 // 生成、开局和自动求解都走游戏本身的流程；本局播放时，另一组生成线程按新抽的档位和尺寸准备下一局。
 function makeAnimationMode({makePool,poolOptions,coreShards,random=Math.random,positionGame,verificationSummary,mount,
-  getGame,isAuto,solve,board,settle=1200,firstSettle=300,celebrate=1400}) {
+  getGame,isAuto,solve,settle=1200,firstSettle=300,celebrate=1400}) {
   const levels=['normal','network','weighted','integer','dense'];
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   let prepared, waiting, current=0, first=true;
@@ -53,7 +53,6 @@ function makeAnimationMode({makePool,poolOptions,coreShards,random=Math.random,p
     const candidate=await nextCandidate();
     if(game!==current) return;
     void prepare();
-    board.classList.remove('celebrating');
     const position=positionGame({board:candidate.board},candidate.p);
     position.openingVerification=verificationSummary(candidate.report);
     mount(position);
@@ -66,15 +65,9 @@ function makeAnimationMode({makePool,poolOptions,coreShards,random=Math.random,p
     if(game===current && getGame()===position && position.state!=='won') void show();
   }
 
-  // 游戏判定通关时立刻调用：播放通关效果，播完直接换下一局。
+  // 游戏判定通关并开始播放通关效果后调用：效果播完直接换下一局。
   function finished() {
-    const game=current, g=getGame();
-    const cx=(g.board.w-1)/2, cy=(g.board.h-1)/2;
-    for(const cell of board.querySelectorAll('[data-cell]')) {
-      const i=Number(cell.dataset.cell);
-      cell.style.setProperty('--d',String(Math.hypot(i%g.board.w-cx,Math.floor(i/g.board.w)-cy)));
-    }
-    board.classList.add('celebrating');
+    const game=current;
     setTimeout(()=>{if(game===current) void show();},celebrate);
   }
 

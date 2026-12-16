@@ -4,7 +4,7 @@ Status: maintained by cleararch. Sections 1-3 are regenerated from the code on e
 
 ## 1. Context
 
-52 rules assessed: info 18, pass 23, review 5, warn 6.
+52 rules assessed: info 18, pass 22, review 6, warn 6.
 
 ## 2. Results
 
@@ -102,7 +102,7 @@ inner layers depend on abstractions or entities
 ```
 - index.html + shell/feedback.js: 8 commits together (100%)
 - board/view.js + index.html: 7 commits together (88%)
-- features/game/controller.js + index.html: 6 commits together (100%)
+- features/game/controller.js + index.html: 7 commits together (100%)
 - features/generation/controller.js + index.html: 6 commits together (100%)
 - features/proof/formula-view.js + index.html: 6 commits together (67%)
 - README.md + features/proof/formula-view.js: 5 commits together (56%)
@@ -385,13 +385,13 @@ change rate per component (boundaries belong between different rates)
     "engine-generation": 9,
     "engine-inference": 3,
     "features-editor": 2,
-    "features-game": 7,
+    "features-game": 8,
     "features-generation": 7,
     "features-marking": 6,
     "features-proof": 14,
     "features-seed": 1,
     "features-selection": 4,
-    "root": 87,
+    "root": 88,
     "shell": 8,
     "worker": 1
   },

@@ -7,8 +7,6 @@ const makeAnimationMode=require('../features/game/animation.js');
 function harness() {
   const requests=[], mounted=[];
   let game, auto=false;
-  const classes=new Set();
-  const board={classList:{add:c=>classes.add(c),remove:c=>classes.delete(c)},querySelectorAll:()=>[]};
   const makePool=options=>{
     let candidate;
     return {
@@ -20,8 +18,8 @@ function harness() {
   const mode=makeAnimationMode({makePool,poolOptions:{openWorker:code=>code},random:()=>(k++*.618034)%1,
     positionGame:({board})=>({board,state:'playing'}),verificationSummary:()=>null,
     mount:position=>{game=position;mounted.push(position);},getGame:()=>game,isAuto:()=>auto,
-    solve:()=>{auto=true;return new Promise(()=>{});},board,settle:0,firstSettle:0,celebrate:20});
-  return {mode,requests,mounted,classes,win:()=>{game.state='won';auto=false;mode.finished();}};
+    solve:()=>{auto=true;return new Promise(()=>{});},settle:0,firstSettle:0,celebrate:20});
+  return {mode,requests,mounted,win:()=>{game.state='won';auto=false;mode.finished();}};
 }
 
 test('动画每局重新抽档位和 6～10 的正方形尺寸',()=>{
@@ -32,16 +30,15 @@ test('动画每局重新抽档位和 6～10 的正方形尺寸',()=>{
   for(const {w,h} of picks) assert.equal(w,h);
 });
 
-test('通关立刻播放效果，播完换到按新档位生成的下一局',async()=>{
-  const {mode,requests,mounted,classes,win}=harness();
+test('通关效果播完后换到按新档位生成的下一局',async()=>{
+  const {mode,requests,mounted,win}=harness();
   mode.start();
   await wait(20);
   assert.equal(mounted.length,1);
   win();
-  assert.ok(classes.has('celebrating'),'通关时没有立刻播放效果');
+  assert.equal(mounted.length,1,'效果播完前不应换局');
   await wait(60);
   assert.equal(mounted.length,2);
-  assert.ok(!classes.has('celebrating'));
   assert.ok(requests.length>=3,'每局都应发起新的生成');
   assert.equal(mounted[1].board.w,requests[1].w);
 });

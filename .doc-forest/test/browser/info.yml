@@ -3,7 +3,7 @@ purpose: 在 Chromium 内验证按钮命中、全屏缩放、手机分屏的实�
 contents_summary: harness.cjs 启动无头 Chromium 并提供页面辅助；每个测试文件独立启动一个浏览器，文件内子测试按顺序共用页面。
 files:
 - name: animation.test.cjs
-  purpose: 构建站点后打开 /anm，核验只显示棋盘、0.8 秒步长、通关立刻播放效果与 3 秒内换局
+  purpose: 构建站点后打开 /anm，核验只显示棋盘、0.8 秒步长、通关立刻播放效果与 3 秒内换局，以及游戏通关时播放效果、重开后清除
 - name: answers-and-editor.test.cjs
   purpose: 答案核对期间的推导与编辑器基础操作
 - name: chain-switching.test.cjs

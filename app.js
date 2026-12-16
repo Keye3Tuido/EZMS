@@ -211,13 +211,13 @@
   const round=makeRoundController({$,engine,gameModel,makeManualBatch,manualStepAction,gameRequests,getGame,isEditing,ready,generation,
     proof,feedback,boardView,boardOverlays,updateOperationCard,historyControls:input.history,controls,render,say,dismissSearchResult,
     scheduleVerification,clearSelection,discardOpenedMarks,resetDraftTotals,prepareGame,mount,coord,
-    pacing:animation?{step:800,commit:800}:undefined,onFinish:()=>animationMode?.finished()});
+    pacing:animation?{step:800,commit:800}:undefined,onFinish:()=>{boardView.celebrate(game);animationMode?.finished();}});
   const {stopAuto,batchControls,updateSolveControl,showMarks}=round;
   // 动画模式用游戏本身的生成线程、开局和自动求解；生成线程最多两路，嵌入页面时不占满处理器。
   const animationMode=animation ? makeAnimationMode({makePool:makeGenerationController,coreShards,positionGame,verificationSummary,mount,
     poolOptions:{rank:engine.generationRanking,scheduleFor:engine.generationSchedule,randomSeed,openWorker:openGameWorker,
       logicalCores:()=>Math.min(2,navigator.hardwareConcurrency||2)},
-    getGame,isAuto,solve:()=>round.solve(),board:$('board')}) : undefined;
+    getGame,isAuto,solve:()=>round.solve()}) : undefined;
   setInterval(time,250);
   controls();
   animationMode?.start();

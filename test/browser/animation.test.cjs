@@ -7,7 +7,7 @@ const {join}=require('node:path');
 const {pathToFileURL}=require('node:url');
 const {skip,withBrowser,until}=require('./harness.cjs');
 
-test('浏览器实测：/anm 自动求解动画',{skip,timeout:200000},t=>withBrowser(t,async({t,send,page,size})=>{
+test('浏览器实测：/anm 自动求解动画',{skip,timeout:200000},t=>withBrowser(t,async({t,send,page,size,loadGame})=>{
   const dir=await mkdtemp(join(tmpdir(),'ezms-anm-'));
   try {
     await writeFile(join(dir,'dummy.apk'),'apk');
@@ -39,6 +39,16 @@ test('浏览器实测：/anm 自动求解动画',{skip,timeout:200000},t=>withBr
       const gaps=frames.slice(1,won).map(([,time],i)=>time-frames[i][1]).filter(gap=>gap>100);
       assert.ok(gaps.length>=2,'通关前步数过少');
       for(const gap of gaps) assert.ok(gap>=700,`步间隔 ${Math.round(gap)} 毫秒`);
+    });
+    await t.test('游戏里自动求解通关时同样立刻播放通关效果，重开后清除',async()=>{
+      await loadGame();
+      await page("q('solve').click()");
+      await until(()=>page("q('operationText').textContent.includes('所有安全格已打开')"),'自动求解未通关',20000);
+      assert.equal(await page("q('board').classList.contains('celebrating')"),true,'通关时没有播放效果');
+      assert.ok(await page("q('board').getAnimations({subtree:true}).some(a=>a.animationName==='win-wave')"),'没有波纹动画');
+      await page("q('restart').click()");
+      await until(()=>page("q('operationText').textContent.includes('已恢复原始开局')"),'没有重开');
+      assert.equal(await page("q('board').classList.contains('celebrating')"),false);
     });
   } finally { await rm(dir,{recursive:true,force:true}); }
 }));
