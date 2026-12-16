@@ -69,7 +69,25 @@ function makeConstraintTransfer(deps) {
     };
   }
 
-  function transferCounts(visible,{rows,local,unknown,invalid},budget,mode,{sweep=false}={}) {
+  // 同一输入的传递结果与节点数相同；最少线索搜索约四成调用重复。命中时返回数组副本，调用方可照常改写。
+  const transferCache=new Map();
+  function transferCounts(visible,context,budget,mode,options={}) {
+    const {rows,unknown,invalid}=context;
+    let key=mode+'|'+budget+'|'+Number(!!invalid)+'|'+Number(!!options.sweep)+'|'+visible.join(',')+'|'+unknown.join('.')+'|';
+    for(const row of rows) key+=row.source+':'+row.rhs+':'+row.vs.join('.')+';';
+    key+='|'+context.local.map(row=>row.source).join(',');
+    let cached=transferCache.get(key);
+    if(!cached) {
+      cached=countTransfer(visible,context,budget,mode,options);
+      if(transferCache.size>=4096) transferCache.delete(transferCache.keys().next().value);
+      transferCache.set(key,cached);
+    }
+    const copy={...cached};
+    for(const field of ['state','bombs','values']) if(cached[field]) copy[field]=cached[field].slice();
+    return copy;
+  }
+
+  function countTransfer(visible,{rows,local,unknown,invalid},budget,mode,{sweep=false}={}) {
     const witnessOnly=mode==='witness', totalsOnly=mode==='totals';
     const state=visible.map(v=>v>=0?'open':'unknown');
     let nodes=0, reverseEdges=0;
