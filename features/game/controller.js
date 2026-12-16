@@ -134,7 +134,8 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
     }
   }
 
-  async function commitBatch(g) {
+  // quiet：失败时不播报错音、不显示错误文字，供 pure 模式反复重试开格。
+  async function commitBatch(g,{quiet=false}={}) {
     if(g!==getGame() || !g.manual?.done || !ready() || gameRequests.busy) return false;
     dismissSearchResult();
     const task=run;
@@ -146,6 +147,7 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
         proven:new Set([...proven].filter(v=>flags.has(v))),flags,allowUnsolved:true,exact:true});
       if(task!==run || g!==getGame() || !ready()) return false;
       if(!result?.board || !result.visible || !(result.opened>=safe.length)) {
+        if(quiet) return false;
         feedback.sound('rejected');
         say('未能更新棋盘，红色标记已保留。','error'); return false;
       }
@@ -194,6 +196,7 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
       g.current=undefined; scheduleVerification();
       say(`已撤销 ${coord(i)} 的旗子。`);
       feedback.sound('erase');
+      onEvent('unflagged',{cell:i});
     } else void recordManual(g,[i],marking?'mine':'safe');
     render();
   }

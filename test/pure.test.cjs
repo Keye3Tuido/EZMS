@@ -7,7 +7,7 @@ const levels=['normal','network','weighted','integer','dense'];
 
 // 假预生成、假对局控制器和假倒计时：记录调用，倒计时默认立即完成，hold 时由测试放行。
 function harness({hold=false,size={w:8,h:6,mines:10},random,busy=()=>false,commits=[]}={}) {
-  const calls={prepare:0,mounted:[],run:[],commit:0,record:[],play:[],paint:[],proof:0,next:0};
+  const calls={prepare:0,mounted:[],run:[],commit:0,commitOptions:[],record:[],play:[],paint:[],total:[],proof:0,next:0};
   let game, release;
   const countdown={active:false,run(seconds,kind) {
     calls.run.push([seconds,kind]);
@@ -29,13 +29,13 @@ function harness({hold=false,size={w:8,h:6,mines:10},random,busy=()=>false,commi
       return Promise.resolve();
     },
     // commits 依次给出每次开格的结果，用完后为成功。
-    commit(){calls.commit++;return Promise.resolve(commits.length?commits.shift():true);},
+    commit(_g,options){calls.commit++;calls.commitOptions.push(options);return Promise.resolve(commits.length?commits.shift():true);},
     next(){calls.next++;return Promise.resolve(round.nextResult);},
     proof:{displayAutoStep(){calls.proof++;},requestHint(){calls.proof++;},showHint(){calls.proof++;}}};
   const boardView={renderProof(g,highlight,clues){calls.paint.push([g,highlight,clues]);}};
   const mode=makePureMode({prefetch,positionGame,verificationSummary:()=>null,
     mount:position=>{game=position;calls.mounted.push({position,prepared:calls.prepare});},
-    getGame:()=>game,round,boardView,countdown,ready:()=>!!game && game.state==='playing',busy,random,retryDelay:1});
+    getGame:()=>game,round,boardView,countdown,highlightTotal:on=>calls.total.push(on),ready:()=>!!game && game.state==='playing',busy,random,retryDelay:1});
   return {mode,calls,round,countdown,game:()=>game,release:()=>release()};
 }
 
@@ -245,4 +245,58 @@ test('重试中换局则停止开格',async()=>{
   await wait(30);
   assert.equal(calls.commit,count,'换局后不应再开格');
   assert.equal(mode.api.state().status,'playing');
+});
+
+test('倒计时与通关换局期间 locked 为真，请求进行中不算',async()=>{
+  const h=await started({hold:true});
+  assert.equal(h.mode.locked(),false);
+  const request=h.mode.api.hint();
+  assert.equal(h.mode.locked(),false,'请求进行中不应锁住手点');
+  await request;
+  markAll(h.game());
+  h.mode.handle('marked',{cells:[1],done:true});
+  await wait(5);
+  assert.equal(h.mode.locked(),true,'开格倒计时期间应锁住');
+  h.release();
+  await wait(5);
+  h.game().manual=undefined;
+  assert.equal(h.mode.locked(),false,'开格后应解锁');
+  h.mode.finished();
+  await wait(5);
+  assert.equal(h.mode.locked(),true,'通关倒计时期间应锁住');
+  h.release();
+  await wait(5);
+  assert.equal(h.mode.locked(),false,'换局后应解锁');
+});
+
+test('开格重试从第二次起静默',async()=>{
+  const {mode,calls,game}=await started({commits:[false,false]});
+  markAll(game());
+  mode.handle('marked',{cells:[1],done:true});
+  await wait(40);
+  assert.equal(calls.commit,3);
+  assert.equal(calls.commitOptions[0]?.quiet,undefined,'首次开格应照常反馈');
+  assert.deepEqual(calls.commitOptions.slice(1).map(o=>o?.quiet),[true,true]);
+});
+
+test('提示用到总雷数时高亮 pure 面板的雷数，局面变化时清除',async()=>{
+  const {mode,calls,round}=await started();
+  round.nextResult={move:{safe:[1],mines:[],sources:[-1,3]}};
+  assert.deepEqual(await mode.api.hint(),{ok:true});
+  assert.equal(calls.total.at(-1),true);
+  mode.handle('marked',{cells:[1],done:false});
+  assert.equal(calls.total.at(-1),false);
+  round.nextResult={move:{safe:[1],mines:[],sources:[3]}};
+  await mode.api.hint();
+  assert.equal(calls.total.at(-1),false,'不用总雷数时不高亮');
+});
+
+test('拔旗事件转给订阅者并清除提示高亮',async()=>{
+  const {mode,calls}=await started();
+  const seen=[];
+  mode.api.on('unflagged',detail=>seen.push(detail));
+  await mode.api.hint();
+  mode.handle('unflagged',{cell:3});
+  assert.deepEqual(seen,[{cell:3}]);
+  assert.equal(calls.paint.at(-1)[1],null);
 });

@@ -4,7 +4,7 @@
 // 开局后立刻在后台预生成下一局。本轮标齐后倒计时 3 秒再开格并插旗；通关后倒计时 10 秒换局。
 // 点格、提示、求解一格都走游戏本身的对局控制器；api 挂到 window 上，以后接入弹幕时直接调用。
 function makePureMode({prefetch,positionGame,verificationSummary,mount,getGame,round,boardView,countdown,ready,
-  busy=()=>false,random=Math.random,commitDelay=3000,nextDelay=10000,retryDelay=300}) {
+  busy=()=>false,highlightTotal=()=>{},random=Math.random,commitDelay=3000,nextDelay=10000,retryDelay=300}) {
   const levels=['normal','network','weighted','integer','dense'];
   const listeners=new Map();
   // phase：loading 首局未开局；playing 对局中；committing 标齐后倒计时并开格；won 通关后倒计时换局。
@@ -37,6 +37,7 @@ function makePureMode({prefetch,positionGame,verificationSummary,mount,getGame,r
   function clearHighlight() {
     if(!highlighted) return;
     highlighted=false;
+    highlightTotal(false);
     const g=getGame();
     if(g) boardView.renderProof(g,null,[]);
   }
@@ -50,6 +51,7 @@ function makePureMode({prefetch,positionGame,verificationSummary,mount,getGame,r
     const position=positionGame({board:candidate.board},candidate.p);
     position.openingVerification=verificationSummary(candidate.report);
     highlighted=false;
+    highlightTotal(false);
     mount(position);
     phase='playing';
     const {w,h,mines,level}=position.p;
@@ -58,15 +60,15 @@ function makePureMode({prefetch,positionGame,verificationSummary,mount,getGame,r
 
   // 标齐后倒计时，结束后调用游戏的开格并插旗；红标只会是正确的确认，局面不会再变，不设取消路径。
   // 开格请求撞上正在进行的核对或失败时，隔 retryDelay 一直重试，直到开格成功、本轮不再标齐或换了局；
-  // 否则本轮停在已标齐的状态，所有操作都会返回 busy 而无法恢复。
+  // 否则本轮停在已标齐的状态，所有操作都会返回 busy 而无法恢复。第二次起静默开格，失败不再重复报错音和错误文字。
   async function commit() {
     const id=current, g=getGame();
     phase='committing';
     emit('committing',{seconds:commitDelay/1000});
     await runCountdown(commitDelay,'commit');
-    while(id===current && getGame()===g && g.manual?.done) {
+    for(let retry=false;id===current && getGame()===g && g.manual?.done;retry=true) {
       let done=false;
-      try {done=await round.commit(g);} catch(error) {console.error(error);}
+      try {done=await (retry ? round.commit(g,{quiet:true}) : round.commit(g));} catch(error) {console.error(error);}
       if(done) break;
       await wait(retryDelay);
     }
@@ -84,10 +86,14 @@ function makePureMode({prefetch,positionGame,verificationSummary,mount,getGame,r
 
   // 对局控制器的事件：转给订阅者；局面变化时清除提示高亮；本轮标齐时开始倒计时。
   function handle(type,detail) {
-    if(['wrong','marked','committed'].includes(type)) clearHighlight();
+    if(['wrong','marked','unflagged','committed'].includes(type)) clearHighlight();
     emit(type,detail);
     if(type==='marked' && detail?.done && phase==='playing') void commit();
   }
+
+  // 倒计时、开格或通关换局期间锁住棋盘上的手点；请求进行中只是暂时忙，不算锁住。
+  // 手点由游戏的 round.play 自行拦截忙碌；倒计时期间若放行，拔旗会让本轮不再标齐，倒计时结束后什么也不开。
+  const locked=()=>countdown.active || phase==='committing' || phase==='won';
 
   // 操作前检查：首局未开局为 loading；倒计时、本模块或游戏的请求进行中、本轮已标齐或游戏暂不可操作为 busy。
   // busy() 与 round.play 的拦截条件一致，避免点格被游戏丢弃却报告成功。
@@ -144,9 +150,12 @@ function makePureMode({prefetch,positionGame,verificationSummary,mount,getGame,r
     }
   }
 
-  // 提示：只在棋盘上高亮下一步用到的线索，不打开推导窗口。
+  // 提示：只在棋盘上高亮下一步用到的线索，不打开推导窗口。用到总雷数（-1）时，高亮 pure 面板上的雷数，
+  // 因为游戏原有的总雷数在 pure 模式中不显示。
   const hint=()=>request((g,move)=>{
-    boardView.renderProof(g,{sources:[...move.sources??[]]},[]);
+    const sources=[...move.sources??[]];
+    boardView.renderProof(g,{sources},[]);
+    highlightTotal(sources.includes(-1));
     highlighted=true;
     return {ok:true};
   });
@@ -178,7 +187,7 @@ function makePureMode({prefetch,positionGame,verificationSummary,mount,getGame,r
   }
 
   const api={open:cell=>act(cell,false),flag:cell=>act(cell,true),hint,solveOne,state,on};
-  return {start,handle,finished:()=>{void finished();},pick,api};
+  return {start,handle,finished:()=>{void finished();},pick,locked,api};
 }
 
 if(typeof module!=='undefined') module.exports=makePureMode;

@@ -14,7 +14,11 @@ function makeGamePrefetch({makePool,poolOptions,coreShards,pick,settle=1200,firs
   async function prepare() {
     const p=pick(), delay=first?firstSettle:settle;
     first=false;
-    const block=p.level==='weighted' && coreShards?.count() ? await coreShards.pick() : undefined;
+    // 核心分片载入失败时不带分片照常生成，否则这一局永远备不好。
+    let block;
+    if(p.level==='weighted' && coreShards?.count()) {
+      try {block=await coreShards.pick();} catch(error) {console.error(error);}
+    }
     const shard=block?`coreBlocks.push(${JSON.stringify(block)});\n`:'';
     let timer, delivered=false;
     const pool=makePool({...poolOptions,openWorker:code=>poolOptions.openWorker(shard+code),

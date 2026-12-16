@@ -211,10 +211,13 @@
   const {updateSelectionReadout,clearSelection,selectBoardRectangle}=selection;
   bindSeedDialog({$,seeds,getGame,isEditing,controls,prepareGame,verifyDraftExport,positionGame,mount,mountDraft,say,gameRequests,cancelPlayRequest,waitForDraftCheck});
   bindEditorShortcuts({$,document,getGame,isEditing,isBusy:()=>gameRequests.busy,isWriting:()=>input.writing,dismissSearchResult,editCell});
+  // pure 模式倒计时、开格或通关换局期间，棋盘上的手点不生效；普通游戏和动画页不受影响。
+  const handLocked=()=>!!pureMode?.locked();
   bindBoardInteraction({$,getGame,allowFlagKey:()=>!editing || game?.numbers,isAuto,gameRequests,input,ready,selection,
     viewport,element,icon,feedback,dismissSearchResult,
-    activateCell:(...args)=>editing ? editor.activateCell(...args) : round.play(...args),play:(...args)=>round.play(...args),
-    clearHint:()=>proof.clearHint(),recordManual:(...args)=>round.recordManual(...args),boardView});
+    activateCell:(...args)=>editing ? editor.activateCell(...args) : handLocked() ? undefined : round.play(...args),
+    play:(...args)=>handLocked() ? undefined : round.play(...args),
+    clearHint:()=>proof.clearHint(),recordManual:(...args)=>handLocked() ? undefined : round.recordManual(...args),boardView});
   const proof=makeProofController({$,element,viewport,reasonView,proofTargets,proofRows,boardView,boardOverlays,feedback,
     getGame,isEditing,canUseDraftTotal,isAuto,getRun:()=>round.run,getSelectionPreview:()=>selection.preview,
     getDefaultSelection:()=>selection.hasWeights?selection.selectionPreview():null,
@@ -249,7 +252,8 @@
       poolOptions:{rank:engine.generationRanking,scheduleFor:engine.generationSchedule,randomSeed,openWorker:openGameWorker,
         logicalCores:()=>Math.min(2,navigator.hardwareConcurrency||2)}}),
     positionGame,verificationSummary,mount,getGame,round,boardView,ready,busy:()=>gameRequests.busy || round.auto,
-    countdown:pure ? makeCountdown({root:$('pureCountdown')}) : undefined}) : undefined;
+    highlightTotal:on=>$('pureSize').classList.toggle('clue-total',on),
+    countdown:makeCountdown({root:$('pureCountdown')})}) : undefined;
   if(pureMode) {
     window.ezmsPure=pureMode.api;
     // 点错原因等操作提示移到 pure 状态栏，其余游戏界面不显示。

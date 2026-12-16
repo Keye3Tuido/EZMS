@@ -5,7 +5,7 @@ files:
 - name: chains.test.cjs
   purpose: 推导链的代入、取整与结论排版
 - name: controller.test.cjs
-  purpose: 推导请求生命周期、取消与求解一步刷新
+  purpose: 推导请求生命周期、取消与求解一步刷新，以及点错、落标、提交、拔旗事件
 - name: formulas.test.cjs
   purpose: 核心推导公式与系数高亮
 - name: helpers.cjs

@@ -16,7 +16,7 @@ const helpers=`
   window.box=sel=>{const r=document.querySelector(sel).getBoundingClientRect();return [r.left,r.top,r.right,r.bottom];};
   window.seen=sel=>{const el=document.querySelector(sel);return !!el && el.checkVisibility({visibilityProperty:true,checkVisibilityCSS:true});};
   window.events=[];
-  for(const type of ['game','wrong','marked','committing','committed','won']) ezmsPure.on(type,detail=>events.push([type,detail]));
+  for(const type of ['game','wrong','marked','unflagged','committing','committed','won']) ezmsPure.on(type,detail=>events.push([type,detail]));
   window.settled=()=>{const s=ezmsPure.state();return s.status==='playing' && s.countdown===null;};
   window.progressed=()=>{const s=ezmsPure.state();return s.visible.filter(v=>v>=0).length+s.flags.length;};
   window.sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -186,6 +186,28 @@ test('浏览器实测：/pure 弹幕扫雷',{skip,timeout:300000},t=>withBrowser
       await checkCommit('旋转');
       await size(960,540);
       landscape(await layout());
+    });
+
+    await t.test('倒计时期间右键已插旗的格不拔旗，倒计时后照常开格',async()=>{
+      const cellCenter=cell=>page(`(() => {const r=q('board').querySelector('[data-cell="${cell}"]').getBoundingClientRect();
+        return [r.x+r.width/2,r.y+r.height/2];})()`);
+      const rightClick=async cell=>{
+        const [x,y]=await cellCenter(cell);
+        for(const type of ['mousePressed','mouseReleased']) await send('Input.dispatchMouseEvent',{type,x,y,button:'right',clickCount:1});
+      };
+      await page('window.mark=undefined');
+      assert.equal(await page("solveUntil(()=>ezmsPure.state().status==='committing' && ezmsPure.state().flags.length>0).then(ok=>ok && (watchCommit(),true))",true),true,'未能在有旗时标齐本轮');
+      const flag=await page('ezmsPure.state().flags[0]');
+      await rightClick(flag);
+      await frame();
+      assert.equal(await page(`ezmsPure.state().flags.includes(${flag})`),true,'倒计时期间右键拔掉了旗');
+      assert.equal(await page("events.some(([type])=>type==='unflagged')"),false,'倒计时期间发出了拔旗事件');
+      await checkCommit('右键');
+      // 对照：倒计时结束后右键同一格会拔旗并发出 unflagged 事件。
+      await settle();
+      await rightClick(flag);
+      await until(()=>page(`!ezmsPure.state().flags.includes(${flag})`),'倒计时结束后右键没有拔旗');
+      assert.equal(await page(`events.some(([type,d])=>type==='unflagged' && d.cell===${flag})`),true,'拔旗没有发出事件');
     });
 
     await t.test('通关后 10 秒倒计时再换局',async()=>{

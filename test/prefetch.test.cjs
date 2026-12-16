@@ -54,3 +54,20 @@ test('每次 prepare 调用一次 pick',async()=>{
   await wait(10);
   assert.equal(picks.length,3);
 });
+
+test('取核心分片失败时不带分片照常生成',async()=>{
+  const coreShards={count:()=>1,pick:()=>Promise.reject(new Error('分片载入失败'))};
+  const errors=[], log=console.error;
+  console.error=error=>errors.push(error);
+  try {
+    const {prefetch,pools}=setup({coreShards,pick:()=>({w:7,h:7,level:'weighted'})});
+    prefetch.prepare();
+    await wait(10);
+    assert.equal(pools.length,1,'应照常启动生成线程');
+    assert.equal(pools[0].opts.openWorker('x'),'x','不应带分片');
+    pools[0].opts.onCandidate();
+    const candidate=await prefetch.next();
+    assert.equal(candidate.p.level,'weighted');
+    assert.equal(errors.length,1);
+  } finally {console.error=log;}
+});

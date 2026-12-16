@@ -405,3 +405,11 @@ test('commit 成功后依次发出 committed，通关时再发 won',async()=>{
     assert.deepEqual(events,win?[['committed',{opened:1,flagged:1}],['won',{}]]:[['committed',{opened:1,flagged:1}]]);
   }
 });
+
+test('拔旗时发出 unflagged 事件',()=>{
+  const game={visible:[-1,-1,-1],flags:new Set([2]),notes:{discardRedo(){}},state:'playing'};
+  const {round,events}=eventRound({game,ask:async()=>null});
+  round.play(2,true);
+  assert.equal(game.flags.has(2),false);
+  assert.deepEqual(events,[['unflagged',{cell:2}]]);
+});

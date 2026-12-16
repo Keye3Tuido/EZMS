@@ -45,7 +45,7 @@ Status: maintained by cleararch. Sections 1-3 are regenerated from the code on e
 | BND-01 | measure | info | view and driver files are thin |
 | BND-02 | semantic | review | judged per change; see section 4 |
 | BND-03 | auto | pass | no SQL text in inner layers (ORM libraries are checked by DEP-05) |
-| BND-04 | measure | warn | main holds 0 types and 52 branches |
+| BND-04 | measure | warn | main holds 0 types and 55 branches |
 | BND-05 | measure | info | 0 partial boundaries (interface and its only implementations in one component) |
 | TST-01 | auto | pass | production code does not depend on tests |
 | TST-02 | measure | info | 10 test files exercise inner layers directly, 18 go through outer layers |
@@ -258,11 +258,11 @@ view and driver files are thin
 
 ### BND-04
 
-main holds 0 types and 52 branches
+main holds 0 types and 55 branches
 
 ```json
 {
-  "branches": 52,
+  "branches": 55,
   "main_files": 1,
   "types": 0
 }
@@ -391,7 +391,7 @@ change rate per component (boundaries belong between different rates)
     "features-proof": 14,
     "features-seed": 1,
     "features-selection": 4,
-    "root": 97,
+    "root": 99,
     "shell": 8,
     "worker": 1
   },

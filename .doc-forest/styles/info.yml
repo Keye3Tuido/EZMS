@@ -17,6 +17,6 @@ files:
 - name: motion.css
   purpose: 统一按钮、圆弧菜单、面板和对话框的过渡，保留长按进度反馈；游戏与动画页共用的通关波纹效果
 - name: pure.css
-  purpose: pure 模式只显示棋盘和 pure 面板；横屏棋盘在左、信息栏在右，竖屏信息在上、按钮在下，坐标轴放大，倒计时叠在棋盘上
+  purpose: pure 模式只显示棋盘和 pure 面板；横屏棋盘在左、信息栏在右，竖屏信息在上、按钮在下，坐标轴放大，倒计时叠在棋盘上，提示用到总雷数时高亮面板雷数
 - name: split-screen.css
   purpose: 定义手机棋盘与推导分屏的布局
