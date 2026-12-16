@@ -213,7 +213,14 @@
     pacing:animation?{step:800,commit:800}:undefined,onFinish:()=>{boardView.celebrate(game);animationMode?.finished();}});
   const {stopAuto,batchControls,updateSolveControl,showMarks}=round;
   // 动画模式用游戏本身的生成线程、开局和自动求解；生成线程最多两路，嵌入页面时不占满处理器。
+  const animationLevels=['normal','network','weighted','integer','dense'];
+  // 每局重新抽一档难度和 6×6～10×10 的正方形尺寸。
+  const pickAnimation=()=>{
+    const n=6+Math.floor(Math.random()*5);
+    return {w:n,h:n,level:animationLevels[Math.floor(Math.random()*animationLevels.length)]};
+  };
   const animationMode=animation ? makeAnimationMode({makePool:makeGenerationController,coreShards,positionGame,verificationSummary,mount,
+    pick:pickAnimation,levels:animationLevels,
     poolOptions:{rank:engine.generationRanking,scheduleFor:engine.generationSchedule,randomSeed,openWorker:openGameWorker,
       logicalCores:()=>Math.min(2,navigator.hardwareConcurrency||2)},
     getGame,isAuto,solve:()=>round.solve()}) : undefined;

@@ -15,7 +15,11 @@ function harness() {
     };
   };
   let k=0;
-  const mode=makeAnimationMode({makePool,poolOptions:{openWorker:code=>code},random:()=>(k++*.618034)%1,
+  const levels=['normal','network','weighted','integer','dense'];
+  const random=()=>(k++*.618034)%1;
+  // 6～10 的正方形，档位随机；与页面注入的 pick 相同。
+  const pick=()=>{const n=6+Math.floor(random()*5);return {w:n,h:n,level:levels[Math.floor(random()*levels.length)%levels.length]};};
+  const mode=makeAnimationMode({makePool,poolOptions:{openWorker:code=>code},pick,levels,
     positionGame:({board})=>({board,state:'playing'}),verificationSummary:()=>null,
     mount:position=>{game=position;mounted.push(position);},getGame:()=>game,isAuto:()=>auto,
     solve:()=>{auto=true;return new Promise(()=>{});},settle:0,firstSettle:0,celebrate:20,startDelay:0});

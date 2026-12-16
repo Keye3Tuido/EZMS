@@ -34,6 +34,11 @@ files:
   depends_on:
   - target: board/position-model.js
     reason: 直接调用棋局及编辑器状态操作
+- name: prefetch.test.cjs
+  purpose: 核验预生成模块：next 等待并兑现候选、首次与后续的搜索等待时长、每次预生成各抽一次尺寸
+  depends_on:
+  - target: features/game/prefetch.js
+    reason: 核验预生成下一局的流程
 - name: proof-chain.test.cjs
   purpose: 核验交集之间的多步界传递及无法单独收紧的分支
 - name: proof-layout.test.cjs
