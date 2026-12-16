@@ -2,8 +2,10 @@ schema_version: '1.0'
 purpose: 游戏对局界面与流程
 contents_summary: 对局操作、标齐后的提交、自动求解和重开通过控制器协调。
 files:
+- name: animation.js
+  purpose: 动画模式（/anm）：每局重抽档位和尺寸，用游戏的生成线程、开局和自动求解循环播放，通关时播放效果并换到后台备好的下一局
 - name: controller.js
-  purpose: 处理游戏操作及其回合状态转换
+  purpose: 处理游戏操作及其回合状态转换；自动求解的步间停顿和通关回调可由页面注入
 - name: markup.js
   purpose: 用时、重开和操作卡片的结构
 - name: view.js

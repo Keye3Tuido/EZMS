@@ -2,7 +2,7 @@
 
 function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepAction,gameRequests,getGame,isEditing,ready,generation:generation,
   proof,feedback,boardView,boardOverlays,updateOperationCard,historyControls,controls,render,say,dismissSearchResult,
-  scheduleVerification,clearSelection,discardOpenedMarks,resetDraftTotals:resetDraftTotals,prepareGame,mount,coord}) {
+  scheduleVerification,clearSelection,discardOpenedMarks,resetDraftTotals:resetDraftTotals,prepareGame,mount,coord,pacing={step:250,commit:0},onFinish}) {
   let auto=false, run=0, judgmentRequest;
   const {ask,cancel:cancelPlayRequest}=gameRequests;
   const {removeFlag}=gameModel;
@@ -90,6 +90,7 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
     stopAuto();
     say('通关 · 所有安全格已打开','success');
     feedback.sound('won');
+    onFinish?.();
   }
 
   async function recordManual(g,cells,kind,from) {
@@ -252,6 +253,8 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
         if(g.manual?.done) {
           followPreview=false;
           if(!await commitBatch(g)) break;
+          // 动画页每次开格后也停顿一步；游戏中提交后直接取下一条推导。
+          if(pacing.commit && ready()) await new Promise(resolve=>setTimeout(resolve,pacing.commit));
           continue;
         }
         const latestProof=followPreview?proof.currentShownStep:undefined;
@@ -269,7 +272,7 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
         }
         if(task!==run || !ready() || !await stageStep(a,latestProof)) break;
         // Let the red marks paint before another proof or the automatic commit.
-        await new Promise(resolve=>setTimeout(resolve,250));
+        await new Promise(resolve=>setTimeout(resolve,pacing.step));
       }
     } finally { if (task === run) stopAuto(); }
   }
@@ -324,7 +327,7 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
   $('commitMarks').onclick = () => {if(!auto) void commitBatch(getGame());};
   $('solve').onclick = solve;
   $('answers').onclick = toggleAnswers;
-  return {stopAuto,batchControls,updateSolveControl,play,recordManual,showMarks,next,stageStep,get auto(){return auto;},get run(){return run;}};
+  return {stopAuto,batchControls,updateSolveControl,solve,play,recordManual,showMarks,next,stageStep,get auto(){return auto;},get run(){return run;}};
 }
 
 if(typeof module!=='undefined') module.exports=makeRoundController;

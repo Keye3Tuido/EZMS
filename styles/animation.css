@@ -1,0 +1,28 @@
+/* 动画模式（/anm 或 index.html?anm）：只显示棋盘，透明背景，棋盘按窗口铺满，便于 iframe 嵌入。
+   其余界面照常运行但不可见、不可点，自动求解和通关仍由游戏本身完成。 */
+:root[data-animation], :root[data-animation] body { overflow: hidden; scrollbar-gutter: auto; background: transparent; }
+:root[data-animation] body { visibility: hidden; }
+:root[data-animation] .board-scroll {
+  position: fixed; inset: 0; z-index: 50;
+  display: grid; place-items: center;
+  min-height: 0; max-height: none; padding: 4px; overflow: hidden;
+  visibility: visible; pointer-events: none;
+}
+:root[data-animation] .board {
+  /* 坐标轴保留为零宽的轨道，覆盖层仍按第一行、第一列推算格子位置。 */
+  --row-axis-min: 0px; --column-axis-min: 0px; --axis-scale: 0;
+  --pitch: min(calc((100cqw - 1px) / var(--cols)), calc((100dvh - 9px) / var(--rows)));
+  margin: 0;
+}
+:root[data-animation] .board > .axis { visibility: hidden; min-width: 0; min-height: 0; padding: 0; border: 0; overflow: hidden; font-size: 0; }
+
+/* 通关效果：金色波纹从棋盘中心向外扫过，旗子依次跳起。--d 是棋格到中心的距离。 */
+.board.celebrating { animation: win-glow 1.3s ease-out; }
+.board.celebrating .cell.open { animation: win-wave 900ms ease-out both; animation-delay: calc(var(--d, 0) * 60ms); }
+.board.celebrating .cell.flagged > .icon { animation: win-flag 700ms ease-out both; animation-delay: calc(var(--d, 0) * 60ms + 120ms); }
+@keyframes win-wave { 40% { background: #ffe9a8; scale: 1.06; } }
+@keyframes win-flag { 40% { translate: 0 -14%; scale: 1.2; color: #c9851c; } }
+@keyframes win-glow { 30% { box-shadow: 0 0 0 4px #f2c45a, 0 0 28px #f2c45a99; } }
+@media (prefers-reduced-motion: reduce) {
+  .board.celebrating, .board.celebrating .cell.open, .board.celebrating .cell.flagged > .icon { animation: none; }
+}

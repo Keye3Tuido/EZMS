@@ -23,9 +23,10 @@ components:
   - { name: features-selection, layer: adapters, path: features/selection }
   - { name: shell, layer: usecases, path: shell }
   - { name: worker, layer: usecases, path: worker }
-  - { name: anm, layer: main, path: anm }
 ignore: [scripts/**]
 tests: [android/ApkUpdateTest.java/**, android/SiteCacheTest.java/**, test/**]
 forbidden:
   entities: [windows.h, sqlite3*, cocos2d*, qt*, sdl*, gl/*, vulkan/*, react*, vue, express, "@nestjs/*", typeorm, prisma, "@prisma/*", django*, flask*, fastapi*, sqlalchemy*, requests, java.sql.*, javax.*, jakarta.*, org.springframework*, android.*]
   usecases: [windows.h, sqlite3*, cocos2d*, qt*, sdl*, gl/*, vulkan/*, react*, vue, express, "@nestjs/*", typeorm, prisma, "@prisma/*", django*, flask*, fastapi*, sqlalchemy*, requests, java.sql.*, javax.*, jakarta.*, org.springframework*, android.*]
+retired:
+  - { name: anm, layer: main, path: anm }

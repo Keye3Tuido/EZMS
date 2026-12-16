@@ -2,6 +2,8 @@ schema_version: '1.0'
 purpose: 管理页面和指南的样式
 contents_summary: 按基础与棋盘、推导公式、游戏布局和覆盖层、触屏布局、全屏、手机分屏及动画加载样式。入口保留样式的层叠顺序。
 files:
+- name: animation.css
+  purpose: 动画模式只显示铺满窗口的棋盘、透明背景，以及从中心向外扫过的通关效果
 - name: base.css
   purpose: 定义主题、控件和基础棋盘样式
 - name: fullscreen.css

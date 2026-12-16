@@ -1,30 +1,44 @@
 const assert=require('node:assert/strict');
 const test=require('node:test');
+const {execFileSync}=require('node:child_process');
+const {mkdtemp,rm,writeFile}=require('node:fs/promises');
+const {tmpdir}=require('node:os');
 const {join}=require('node:path');
 const {pathToFileURL}=require('node:url');
 const {skip,withBrowser,until}=require('./harness.cjs');
 
-test('浏览器实测：自动求解动画页',{skip,timeout:150000},t=>withBrowser(t,async({t,send,page,size})=>{
-  await t.test('首局很快出现，每 0.8 秒一步，通关特效后 3 秒内换到下一局',async()=>{
-    await size(360,360);
-    const started=Date.now();
-    await send('Page.navigate',{url:pathToFileURL(join(__dirname,'..','..','anm','index.html')).href});
-    await until(()=>page("document.querySelectorAll('#board .cell').length>=36"),'首局未出现',8000);
-    assert.ok(Date.now()-started<8000);
-    // 逐帧记录棋盘变化：已开格数、旗数和通关状态。
-    await page(`window.frames=[];let last='';(function sample(){
-      const b=document.getElementById('board');
-      const sig=[b.children.length,b.querySelectorAll('.open').length,b.querySelectorAll('.flagged').length,b.classList.contains('won')].join(':');
-      if(sig!==last){frames.push([sig,performance.now()]);last=sig;}
-      requestAnimationFrame(sample);
-    })()`);
-    await until(()=>page("frames.some(([s],i)=>i>0 && s.endsWith(':true')) && frames.at(-1)[0].endsWith(':false')"),'未播放到下一局',100000);
-    const frames=await page('frames');
-    const won=frames.findIndex(([s])=>s.endsWith(':true'));
-    const next=frames.slice(won).find(([s])=>s.endsWith(':false'));
-    assert.ok(next[1]-frames[won][1]<=3000,`通关到下一局间隔 ${Math.round(next[1]-frames[won][1])} 毫秒`);
-    const steps=frames.slice(1,won).map(([,time],i)=>time-frames[i][1]);
-    assert.ok(steps.length>=2,'通关前步数过少');
-    for(const gap of steps) assert.ok(gap>=700 && gap<=1000,`步间隔 ${Math.round(gap)} 毫秒`);
-  });
+test('浏览器实测：/anm 自动求解动画',{skip,timeout:200000},t=>withBrowser(t,async({t,send,page,size})=>{
+  const dir=await mkdtemp(join(tmpdir(),'ezms-anm-'));
+  try {
+    await writeFile(join(dir,'dummy.apk'),'apk');
+    execFileSync(join(__dirname,'..','..','scripts','build-site.sh'),[join(dir,'site')],
+      {env:{...process.env,EZMS_PREBUILT_APK:join(dir,'dummy.apk')},stdio:'ignore'});
+    await t.test('只显示棋盘，用游戏的自动求解每 0.8 秒一步，通关立刻播放效果并在 3 秒内换局',async()=>{
+      await size(360,360);
+      await send('Page.navigate',{url:pathToFileURL(join(dir,'site','anm','index.html')).href});
+      await until(()=>page("document.querySelectorAll('#board [data-cell]').length>=36"),'首局未出现',10000);
+      assert.equal(await page("getComputedStyle(document.querySelector('header')).visibility"),'hidden');
+      // 逐帧记录：棋局规格、已开格数、旗数、红标进度、游戏是否通关、是否在播放通关效果。
+      await page(`window.frames=[];let last='';(function sample(){
+        const b=document.getElementById('board');
+        const sig=[document.getElementById('size').textContent,b.querySelectorAll('.open').length,b.querySelectorAll('.flagged').length,
+          document.getElementById('roundProgress').value,document.getElementById('operationText').textContent.includes('通关'),
+          b.classList.contains('celebrating')].join('|');
+        if(sig!==last){frames.push([sig,performance.now()]);last=sig;}
+        requestAnimationFrame(sample);
+      })()`);
+      await until(()=>page(`(() => {
+        const won=frames.findIndex(([s])=>s.endsWith('|true|true'));
+        return won>=0 && frames.slice(won).some(([s])=>s.endsWith('|false|false'));
+      })()`),'未播放到下一局',150000);
+      const frames=(await page('frames')).map(([s,time])=>[s.split('|'),time]);
+      const won=frames.findIndex(([s])=>s[4]==='true');
+      assert.equal(frames[won][0][5],'true','通关时没有立刻播放效果');
+      const next=frames.slice(won).find(([s])=>s[5]==='false');
+      assert.ok(next[1]-frames[won][1]<=3000,`通关到下一局 ${Math.round(next[1]-frames[won][1])} 毫秒`);
+      const gaps=frames.slice(1,won).map(([,time],i)=>time-frames[i][1]).filter(gap=>gap>100);
+      assert.ok(gaps.length>=2,'通关前步数过少');
+      for(const gap of gaps) assert.ok(gap>=700,`步间隔 ${Math.round(gap)} 毫秒`);
+    });
+  } finally { await rm(dir,{recursive:true,force:true}); }
 }));

@@ -34,7 +34,6 @@ directories:
   recurse: false
 - name: android
   recurse: false
-- name: anm
 - name: board
 - name: docs
 - name: engine

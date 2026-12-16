@@ -1,5 +1,8 @@
 (() => {
   'use strict';
+  // /anm 动画页（scripts/animation-page.py 生成）或 index.html?anm：只显示棋盘，循环播放自动求解。
+  if(new URLSearchParams(location.search).has('anm')) document.documentElement.setAttribute('data-animation','');
+  const animation=document.documentElement.hasAttribute('data-animation');
   mountGamePage(document,[generationMarkup,editorMarkup,gameMarkup,selectionMarkup,proofMarkup,markingMarkup,seedMarkup]);
   const engine = makeMinesEngine();
   const format = makeProofFormat();
@@ -10,6 +13,7 @@
   const viewport = $('gameViewport');
   const fullscreen = makeGameFullscreen(viewport, $('fullscreenToggle'), $('fullscreenStatus'));
   const feedback = makeGameFeedback($('soundToggle'));
+  if(animation) feedback.sound=()=>{};
   const fields = ['width', 'height', 'levelNormal', 'levelNetwork', 'levelWeighted', 'levelInteger', 'levelDense'];
   let game;
   let editing=false;
@@ -168,10 +172,12 @@
     canUseDraftTotal:()=>editor.canUseDraftTotal(),getDraftTotals:()=>editor.totals,
     calculateDraftTotals:g=>editor.calculateDraftTotals(g),showVerification:previous=>proof.showVerification(previous),controls,openWorker:openGameWorker,makeWorkerCode:makeVerificationWorkerCode});
   const {scheduleVerification,verificationSummary}=verification;
+  const randomSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
+  const coreShards=makeCoreShards({names:globalThis.coreShardNames??[]});
   const {generation,dismissSearchResult}=makeGenerationFlow({
     $,engine,readDimensions,getGame,isAuto,isProofVisible,openWorker:openGameWorker,onChange:controls,gameRequests,say,saySearch,
     makePool:makeGenerationController,logicalCores:()=>navigator.hardwareConcurrency,
-    randomSeed:()=>crypto.getRandomValues(new Uint32Array(1))[0],coreShards:makeCoreShards({names:globalThis.coreShardNames??[]}),
+    randomSeed,coreShards,
     stopAuto:()=>round.stopAuto(),clearHint:()=>proof.clearHint(),render,positionGame,verificationSummary,mount});
   const {prepareGame,verifyDraftExport}=makePositionLoader({ask,format,checkPositionMarks,positionGame,restoreManualMarks,confirmationTargets:engine.confirmationTargets});
   const waitForDraftCheck=bindDraftCheck({$,controls,say,gameRequests,cancelPlayRequest});
@@ -204,8 +210,15 @@
   const {clearHint,updateProofPreview,closeProof}=proof;
   const round=makeRoundController({$,engine,gameModel,makeManualBatch,manualStepAction,gameRequests,getGame,isEditing,ready,generation,
     proof,feedback,boardView,boardOverlays,updateOperationCard,historyControls:input.history,controls,render,say,dismissSearchResult,
-    scheduleVerification,clearSelection,discardOpenedMarks,resetDraftTotals,prepareGame,mount,coord});
+    scheduleVerification,clearSelection,discardOpenedMarks,resetDraftTotals,prepareGame,mount,coord,
+    pacing:animation?{step:800,commit:800}:undefined,onFinish:()=>animationMode?.finished()});
   const {stopAuto,batchControls,updateSolveControl,showMarks}=round;
+  // 动画模式用游戏本身的生成线程、开局和自动求解；生成线程最多两路，嵌入页面时不占满处理器。
+  const animationMode=animation ? makeAnimationMode({makePool:makeGenerationController,coreShards,positionGame,verificationSummary,mount,
+    poolOptions:{rank:engine.generationRanking,scheduleFor:engine.generationSchedule,randomSeed,openWorker:openGameWorker,
+      logicalCores:()=>Math.min(2,navigator.hardwareConcurrency||2)},
+    getGame,isAuto,solve:()=>round.solve(),board:$('board')}) : undefined;
   setInterval(time,250);
   controls();
+  animationMode?.start();
 })();
