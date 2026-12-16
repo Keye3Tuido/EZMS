@@ -4,7 +4,7 @@ Status: maintained by cleararch. Sections 1-3 are regenerated from the code on e
 
 ## 1. Context
 
-52 rules assessed: info 18, pass 22, review 6, warn 6.
+52 rules assessed: info 19, pass 22, review 6, warn 5.
 
 ## 2. Results
 
@@ -22,10 +22,10 @@ Status: maintained by cleararch. Sections 1-3 are regenerated from the code on e
 | DEP-10 | auto | pass | no framework base classes or annotations inside |
 | DEP-11 | semantic | review | judged per change; see section 4 |
 | CMP-01 | semantic | review | judged per change; see section 4 |
-| CMP-02 | measure | info | 21 of 200 frequently co-changing file pairs cross component boundaries |
+| CMP-02 | measure | info | 23 of 200 frequently co-changing file pairs cross component boundaries |
 | CMP-03 | measure | info | no interface has 8 or more methods |
 | CMP-04 | measure | warn | release metadata: none |
-| CMP-05 | measure | info | 17 components; toward CCP (split by change) |
+| CMP-05 | measure | info | 17 components; changes often span components: consider grouping by change (CCP) |
 | CMP-06 | semantic | review | judged per change; see section 4 |
 | MET-01 | auto | pass | dependencies point at more stable components |
 | MET-02 | measure | info | stability and abstractness per component |
@@ -45,13 +45,13 @@ Status: maintained by cleararch. Sections 1-3 are regenerated from the code on e
 | BND-01 | measure | info | view and driver files are thin |
 | BND-02 | semantic | review | judged per change; see section 4 |
 | BND-03 | auto | pass | no SQL text in inner layers (ORM libraries are checked by DEP-05) |
-| BND-04 | measure | warn | main holds 0 types and 55 branches |
+| BND-04 | measure | warn | main holds 0 types and 64 branches |
 | BND-05 | measure | info | 0 partial boundaries (interface and its only implementations in one component) |
 | TST-01 | auto | pass | production code does not depend on tests |
-| TST-02 | measure | info | 10 test files exercise inner layers directly, 18 go through outer layers |
+| TST-02 | measure | info | 11 test files exercise inner layers directly, 18 go through outer layers |
 | TST-03 | measure | warn | 0 test references to component internals, 2 tests coupled to 8 or more production files |
 | TST-04 | auto | pass | no test-support code inside production components |
-| TST-05 | measure | warn | 1 inner components have no tests; 0 platform ties in inner layers |
+| TST-05 | measure | info | 0 inner components have no tests; 0 platform ties in inner layers |
 | EMB-01 | auto | pass | hardware headers only in the platform layer |
 | EMB-02 | auto | pass | operating-system headers only in the platform layer |
 | EMB-03 | auto | pass | no platform conditionals in inner layers |
@@ -83,20 +83,20 @@ inner layers depend on abstractions or entities
 
 ```json
 {
-  "cross_component_dependencies_from_inner_layers": 20,
+  "cross_component_dependencies_from_inner_layers": 21,
   "on_concrete_only": 0
 }
 ```
 
 ### CMP-02
 
-21 of 200 frequently co-changing file pairs cross component boundaries
+23 of 200 frequently co-changing file pairs cross component boundaries
 
 ```json
 {
   "co_changing_pairs": 200,
-  "pairs_across_components": 21,
-  "pairs_within_components": 179,
+  "pairs_across_components": 23,
+  "pairs_within_components": 177,
   "window_days": 90
 }
 ```
@@ -138,18 +138,18 @@ release metadata: none
 
 ### CMP-05
 
-17 components; toward CCP (split by change)
+17 components; changes often span components: consider grouping by change (CCP)
 
 ```json
 {
   "co_changes": 200,
   "components": 17,
-  "cross_component_co_changes": 98,
+  "cross_component_co_changes": 101,
   "files_per_component": {
     "android": 9,
     "board": 8,
     "engine": 12,
-    "engine-constraints": 3,
+    "engine-constraints": 4,
     "engine-cores": 13,
     "engine-generation": 10,
     "engine-inference": 6,
@@ -258,11 +258,11 @@ view and driver files are thin
 
 ### BND-04
 
-main holds 0 types and 55 branches
+main holds 0 types and 64 branches
 
 ```json
 {
-  "branches": 55,
+  "branches": 64,
   "main_files": 1,
   "types": 0
 }
@@ -275,12 +275,12 @@ main holds 0 types and 55 branches
 
 ### TST-02
 
-10 test files exercise inner layers directly, 18 go through outer layers
+11 test files exercise inner layers directly, 18 go through outer layers
 
 ```json
 {
-  "test_files": 52,
-  "test_only_inner_layers": 10,
+  "test_files": 53,
+  "test_only_inner_layers": 11,
   "tests_through_outer_layers": 18
 }
 ```
@@ -301,7 +301,7 @@ main holds 0 types and 55 branches
 
 ### TST-05
 
-1 inner components have no tests; 0 platform ties in inner layers
+0 inner components have no tests; 0 platform ties in inner layers
 
 ```json
 {
@@ -316,12 +316,9 @@ main holds 0 types and 55 branches
     "worker"
   ],
   "platform_ties_in_inner": 0,
-  "without_tests": [
-    "engine-constraints"
-  ]
+  "without_tests": []
 }
 ```
-- engine-constraints
 
 ### DEC-01
 
@@ -380,18 +377,19 @@ change rate per component (boundaries belong between different rates)
   "commits_per_component": {
     "android": 6,
     "board": 14,
-    "engine": 8,
+    "engine": 9,
+    "engine-constraints": 1,
     "engine-cores": 3,
     "engine-generation": 9,
-    "engine-inference": 3,
+    "engine-inference": 4,
     "features-editor": 2,
-    "features-game": 17,
+    "features-game": 18,
     "features-generation": 7,
     "features-marking": 6,
     "features-proof": 14,
     "features-seed": 1,
     "features-selection": 4,
-    "root": 100,
+    "root": 101,
     "shell": 8,
     "worker": 1
   },
@@ -442,3 +440,4 @@ decoupling mode: source-level (one deployable)
 - **CMP-01** (2026-12-16, agent): 安卓壳文件方法多但只服务同一类请求方（安卓 App 外壳：页面承载、站点缓存、APK 更新），本次不拆分。 Reason: 本次改动不涉及 android/；拆分属于独立重构，需用户另行决定。
 - **CLS-04** (2026-12-16, agent): engine/junction-table.js 的 junctionTable 是脚本生成的只读常量表，不是可变共享状态，保留。 Reason: 由 scripts/build-junction-table.cjs 生成，运行时不写入。
 - **CLS-01** (2026-12-16, agent): 在 board/view.js 增加 celebrate 并在 mount 中清除通关效果，是必要的修改。 Reason: 通关效果要给每个棋格设置到中心的距离，并在换局时清除；棋格按钮和 mount 都只在 board/view.js 里，另做插件只能重复遍历同一组按钮，还要另外挂接换局时机。
+- **CLS-01** (2026-12-16, agent): Editing the three engine files in place was necessary; the changes are internal hot-loop optimizations of existing algorithms, not new behaviour that could be a plugin. Reason: Numeric state keys in transferCounts, early span cutoff in weightedProof.combine, and array-indexed rows plus resumable variable scan in minimumProof. Generated boards for 12 size/level/seed cases are byte-identical to before; 435 node tests pass.
