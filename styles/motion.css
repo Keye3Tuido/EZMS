@@ -102,13 +102,31 @@ dialog[open].is-closing::backdrop { background-color: transparent; }
 @property --hold-progress { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
 @keyframes hold-ring { from { --hold-progress: 0deg; } to { --hold-progress: 360deg; } }
 
-/* 通关效果（游戏与动画页共用）：金色波纹从棋盘中心向外扫过，旗子依次跳起。--d 是棋格到中心的距离。 */
-.board.celebrating { animation: win-glow 1.3s ease-out; }
-.board.celebrating .cell.open { animation: win-wave 900ms ease-out both; animation-delay: calc(var(--d, 0) * 60ms); }
-.board.celebrating .cell.flagged > .icon { animation: win-flag 700ms ease-out both; animation-delay: calc(var(--d, 0) * 60ms + 120ms); }
-@keyframes win-wave { 40% { background: #ffe9a8; scale: 1.06; } }
-@keyframes win-flag { 40% { translate: 0 -14%; scale: 1.2; color: #c9851c; } }
-@keyframes win-glow { 30% { box-shadow: 0 0 0 4px #f2c45a, 0 0 28px #f2c45a99; } }
+/* 通关效果（游戏与动画页共用）：以整个棋盘为目标，一圈由中心向四周扩散，时长只比通关音效（约 0.4 秒）略长。
+   数字和旗子按到中心的距离 --d 依次放大再缩回，金色光环随同一个波前扫过棋格区域，棋盘外框同时泛出光晕。 */
+@property --win-r { syntax: '<number>'; inherits: false; initial-value: -.3; }
+.board.celebrating { animation: win-glow 480ms ease-out; }
+.board.celebrating .cell-number { display: inline-block; } /* 行内元素不吃 scale */
+.board.celebrating :is(.cell-number, .cell.flagged > .icon) {
+  animation: win-pop 200ms ease-out both;
+  animation-delay: calc(var(--d, 0) * 300ms);
+}
+.board.celebrating::after {
+  content: '';
+  position: absolute;
+  inset: var(--column-axis) 0 0 var(--row-axis);
+  z-index: 3;
+  pointer-events: none;
+  background: radial-gradient(circle farthest-corner at 50% 50%,
+    transparent calc((var(--win-r) - .3) * 100%),
+    #f2c45a55 calc((var(--win-r) - .06) * 100%),
+    #ffe9a877 calc(var(--win-r) * 100%),
+    transparent calc((var(--win-r) + .06) * 100%));
+  animation: win-spread 520ms ease-out both;
+}
+@keyframes win-pop { 50% { scale: 1.3; } }
+@keyframes win-spread { from { --win-r: -.1; } to { --win-r: 1.3; } }
+@keyframes win-glow { 40% { box-shadow: 0 0 0 3px #f2c45a, 0 0 22px #f2c45a88; } }
 @media (prefers-reduced-motion: reduce) {
-  .board.celebrating, .board.celebrating .cell.open, .board.celebrating .cell.flagged > .icon { animation: none; }
+  .board.celebrating, .board.celebrating::after, .board.celebrating :is(.cell-number, .cell.flagged > .icon) { animation: none; }
 }

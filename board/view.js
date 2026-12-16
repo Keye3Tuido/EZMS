@@ -184,10 +184,11 @@ function makeBoardView({$,format,icon,element,feedback,overlays,inkGlyph,selectB
     time(game);
   }
 
-  // 通关效果：按棋格到中心的距离错开，金色波纹由中心向外扫过（styles/motion.css）。换局时 mount 清除。
+  // 通关效果：整个棋盘作为目标，一圈由中心向四周扩散，数字和旗子依次放大再缩回，并带金色光环（styles/motion.css）。
+  // 这里只给棋格写到中心的归一化距离 --d（0 为中心，1 为最远的角），换局时 mount 清除。
   function celebrate(game) {
-    const {w,h}=game.board, cx=(w-1)/2, cy=(h-1)/2;
-    for(const [i,b] of buttons.entries()) b.style.setProperty('--d',String(Math.hypot(i%w-cx,Math.floor(i/w)-cy)));
+    const {w,h}=game.board, cx=(w-1)/2, cy=(h-1)/2, far=Math.hypot(cx,cy)||1;
+    for(const [i,b] of buttons.entries()) b.style.setProperty('--d',(Math.hypot(i%w-cx,Math.floor(i/w)-cy)/far).toFixed(3));
     const root=$('board');
     root.classList.remove('celebrating');
     void root.offsetWidth;
