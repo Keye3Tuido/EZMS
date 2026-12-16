@@ -14,3 +14,5 @@ files:
   purpose: 面向界面的提示、可玩性验证、公开局面还原与无猜枚举
 - name: verify.js
   purpose: 按轮次回放整局推导，统计难度并判定是否无猜
+- name: pieces.js
+  purpose: 线索分成互不相交的几片时取出一片构成子局面，其余各片固定为可行布局，供最少线索逐岛证明

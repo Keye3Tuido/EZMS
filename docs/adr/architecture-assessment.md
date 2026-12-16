@@ -22,7 +22,7 @@ Status: maintained by cleararch. Sections 1-3 are regenerated from the code on e
 | DEP-10 | auto | pass | no framework base classes or annotations inside |
 | DEP-11 | semantic | review | judged per change; see section 4 |
 | CMP-01 | semantic | review | judged per change; see section 4 |
-| CMP-02 | measure | info | 23 of 200 frequently co-changing file pairs cross component boundaries |
+| CMP-02 | measure | info | 24 of 200 frequently co-changing file pairs cross component boundaries |
 | CMP-03 | measure | info | no interface has 8 or more methods |
 | CMP-04 | measure | warn | release metadata: none |
 | CMP-05 | measure | info | 17 components; changes often span components: consider grouping by change (CCP) |
@@ -48,7 +48,7 @@ Status: maintained by cleararch. Sections 1-3 are regenerated from the code on e
 | BND-04 | measure | warn | main holds 0 types and 64 branches |
 | BND-05 | measure | info | 0 partial boundaries (interface and its only implementations in one component) |
 | TST-01 | auto | pass | production code does not depend on tests |
-| TST-02 | measure | info | 11 test files exercise inner layers directly, 18 go through outer layers |
+| TST-02 | measure | info | 12 test files exercise inner layers directly, 18 go through outer layers |
 | TST-03 | measure | warn | 0 test references to component internals, 2 tests coupled to 8 or more production files |
 | TST-04 | auto | pass | no test-support code inside production components |
 | TST-05 | measure | info | 0 inner components have no tests; 0 platform ties in inner layers |
@@ -83,33 +83,33 @@ inner layers depend on abstractions or entities
 
 ```json
 {
-  "cross_component_dependencies_from_inner_layers": 21,
+  "cross_component_dependencies_from_inner_layers": 22,
   "on_concrete_only": 0
 }
 ```
 
 ### CMP-02
 
-23 of 200 frequently co-changing file pairs cross component boundaries
+24 of 200 frequently co-changing file pairs cross component boundaries
 
 ```json
 {
   "co_changing_pairs": 200,
-  "pairs_across_components": 23,
-  "pairs_within_components": 177,
+  "pairs_across_components": 24,
+  "pairs_within_components": 176,
   "window_days": 90
 }
 ```
+- board/view.js + index.html: 10 commits together (91%)
 - features/game/controller.js + index.html: 9 commits together (100%)
-- board/view.js + index.html: 8 commits together (89%)
 - index.html + shell/feedback.js: 8 commits together (100%)
-- app.js + board/view.js: 6 commits together (67%)
+- app.js + board/view.js: 6 commits together (55%)
 - features/generation/controller.js + index.html: 6 commits together (100%)
 - features/proof/formula-view.js + index.html: 6 commits together (67%)
 - README.md + features/proof/formula-view.js: 5 commits together (56%)
+- app.js + features/game/pure.js: 5 commits together (100%)
 - features/game/animation.js + index.html: 5 commits together (100%)
-- features/marking/controller.js + index.html: 5 commits together (100%)
-- features/proof/chain.js + index.html: 5 commits together (100%)
+- features/game/pure.js + index.html: 5 commits together (100%)
 
 ### CMP-03
 
@@ -152,7 +152,7 @@ release metadata: none
     "engine-constraints": 4,
     "engine-cores": 13,
     "engine-generation": 10,
-    "engine-inference": 6,
+    "engine-inference": 7,
     "features-editor": 6,
     "features-game": 7,
     "features-generation": 6,
@@ -275,12 +275,12 @@ main holds 0 types and 64 branches
 
 ### TST-02
 
-11 test files exercise inner layers directly, 18 go through outer layers
+12 test files exercise inner layers directly, 18 go through outer layers
 
 ```json
 {
-  "test_files": 53,
-  "test_only_inner_layers": 11,
+  "test_files": 54,
+  "test_only_inner_layers": 12,
   "tests_through_outer_layers": 18
 }
 ```
@@ -376,20 +376,20 @@ change rate per component (boundaries belong between different rates)
 {
   "commits_per_component": {
     "android": 6,
-    "board": 14,
-    "engine": 9,
-    "engine-constraints": 1,
+    "board": 16,
+    "engine": 10,
+    "engine-constraints": 2,
     "engine-cores": 3,
     "engine-generation": 9,
     "engine-inference": 4,
     "features-editor": 2,
-    "features-game": 18,
+    "features-game": 19,
     "features-generation": 7,
     "features-marking": 6,
     "features-proof": 14,
     "features-seed": 1,
     "features-selection": 4,
-    "root": 101,
+    "root": 106,
     "shell": 8,
     "worker": 1
   },
@@ -441,3 +441,9 @@ decoupling mode: source-level (one deployable)
 - **CLS-04** (2026-12-16, agent): engine/junction-table.js 的 junctionTable 是脚本生成的只读常量表，不是可变共享状态，保留。 Reason: 由 scripts/build-junction-table.cjs 生成，运行时不写入。
 - **CLS-01** (2026-12-16, agent): 在 board/view.js 增加 celebrate 并在 mount 中清除通关效果，是必要的修改。 Reason: 通关效果要给每个棋格设置到中心的距离，并在换局时清除；棋格按钮和 mount 都只在 board/view.js 里，另做插件只能重复遍历同一组按钮，还要另外挂接换局时机。
 - **CLS-01** (2026-12-16, agent): Editing the three engine files in place was necessary; the changes are internal hot-loop optimizations of existing algorithms, not new behaviour that could be a plugin. Reason: Numeric state keys in transferCounts, early span cutoff in weightedProof.combine, and array-indexed rows plus resumable variable scan in minimumProof. Generated boards for 12 size/level/seed cases are byte-identical to before; 435 node tests pass.
+- **CLS-01** (2026-12-16, agent): The new tree transfer is a separate module (engine/constraints/tree.js); the three edited files only register it in the assembly, worker source list and classification fallback order, which cannot be done without editing them. Reason: Tree transfer matches transferCounts cell for cell on 400 small and 17 wide contexts; 12 end-to-end generation cases produce identical boards; 444 node tests pass.
+- **CLS-01** (2026-12-16, agent): Edited board/view.js render() directly to update the two anm HUD counters. Reason: The values (remaining mines, flag count) are already computed in render() from the same state as #remaining; a separate plugin would duplicate that state read for a 4-line change.
+- **CLS-01** (2026-12-16, agent): Edited board/view.js in place: celebrate() already lived there, and the change only removes the per-cell --d assignment so the effect targets the whole board. Reason: No new extension point needed. The visual part moved to a ::after rule in styles/motion.css; the view only toggles the 'celebrating' class.
+- **CLS-01** (2026-12-16, agent): Edited board/view.js in place: celebrate() already lived there, and the change only writes per-cell position data (--d, --ux, --uy) for the board-level ripple. Reason: No new extension point needed. The wave is driven by one board-level CSS animation in styles/motion.css; the view only writes each cell's position and toggles the 'celebrating' class.
+- **CLS-01** (2026-12-16, agent): Edited board/view.js to take an injected ripple and call it from celebrate() and mount(); the water effect itself was added as a new module instead of growing the view. Reason: The ripple logic lives in the new board/ripple.js, injected into the view like the overlays. view.js only calls ripple.play() and ripple.stop().
+- **CLS-01** (2026-12-16, agent): Edited board/view.js in place to drop the injected ripple and write per-cell --d for the CSS spread pulse. Reason: celebrate() already lived in the view; it now only writes each cell's normalized distance and toggles the class. The effect itself is plain CSS in styles/motion.css, and the SVG-filter module was removed.

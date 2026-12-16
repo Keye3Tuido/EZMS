@@ -20,6 +20,8 @@ files:
   purpose: 种子编解码、红蓝标记与开局安全
 - name: totals-and-schedule.test.cjs
   purpose: 选区总雷数、多种开局与搜索线程计划
+- name: island-minimum.test.cjs
+  purpose: 多片线索拼成的宽边界局面逐岛证出首步最少线索
 - name: tree-transfer.test.cjs
   purpose: 合并树传递与沿边界传递逐格对拍，覆盖总雷数、已知雷图、预算与矛盾局面
 depends_on:

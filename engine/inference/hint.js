@@ -2,7 +2,7 @@
 
 // 提示：把一步推导扩展为同组结论的批量确认，并按轮次给出下一步提示。
 function makeInferenceHint(deps) {
-  const {adj,opening,equivalentGroups,constraints,classifyRows,analyze,targetProof,isWideFrontier,minimumProof,minimizeMove,openingProof}=deps;
+  const {adj,opening,equivalentGroups,constraints,classifyRows,analyze,targetProof,isWideFrontier,minimumProof,minimizeMove,openingProof,clueComponents,transferRows}=deps;
 
   function batchMove(p,visible,marks,move,ns,budget=120000,knownSafe,partial=false) {
     const context=constraints(p,visible,marks,ns,knownSafe);
@@ -30,7 +30,8 @@ function makeInferenceHint(deps) {
       const v=group[0], state=judged.state[v];
       if(state!=='safe' && state!=='mine' || group.every(i=>covered.has(i))) continue;
       const value=Number(state==='mine'), target=group.find(i=>!covered.has(i));
-      const proof=targetProof(rows,target,value);
+      // 穷举推导的线索组钉死的格，以同一组线索的穷举作为推导。
+      const proof=targetProof(rows,target,value) ?? (move.kind==='enumeration' ? {...move,vs:[target],value} : null);
       // partial 时，只能靠整数推导、在本组线索上写不出证明的格留给后续步骤，不让整批作废。
       if(!proof) {if(partial) continue;return null;}
       const symmetric=[...new Set(proof.vs.flatMap(i=>equivalent.get(i)??[i]))].sort((a,b)=>a-b);
@@ -137,6 +138,19 @@ function makeInferenceHint(deps) {
         // 格已被精确分类钉死但现有技巧都写不出线性推导时，它属于整数推导层
         // （docs/junction-theory.md 定理 22、38）。以全部公开条件的分情况穷举作为推导，再由 minimizeMove 求最少线索。
         // 宽边界局面不走这条路：它们由 playableHint 与 verifyPlayable 的精确分类整轮推进。
+        // 宽边界分成几片（群岛）时，某片线索单独钉死目标，就以该片全部线索的穷举作为推导，再由 minimizeMove 求最少线索。
+        if(!a.move && fixed.length && judgment.status==='complete' && isWideFrontier(context.frontier.size)) {
+          const parts=clueComponents(context.local);
+          if(parts.length>1) for(const part of parts) {
+            const target=fixed.find(v=>part.cells.includes(v));
+            if(target===undefined) continue;
+            const alone=transferRows(visible,{rows:part.rows,local:part.rows,unknown:part.cells},minimumBudget);
+            if(alone.status!=='complete' || alone.state[target]!==judgment.state[target]) continue;
+            a.move={vs:[target],value:Number(judgment.state[target]==='mine'),level:4,kind:'enumeration',exact:true,depth:2,
+              sources:part.rows.map(row=>row.source)};
+            break;
+          }
+        }
         if(!a.move && fixed.length && judgment.status==='complete' && !isWideFrontier(context.frontier.size)) {
           const target=fixed[0];
           a.move={vs:[target],value:Number(judgment.state[target]==='mine'),level:4,kind:'enumeration',exact:true,depth:2,

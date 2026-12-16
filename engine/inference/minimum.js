@@ -2,13 +2,13 @@
 
 // 最少线索：在已找到的推导上求钉死目标所需的最少线索组。
 function makeInferenceMinimum(deps) {
-  const {range,adj,equivalentGroups,constraints,classify,transfer,transferRows,classifyRows,elementary,escalatedBudget,targetProof,hasIndependentFrontier,clueComponents,isWideFrontier}=deps;
+  const {range,adj,equivalentGroups,constraints,classify,transfer,transferRows,transferCounts,pieceContext,pieceOf,classifyRows,elementary,escalatedBudget,targetProof,hasIndependentFrontier,clueComponents,isWideFrontier}=deps;
 
   // Verify the support of an already established conclusion. An opposing
   // witness must violate at least one clue in every possible proof of it.
   function minimumProof(p,visible,marks,move,{ns=adj(p.w,p.h),budget=120000,
-    target=move.vs[0],value=move.value,alternative=false,knownSafe}={}) {
-    const {rows,unknown,frontier}=constraints(p,visible,marks,ns,knownSafe);
+    target=move.vs[0],value=move.value,alternative=false,knownSafe,context}={}) {
+    const {rows,unknown,frontier}=context??constraints(p,visible,marks,ns,knownSafe);
     if(!alternative && move.sources.length===1) return {...move,minimum:true};
     let left=budget;
     const bits=rows.map((_,i)=>1n<<BigInt(i));
@@ -25,6 +25,80 @@ function makeInferenceMinimum(deps) {
     const targetOutsideUnknown=Number(!unknown.includes(target));
     let witness;
     const checked=new Map();
+    const countBits=values=>values.reduce((mask,n)=>mask|1n<<BigInt(n),0n);
+    function sumset(a,b) {
+      let out=0n;
+      for(let shift=0n;a;a>>=1n,shift++) if(a&1n) out|=b<<shift;
+      return out;
+    }
+    // 所选线索分成互不相交的几片时（群岛），只在目标所在的一片里求反例，其余各片压缩成可能的雷数集合，
+    // 与不受所选线索约束的格一起检验总雷数。返回见证、false（无反例）、null（超出预算）；不适用时返回 undefined。
+    // 不含目标的片只由所含线索决定，可能雷数与各雷数下的一组布局在同一次求最少线索中复用。
+    const pieceTotals=new Map(), piecePlacements=new Map();
+    const pieceKey=local=>local.map(row=>row.source).sort((a,b)=>a-b).join(',');
+    function separated(equations,totalRow) {
+      // 只用于宽边界：小局面沿用原搜索，结果与预算消耗都不变。
+      if(!transferCounts || targetOutsideUnknown || equations.length<2 || !isWideFrontier(frontier.size)) return;
+      const parts=clueComponents(equations);
+      if(parts.length<2) return;
+      const home=parts.find(({cells})=>cells.includes(target));
+      if(!home) return;
+      const spend=nodes=>{left-=Math.max(1,nodes??1);return left>=0;};
+      const reduced=home.rows.map(row=>row.vs.includes(target) ? {...row,vs:row.vs.filter(v=>v!==target),rhs:row.rhs-(1-value)} : row);
+      if(reduced.some(row=>row.rhs<0 || row.rhs>row.vs.length)) return false;
+      const homeCells=home.cells.filter(v=>v!==target), homeLocal=reduced.filter(row=>row.vs.length);
+      const homeTotals=transferCounts(visible,{rows:homeLocal,local:homeLocal,unknown:homeCells},left,'totals');
+      if(homeTotals.status==='budget' || !spend(1)) {left=-1;return null;}
+      if(homeTotals.status!=='complete') return false;
+      const others=parts.filter(part=>part!==home), sets=[];
+      for(const {rows:local,cells} of others) {
+        const key=pieceKey(local);
+        let set=pieceTotals.get(key);
+        if(set===undefined) {
+          const totals=transferCounts(visible,{rows:local,local,unknown:cells},left,'totals');
+          if(totals.status==='budget' || !spend(1)) {left=-1;return null;}
+          set=totals.status==='complete' ? countBits(totals.values) : 0n;
+          pieceTotals.set(key,set);
+        }
+        if(!set) return false;
+        sets.push(set);
+      }
+      const covered=new Set(equations.flatMap(row=>row.vs));
+      const loose=withoutTarget.filter(v=>!covered.has(v));
+      // prefix[i] 为前 i 片与零散格合起来可能的雷数。
+      const prefix=[(2n<<BigInt(loose.length))-1n];
+      for(const set of sets) prefix.push(sumset(prefix.at(-1),set));
+      const goal=totalRow ? totalRow.rhs-(1-value) : undefined;
+      let homeCount=homeTotals.values.find(k=>goal===undefined || goal-k>=0 && (prefix.at(-1)>>BigInt(goal-k))&1n);
+      if(homeCount===undefined) return false;
+      const result=new Int8Array(visible.length).fill(0);
+      result[target]=1-value;
+      function place(local,cells,count,reuse) {
+        const key=reuse && pieceKey(local)+':'+count;
+        let layout=reuse && piecePlacements.get(key);
+        if(!layout) {
+          const rowsWithCount=[...local,{source:-1,rhs:count,vs:cells}];
+          const found=transferRows(visible,{rows:rowsWithCount,local,unknown:cells},left,true);
+          if(found.status!=='complete' || !spend(found.nodes)) return false;
+          layout=cells.map(v=>Number(!!found.bombs[v]));
+          if(reuse) piecePlacements.set(key,layout);
+        }
+        cells.forEach((v,i)=>{result[v]=layout[i];});
+        return true;
+      }
+      if(!place(homeLocal,homeCells,homeCount)) {left=-1;return null;}
+      // 从后往前为每片选一个可行雷数，保证前面各片与零散格仍能凑满剩余雷数。
+      let rest=goal===undefined ? undefined : goal-homeCount;
+      for(let i=others.length-1;i>=0;i--) {
+        const options=[...Array(others[i].cells.length+1).keys()].filter(k=>(sets[i]>>BigInt(k))&1n);
+        const count=options.find(k=>rest===undefined || rest-k>=0 && (prefix[i]>>BigInt(rest-k))&1n);
+        if(!place(others[i].rows,others[i].cells,count,true)) {left=-1;return null;}
+        if(rest!==undefined) rest-=count;
+      }
+      let spare=rest??p.mines-marks.size-[...result].reduce((a,b)=>a+b,0);
+      for(const v of loose) result[v]=Number(spare-->0);
+      return result;
+    }
     function possible(selected) {
       if(checked.has(selected)) {
         const cached=checked.get(selected);
@@ -33,6 +107,12 @@ function makeInferenceMinimum(deps) {
       }
       const equations=rows.filter((r,i)=>r!==total && (selected&bits[i]));
       const active=selected&totalBit ? [...equations,total] : equations;
+      const split=separated(equations,selected&totalBit ? total : null);
+      if(split!==undefined) {
+        if(split!==null) checked.set(selected,split||null);
+        if(split) witness=split;
+        return split===null ? null : !!split;
+      }
       const used=new Set(equations.flatMap(r=>r.vs));
       const variables=order.filter(v=>v!==target && used.has(v));
       const unused=order.filter(v=>v!==target && !used.has(v)).concat(free);
@@ -313,17 +393,65 @@ function makeInferenceMinimum(deps) {
     return minimizeWithin(p,visible,marks,move,ns,judgment,{...options,minimumBudget:escalatedBudget});
   }
 
-  function minimizeWithin(p,visible,marks,move,ns,judgment,{minimumBudget=120000,skip,knownSafe}={}) {
+  // 逐岛求最少线索：线索分成几片时，每片在自己的子局面（pieceOf）里求最少线索，整盘取各片最小值。
+  // 子局面里的反例都能补成全盘反例，所以各片的下界对全盘成立；只接受不含子局面总雷数行的推导，
+  // 这样的推导只用真实线索，在全盘同样钉死目标。任何一片不能证完时返回 undefined，由全盘搜索接手。
+  function islandMinimum(p,visible,marks,move,ns,judgment,context,options) {
+    if(!transferCounts || context.frontier.size<=64) return;
+    const parts=clueComponents(context.local);
+    if(parts.length<2) return;
+    const {minimumBudget=120000,skip}=options;
+    judgment??=classifyRows(visible,context,minimumBudget,true);
+    if(judgment.status!=='complete') return;
+    const pinned=v=>!skip?.has(v) && (judgment.state[v]==='safe' || judgment.state[v]==='mine');
+    const covered=new Set(parts.flatMap(part=>part.cells));
+    if(context.unknown.some(v=>!covered.has(v) && pinned(v))) return;
+    let best;
+    for(const part of parts) {
+      const target=part.cells.find(pinned);
+      if(target===undefined) continue;
+      const piece=pieceOf(visible,context,parts,part,minimumBudget);
+      if(!piece) return;
+      const value=Number(judgment.state[target]==='mine');
+      const inside=move.sources.every(s=>s!==-1 && part.rows.some(row=>row.source===s));
+      let proof=inside ? move : targetProof(part.rows,target,value);
+      if(!proof) {
+        // 技巧写不出推导时，岛内线索单独钉死目标，就以岛内全部线索的穷举作为推导，再求最少线索。
+        const alone=transferRows(visible,{rows:part.rows,local:part.rows,unknown:part.cells},minimumBudget);
+        if(alone.status!=='complete' || alone.state[target]!==judgment.state[target]) return;
+        proof={vs:[target],value,level:4,kind:'enumeration',exact:true,depth:2,sources:part.rows.map(row=>row.source)};
+      }
+      if(proof.sources.includes(-1)) return;
+      const total=piece.rows.find(row=>row.source===-1);
+      const pieceP=total ? {...p,mines:total.rhs+marks.size} : p;
+      // 子局面只含一片线索，规模远小于全盘，给足预算以证完整片的最少线索。
+      const found=minimizeWithin(pieceP,visible,marks,proof,ns,judgment,{...options,context:piece,minimumBudget:minimumBudget*10});
+      if(!found.positionMinimum || found.sources.includes(-1)) return;
+      if(!best || found.sources.length<best.sources.length) best=found;
+    }
+    return best && {...best,positionMinimum:true};
+  }
+
+  function minimizeWithin(p,visible,marks,move,ns,judgment,options={}) {
+    const {minimumBudget=120000,skip,knownSafe}=options;
     // The elementary pass checks every one- and two-row deduction first.
     if(move.level<=1) return {...move,minimum:true,positionMinimum:true};
-    const context=constraints(p,visible,marks,ns,knownSafe);
+    const context=options.context??constraints(p,visible,marks,ns,knownSafe);
+    if(!options.context && move.sources.length>=3) {
+      const islands=islandMinimum(p,visible,marks,move,ns,judgment,context,options);
+      if(islands) return islands;
+    }
+    const piece=move.sources.length>=3 ? pieceContext(visible,context,move,minimumBudget) : undefined;
+    if(piece && (transferMinimum(piece,move) || sharedTransferMinimum(visible,piece,move,minimumBudget))) {
+      return {...move,minimum:true,positionMinimum:true};
+    }
     if(transferMinimum(context,move) || sharedTransferMinimum(visible,context,move,minimumBudget) ||
       Math.min(p.w,p.h)>=32 && componentMinimum(visible,context,move.sources.length,minimumBudget) ||
       move.sources.length===3 && !elementary(context.rows,vs=>vs.some(v=>!skip?.has(v)))) {
       // 单条和两条线索（含总雷数）的推导已由基础检查完整枚举。没有这类推导时，三条线索即为最少。
       return {...move,minimum:true,positionMinimum:true};
     }
-    let best=minimumProof(p,visible,marks,move,{ns,budget:minimumBudget,target:move.vs.find(v=>!skip?.has(v)),knownSafe});
+    let best=minimumProof(p,visible,marks,move,{ns,budget:minimumBudget,target:move.vs.find(v=>!skip?.has(v)),knownSafe,context:options.context});
     if(best.minimum && best.sources.length<=2) return {...best,positionMinimum:true};
     judgment??=classifyRows(visible,context,minimumBudget,true);
     let minimum=best.minimum && judgment.status==='complete';
@@ -343,7 +471,7 @@ function makeInferenceMinimum(deps) {
       const state=judgment.state[v];
       if(state!=='safe' && state!=='mine') continue;
       if(!minimum) {checkedAll=false;break;}
-      const check=minimumProof(p,visible,marks,best,{ns,target:v,value:Number(state==='mine'),alternative:true,budget:minimumBudget,knownSafe});
+      const check=minimumProof(p,visible,marks,best,{ns,target:v,value:Number(state==='mine'),alternative:true,budget:minimumBudget,knownSafe,context:options.context});
       minimum &&= check.minimum;
       lower=lower===undefined || boundOf(check)===undefined ? undefined : Math.min(lower,boundOf(check));
       if(check.sources.length<best.sources.length) best=check;

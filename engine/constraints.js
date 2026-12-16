@@ -5,9 +5,9 @@ function makeMinesConstraints(board,makeTotals=makeSelectionTotals,parts) {
   const {rows=makeConstraintRows,transfer=makeConstraintTransfer,tree=makeConstraintTree,search=makeConstraintSearch}=parts??{};
   const deps={...board};
   for(const make of [rows,transfer,tree,search]) Object.assign(deps,make(deps));
-  const {adj,split,equivalentGroups,constraints,classify,transfer:transferBoard,transferRows,classifyRows,possibleMineTotals,gate}=deps;
+  const {adj,split,equivalentGroups,constraints,classify,transfer:transferBoard,transferRows,transferCounts,classifyRows,possibleMineTotals,gate}=deps;
   const {selectionTotals}=makeTotals({adj,constraints,split});
-  return {split,equivalentGroups,constraints,classify,transfer:transferBoard,transferRows,classifyRows,possibleMineTotals,selectionTotals,gate};
+  return {split,equivalentGroups,constraints,classify,transfer:transferBoard,transferRows,transferCounts,classifyRows,possibleMineTotals,selectionTotals,gate};
 }
 
 if(typeof module!=='undefined') module.exports=(board)=>makeMinesConstraints(board,require('./selection-totals'),{
