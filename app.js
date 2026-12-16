@@ -13,7 +13,6 @@
   const viewport = $('gameViewport');
   const fullscreen = makeGameFullscreen(viewport, $('fullscreenToggle'), $('fullscreenStatus'));
   const feedback = makeGameFeedback($('soundToggle'));
-  if(animation) feedback.sound=()=>{};
   const fields = ['width', 'height', 'levelNormal', 'levelNetwork', 'levelWeighted', 'levelInteger', 'levelDense'];
   let game;
   let editing=false;

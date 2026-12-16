@@ -4,7 +4,7 @@ Status: maintained by cleararch. Sections 1-3 are regenerated from the code on e
 
 ## 1. Context
 
-52 rules assessed: info 18, pass 22, review 6, warn 6.
+52 rules assessed: info 18, pass 23, review 5, warn 6.
 
 ## 2. Results
 
@@ -45,7 +45,7 @@ Status: maintained by cleararch. Sections 1-3 are regenerated from the code on e
 | BND-01 | measure | info | view and driver files are thin |
 | BND-02 | semantic | review | judged per change; see section 4 |
 | BND-03 | auto | pass | no SQL text in inner layers (ORM libraries are checked by DEP-05) |
-| BND-04 | measure | warn | main holds 0 types and 35 branches |
+| BND-04 | measure | warn | main holds 0 types and 34 branches |
 | BND-05 | measure | info | 0 partial boundaries (interface and its only implementations in one component) |
 | TST-01 | auto | pass | production code does not depend on tests |
 | TST-02 | measure | info | 10 test files exercise inner layers directly, 16 go through outer layers |
@@ -100,13 +100,13 @@ inner layers depend on abstractions or entities
   "window_days": 90
 }
 ```
+- board/view.js + index.html: 8 commits together (89%)
 - index.html + shell/feedback.js: 8 commits together (100%)
-- board/view.js + index.html: 7 commits together (88%)
 - features/game/controller.js + index.html: 7 commits together (100%)
+- app.js + board/view.js: 6 commits together (67%)
 - features/generation/controller.js + index.html: 6 commits together (100%)
 - features/proof/formula-view.js + index.html: 6 commits together (67%)
 - README.md + features/proof/formula-view.js: 5 commits together (56%)
-- app.js + board/view.js: 5 commits together (62%)
 - features/marking/controller.js + index.html: 5 commits together (100%)
 - features/proof/chain.js + index.html: 5 commits together (100%)
 - features/proof/controller.js + index.html: 5 commits together (100%)
@@ -258,11 +258,11 @@ view and driver files are thin
 
 ### BND-04
 
-main holds 0 types and 35 branches
+main holds 0 types and 34 branches
 
 ```json
 {
-  "branches": 35,
+  "branches": 34,
   "main_files": 1,
   "types": 0
 }
@@ -379,19 +379,19 @@ change rate per component (boundaries belong between different rates)
 {
   "commits_per_component": {
     "android": 6,
-    "board": 13,
+    "board": 14,
     "engine": 8,
     "engine-cores": 3,
     "engine-generation": 9,
     "engine-inference": 3,
     "features-editor": 2,
-    "features-game": 8,
+    "features-game": 9,
     "features-generation": 7,
     "features-marking": 6,
     "features-proof": 14,
     "features-seed": 1,
     "features-selection": 4,
-    "root": 88,
+    "root": 89,
     "shell": 8,
     "worker": 1
   },
@@ -441,3 +441,4 @@ decoupling mode: source-level (one deployable)
 - **DEP-11** (2026-12-16, agent): 保留现状。board/zoom.js 的 instanceof Element/Node 是浏览器事件目标的类型守卫，engine/inference/hint.js 的 instanceof Set 是参数归一化，均非按类型分派的业务分支。 Reason: 三处各自独立，没有在多处重复同一条件，不需要多态扩展点。
 - **CMP-01** (2026-12-16, agent): 安卓壳文件方法多但只服务同一类请求方（安卓 App 外壳：页面承载、站点缓存、APK 更新），本次不拆分。 Reason: 本次改动不涉及 android/；拆分属于独立重构，需用户另行决定。
 - **CLS-04** (2026-12-16, agent): engine/junction-table.js 的 junctionTable 是脚本生成的只读常量表，不是可变共享状态，保留。 Reason: 由 scripts/build-junction-table.cjs 生成，运行时不写入。
+- **CLS-01** (2026-12-16, agent): 在 board/view.js 增加 celebrate 并在 mount 中清除通关效果，是必要的修改。 Reason: 通关效果要给每个棋格设置到中心的距离，并在换局时清除；棋格按钮和 mount 都只在 board/view.js 里，另做插件只能重复遍历同一组按钮，还要另外挂接换局时机。

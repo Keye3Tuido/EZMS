@@ -7,7 +7,7 @@ const {join}=require('node:path');
 const {pathToFileURL}=require('node:url');
 const {skip,withBrowser,until}=require('./harness.cjs');
 
-test('浏览器实测：/anm 自动求解动画',{skip,timeout:200000},t=>withBrowser(t,async({t,send,page,size,loadGame})=>{
+test('浏览器实测：/anm 自动求解动画',{skip,timeout:200000},t=>withBrowser(t,async({t,send,page,size,loadGame,watchAudio})=>{
   const dir=await mkdtemp(join(tmpdir(),'ezms-anm-'));
   try {
     await writeFile(join(dir,'dummy.apk'),'apk');
@@ -18,6 +18,10 @@ test('浏览器实测：/anm 自动求解动画',{skip,timeout:200000},t=>withBr
       await send('Page.navigate',{url:pathToFileURL(join(dir,'site','anm','index.html')).href});
       await until(()=>page("document.querySelectorAll('#board [data-cell]').length>=36"),'首局未出现',10000);
       assert.equal(await page("getComputedStyle(document.querySelector('header')).visibility"),'hidden');
+      // 浏览器要求先有一次用户操作才能发声；点一下页面后，自动求解的音效照常播放。
+      await watchAudio();
+      for(const type of ['mousePressed','mouseReleased']) await send('Input.dispatchMouseEvent',{type,x:180,y:180,button:'left',clickCount:1});
+      await until(()=>page('pitches.length>0'),'动画模式没有音效',15000);
       // 逐帧记录：棋局规格、已开格数、旗数、红标进度、游戏是否通关、是否在播放通关效果。
       await page(`window.frames=[];let last='';(function sample(){
         const b=document.getElementById('board');
