@@ -40,6 +40,10 @@ test('浏览器实测：/anm 自动求解动画',{skip,timeout:200000},t=>withBr
       assert.equal(frames[won][0][5],'true','通关时没有立刻播放效果');
       const next=frames.slice(won).find(([s])=>s[5]==='false');
       assert.ok(next[1]-frames[won][1]<=3000,`通关到下一局 ${Math.round(next[1]-frames[won][1])} 毫秒`);
+      // 新一局开局后先停一秒才开始自动求解：开局帧之后的第一次变化不早于 0.9 秒。
+      const shown=frames.slice(won).findIndex(([s])=>s[5]==='false')+won;
+      const firstMove=frames.slice(shown+1).find(([s])=>s[0]===frames[shown][0][0]);
+      if(firstMove) assert.ok(firstMove[1]-frames[shown][1]>=900,`开局后 ${Math.round(firstMove[1]-frames[shown][1])} 毫秒就开始求解`);
       const gaps=frames.slice(1,won).map(([,time],i)=>time-frames[i][1]).filter(gap=>gap>100);
       assert.ok(gaps.length>=2,'通关前步数过少');
       for(const gap of gaps) assert.ok(gap>=700,`步间隔 ${Math.round(gap)} 毫秒`);

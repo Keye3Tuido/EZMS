@@ -3,7 +3,7 @@
 // 动画模式（/anm）：页面只显示棋盘，循环「随机抽档位和尺寸 → 生成 → 开局 → 自动求解 → 通关效果」。
 // 生成、开局和自动求解都走游戏本身的流程；本局播放时，另一组生成线程按新抽的档位和尺寸准备下一局。
 function makeAnimationMode({makePool,poolOptions,coreShards,random=Math.random,positionGame,verificationSummary,mount,
-  getGame,isAuto,solve,settle=1200,firstSettle=0,celebrate=1400}) {
+  getGame,isAuto,solve,settle=1200,firstSettle=0,celebrate=1400,startDelay=1000}) {
   const levels=['normal','network','weighted','integer','dense'];
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   let prepared, waiting, current=0, first=true;
@@ -57,7 +57,9 @@ function makeAnimationMode({makePool,poolOptions,coreShards,random=Math.random,p
     const position=positionGame({board:candidate.board},candidate.p);
     position.openingVerification=verificationSummary(candidate.report);
     mount(position);
-    // 棋局可以操作时启动游戏的自动求解；求解停下而未通关时换下一局。
+    // 每局开局后先停一秒，让观看者看清开局，再启动游戏的自动求解；求解停下而未通关时换下一局。
+    await wait(startDelay);
+    if(game!==current) return;
     for(let tries=0;tries<40 && !isAuto();tries++) {
       const running=solve();
       if(isAuto()) {await running;break;}

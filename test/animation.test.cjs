@@ -18,7 +18,7 @@ function harness() {
   const mode=makeAnimationMode({makePool,poolOptions:{openWorker:code=>code},random:()=>(k++*.618034)%1,
     positionGame:({board})=>({board,state:'playing'}),verificationSummary:()=>null,
     mount:position=>{game=position;mounted.push(position);},getGame:()=>game,isAuto:()=>auto,
-    solve:()=>{auto=true;return new Promise(()=>{});},settle:0,firstSettle:0,celebrate:20});
+    solve:()=>{auto=true;return new Promise(()=>{});},settle:0,firstSettle:0,celebrate:20,startDelay:0});
   return {mode,requests,mounted,win:()=>{game.state='won';auto=false;mode.finished();}};
 }
 
