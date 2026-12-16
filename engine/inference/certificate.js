@@ -162,9 +162,22 @@ function makeInferenceCertificate() {
   // 目标区域绝对值 ≥1。对任一实数可行解 x 有 Σc(x−x*)=0，各项同号，故目标被线性钉死（与 scripts/junction-lp.cjs 的
   // certificateLP 相同）。先按线索顺序深度优先搜索 {0,±1} 权重（可只用部分线索），某区域的线索都赋权后立即检查，
   // 节点超过预算时改看规划解是否恰为 ±1。
-  function certificateLayer(rows,target,value,mine,{maxRows=48,maxRegions=160,cap=200000}={}) {
+  // 层次只取决于相关线索、目标与取值、相关格的雷位和选项；生成时约九成调用重复，按这些内容缓存。
+  const layerCache=new Map();
+  function certificateLayer(rows,target,value,mine,options={}) {
+    const {maxRows=48}=options;
     const used=relevantRows(rows,target);
     if(!used.some(row=>row.vs.includes(target)) || used.length>maxRows) return null;
+    let key=target+'|'+value+'|'+(options.maxRegions??'')+'|'+(options.cap??'')+'|';
+    for(const row of used) key+=row.source+':'+row.rhs+':'+row.vs.join('.')+'='+row.vs.map(v=>mine(v)).join('')+';';
+    if(layerCache.has(key)) return layerCache.get(key);
+    const layer=layerOf(used,target,value,mine,options);
+    if(layerCache.size>=8192) layerCache.delete(layerCache.keys().next().value);
+    layerCache.set(key,layer);
+    return layer;
+  }
+
+  function layerOf(used,target,value,mine,{maxRegions=160,cap=200000}={}) {
     const signature=new Map();
     used.forEach((row,i)=>{for(const v of row.vs) signature.set(v,(signature.get(v)??'')+','+i);});
     const regions=new Map();
