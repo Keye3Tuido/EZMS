@@ -22,7 +22,8 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
     progress.value=batch?.marked.size || 0;
     progress.toggleAttribute('data-complete',complete);
     const text=$('roundText');
-    const message=!showProgress?'':`本轮已确认 ${batch.marked.size} / ${batch.total} 格${complete?'，可以开格并插旗。':''}`;
+    // 标齐后右侧出现「开格并插旗」按钮，文字不再重复，保持一行。
+    const message=!showProgress?'':`本轮已确认 ${batch.marked.size} / ${batch.total} 格`;
     if(text.textContent!==message) text.textContent=message;
     text.toggleAttribute('data-complete',complete);
     updateOperationCard();

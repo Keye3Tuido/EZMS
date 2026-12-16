@@ -1,0 +1,3 @@
+schema_version: "1.0"
+purpose: 存放架构决策记录
+contents_summary: architecture-assessment.md 由 cleararch 每次检查后重新生成，汇总各架构规则的检查结果和已记录的判断。

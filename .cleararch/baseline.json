@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "entries": [
+    "CLS-02|board/zoom.js|Element",
+    "CLS-02|board/zoom.js|Node",
+    "CLS-02|engine/inference/hint.js|Set"
+  ]
+}

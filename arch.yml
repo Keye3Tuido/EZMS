@@ -1,0 +1,30 @@
+# Generated and maintained by cleararch (auto: true). Components follow the source tree;
+# fix a layer by editing it, and set confirmed: true once the layers are right.
+# Set auto: false to stop automatic updates. Comments at the top or above a component are kept.
+version: 1
+auto: true
+confirmed: true
+layers: [entities, usecases, adapters, frameworks, main, unclassified]
+components:
+  - { name: root, layer: main, path: "." }
+  - { name: android, layer: frameworks, path: android }
+  - { name: board, layer: usecases, path: board }
+  - { name: engine, layer: entities, path: engine }
+  - { name: engine-constraints, layer: entities, path: engine/constraints }
+  - { name: engine-cores, layer: entities, path: engine/cores }
+  - { name: engine-generation, layer: entities, path: engine/generation }
+  - { name: engine-inference, layer: entities, path: engine/inference }
+  - { name: features-editor, layer: adapters, path: features/editor }
+  - { name: features-game, layer: adapters, path: features/game }
+  - { name: features-generation, layer: adapters, path: features/generation }
+  - { name: features-marking, layer: adapters, path: features/marking }
+  - { name: features-proof, layer: adapters, path: features/proof }
+  - { name: features-seed, layer: adapters, path: features/seed }
+  - { name: features-selection, layer: adapters, path: features/selection }
+  - { name: shell, layer: usecases, path: shell }
+  - { name: worker, layer: usecases, path: worker }
+ignore: [scripts/**]
+tests: [android/ApkUpdateTest.java/**, android/SiteCacheTest.java/**, test/**]
+forbidden:
+  entities: [windows.h, sqlite3*, cocos2d*, qt*, sdl*, gl/*, vulkan/*, react*, vue, express, "@nestjs/*", typeorm, prisma, "@prisma/*", django*, flask*, fastapi*, sqlalchemy*, requests, java.sql.*, javax.*, jakarta.*, org.springframework*, android.*]
+  usecases: [windows.h, sqlite3*, cocos2d*, qt*, sdl*, gl/*, vulkan/*, react*, vue, express, "@nestjs/*", typeorm, prisma, "@prisma/*", django*, flask*, fastapi*, sqlalchemy*, requests, java.sql.*, javax.*, jakarta.*, org.springframework*, android.*]

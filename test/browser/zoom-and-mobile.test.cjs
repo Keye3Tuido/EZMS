@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const test=require('node:test');
 const {skip,withBrowser,until}=require('./harness.cjs');
 
-test("浏览器实测（12/12）：zoom-and-mobile",{skip,timeout:150000},t=>withBrowser(t,async({t,send,page,size,loadGame,phoneSize})=>{
+test("浏览器实测（12/12）：zoom-and-mobile",{skip,timeout:150000},t=>withBrowser(t,async({t,send,page,size,loadGame,phoneSize,openTouchProof})=>{
   const frame=()=>page('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))',true);
   // 载入棋局时棋盘有一段淡入位移动画，等它结束再量格子位置。
   const settle=()=>until(()=>page("q('board').getAnimations().length===0"),'棋盘载入动画未结束');
@@ -417,6 +417,29 @@ test("浏览器实测（12/12）：zoom-and-mobile",{skip,timeout:150000},t=>wit
       }
     } finally {
       await send('Network.setUserAgentOverride',{userAgent:''});
+      await send('Emulation.setTouchEmulationEnabled',{enabled:false});
+    }
+  });
+
+  await t.test('触屏手机自动求解时底栏和棋盘区高度不变',async()=>{
+    await send('Emulation.setTouchEmulationEnabled',{enabled:true});
+    try {
+      for(const split of [false,true]) {
+        await loadGame(undefined,()=>phoneSize(390,740));
+        if(split) await openTouchProof();
+        // 逐帧记录底栏与棋盘区高度，求解中每轮出现进度、提交按钮和「正在开格」都不应改变它们。
+        // 通关后分屏退出，布局本就改变，只记录通关前的帧。
+        await page(`window.footerSizes=new Set();(function sample(){
+          if(q('operationText').textContent.includes('所有安全格已打开')) return;
+          footerSizes.add(document.querySelector('.board-footer').offsetHeight+':'+document.querySelector('.board-scroll').offsetHeight);
+          requestAnimationFrame(sample);
+        })()`);
+        await page("q('solve').click()");
+        await until(()=>page("q('operationText').textContent.includes('所有安全格已打开')"),'自动求解未通关',15000);
+        const solving=await page('[...footerSizes]');
+        assert.equal(solving.length,1,`${split?'分屏':'普通'}视图底栏或棋盘区高度变化：${solving.join(' ')}`);
+      }
+    } finally {
       await send('Emulation.setTouchEmulationEnabled',{enabled:false});
     }
   });

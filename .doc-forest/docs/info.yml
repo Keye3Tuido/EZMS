@@ -8,3 +8,5 @@ files:
   purpose: 难度评估模块设计：按轮的单调代价、瓶颈代价、幂平均汇总与五档对应，以及所需的理论、构造和标定计划
 - name: junction-theory.md
   purpose: 1～8 集合摆法与线索拼接的定理和证明，以及由此推出的拼接规则和待解问题
+directories:
+- name: adr

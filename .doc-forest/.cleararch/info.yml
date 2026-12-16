@@ -1,0 +1,3 @@
+schema_version: "1.0"
+purpose: 保存 cleararch 架构检查的基线、判断记录与运行状态
+contents_summary: 由 cleararch 工具自动维护，配合根目录 arch.yml 的分层定义使用；不手工编辑。

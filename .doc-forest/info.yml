@@ -20,6 +20,8 @@ files:
     reason: 组装页面区块并协调工具菜单和全屏
   - target: worker
     reason: 提供后台任务通道
+- name: arch.yml
+  purpose: cleararch 的组件分层定义，与 scripts/check-architecture.cjs 的层次一致：engine → board、shell、worker → features → app.js
 - name: favicon.svg
   purpose: 与游戏标题徽标一致的浏览器标签图标
 - name: guide.html
@@ -27,6 +29,7 @@ files:
 - name: index.html
   purpose: 离线游戏入口，声明各功能脚本及其界面插槽，保留页面公共结构
 directories:
+- name: .cleararch
 - name: .github
   recurse: false
 - name: android

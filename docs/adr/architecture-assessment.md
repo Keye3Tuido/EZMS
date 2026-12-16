@@ -1,0 +1,442 @@
+# ADR: architecture assessment of ezms
+
+Status: maintained by cleararch. Sections 1-3 are regenerated from the code on every check; section 4 holds the decisions agents and people recorded with arch_record_decision.
+
+## 1. Context
+
+52 rules assessed: info 19, pass 23, review 5, warn 5.
+
+## 2. Results
+
+| Rule | Kind | Status | Finding |
+|---|---|---|---|
+| DEP-01 | auto | pass | dependencies point inward |
+| DEP-02 | auto | pass | no dependency cycles |
+| DEP-03 | auto | pass | no outward dependency; control flow outward goes through inner interfaces |
+| DEP-04 | auto | pass | inner layers do not construct outer types |
+| DEP-05 | auto | pass | inner layers use no forbidden libraries |
+| DEP-06 | measure | info | inner layers depend on abstractions or entities |
+| DEP-07 | auto | pass | no signature in an inner layer uses an outer-layer type |
+| DEP-08 | auto | pass | public entries are respected |
+| DEP-09 | auto | pass | adapters do not depend on frameworks implementations |
+| DEP-10 | auto | pass | no framework base classes or annotations inside |
+| DEP-11 | semantic | review | judged per change; see section 4 |
+| CMP-01 | semantic | review | judged per change; see section 4 |
+| CMP-02 | measure | info | 20 of 200 frequently co-changing file pairs cross component boundaries |
+| CMP-03 | measure | info | no interface has 8 or more methods |
+| CMP-04 | measure | warn | release metadata: none |
+| CMP-05 | measure | info | 17 components; toward CCP (split by change) |
+| CMP-06 | semantic | review | judged per change; see section 4 |
+| MET-01 | auto | pass | dependencies point at more stable components |
+| MET-02 | measure | info | stability and abstractness per component |
+| MET-03 | auto | pass | every component has D <= 0.3 |
+| MET-04 | measure | info | no component has both I and A |
+| MET-05 | auto | pass | no changing component in the zone of pain |
+| MET-06 | auto | pass | no component in the zone of uselessness |
+| MET-07 | measure | info | no saved release metrics yet (saved automatically at tagged commits) |
+| CLS-01 | semantic | review | judged per change; see section 4 |
+| CLS-02 | auto | warn | 3 type switches in inner layers |
+| CLS-03 | semantic | review | judged per change; see section 4 |
+| CLS-04 | measure | warn | 1 module-level or static mutable variables in inner layers |
+| STR-01 | measure | info | 0 of 15 component names are technical rather than business terms |
+| STR-02 | auto | pass | 0 components declare a public entry; none is bypassed |
+| STR-03 | measure | info | no build targets found; boundaries are not enforced by the build |
+| STR-04 | auto | pass | every source file belongs to a component |
+| BND-01 | measure | info | view and driver files are thin |
+| BND-02 | semantic | review | judged per change; see section 4 |
+| BND-03 | auto | pass | no SQL text in inner layers (ORM libraries are checked by DEP-05) |
+| BND-04 | measure | info | main holds 0 types and 29 branches |
+| BND-05 | measure | info | 0 partial boundaries (interface and its only implementations in one component) |
+| TST-01 | auto | pass | production code does not depend on tests |
+| TST-02 | measure | info | 10 test files exercise inner layers directly, 15 go through outer layers |
+| TST-03 | measure | warn | 0 test references to component internals, 2 tests coupled to 8 or more production files |
+| TST-04 | auto | pass | no test-support code inside production components |
+| TST-05 | measure | warn | 1 inner components have no tests; 0 platform ties in inner layers |
+| EMB-01 | auto | pass | hardware headers only in the platform layer |
+| EMB-02 | auto | pass | operating-system headers only in the platform layer |
+| EMB-03 | auto | pass | no platform conditionals in inner layers |
+| EMB-04 | auto | pass | no chip-specific extensions outside the platform layer |
+| DEC-01 | measure | info | architecture debt: 0 baselined problems, 0 exceptions |
+| DEC-02 | measure | info | external libraries per layer; inner layers use 0 |
+| DEC-03 | measure | info | change rate per component (boundaries belong between different rates) |
+| DEC-04 | measure | info | 0 interfaces are neither implemented nor used; 0 have one implementation; 0 are used but implemented structurally or not at all |
+| DEC-05 | measure | info | 1 deployable units found |
+| DEC-06 | measure | info | decoupling mode: source-level (one deployable) |
+
+## 3. Metrics and features for decisions without a single answer
+
+### DEP-03
+
+no outward dependency; control flow outward goes through inner interfaces
+
+```json
+{
+  "inner_abstractions": 0,
+  "inner_abstractions_implemented_outside": 0,
+  "outward_dependencies": 0
+}
+```
+
+### DEP-06
+
+inner layers depend on abstractions or entities
+
+```json
+{
+  "cross_component_dependencies_from_inner_layers": 20,
+  "on_concrete_only": 0
+}
+```
+
+### CMP-02
+
+20 of 200 frequently co-changing file pairs cross component boundaries
+
+```json
+{
+  "co_changing_pairs": 200,
+  "pairs_across_components": 20,
+  "pairs_within_components": 180,
+  "window_days": 90
+}
+```
+- index.html + shell/feedback.js: 8 commits together (100%)
+- board/view.js + index.html: 7 commits together (88%)
+- features/generation/controller.js + index.html: 6 commits together (100%)
+- features/proof/formula-view.js + index.html: 6 commits together (67%)
+- README.md + features/proof/formula-view.js: 5 commits together (56%)
+- app.js + board/view.js: 5 commits together (62%)
+- features/game/controller.js + index.html: 5 commits together (100%)
+- features/marking/controller.js + index.html: 5 commits together (100%)
+- features/proof/chain.js + index.html: 5 commits together (100%)
+- features/proof/controller.js + index.html: 5 commits together (100%)
+
+### CMP-03
+
+no interface has 8 or more methods
+
+```json
+{
+  "interfaces": 0,
+  "max_methods": 0,
+  "wide_interfaces": 0
+}
+```
+
+### CMP-04
+
+release metadata: none
+
+```json
+{
+  "change_log": false,
+  "found": [],
+  "version_file": false
+}
+```
+- To decide: If other projects reuse this code, add a version and a change log.
+
+### CMP-05
+
+17 components; toward CCP (split by change)
+
+```json
+{
+  "co_changes": 200,
+  "components": 17,
+  "cross_component_co_changes": 95,
+  "files_per_component": {
+    "android": 9,
+    "board": 8,
+    "engine": 12,
+    "engine-constraints": 3,
+    "engine-cores": 13,
+    "engine-generation": 10,
+    "engine-inference": 6,
+    "features-editor": 6,
+    "features-game": 3,
+    "features-generation": 6,
+    "features-marking": 4,
+    "features-proof": 20,
+    "features-seed": 5,
+    "features-selection": 7,
+    "root": 1,
+    "shell": 6,
+    "worker": 3
+  }
+}
+```
+
+### MET-02
+
+stability and abstractness per component
+
+```json
+{}
+```
+
+### MET-04
+
+no component has both I and A
+
+```json
+{
+  "mean": null,
+  "outliers": [],
+  "variance": null
+}
+```
+
+### MET-07
+
+no saved release metrics yet (saved automatically at tagged commits)
+
+```json
+{
+  "saved": []
+}
+```
+
+### CLS-04
+
+1 module-level or static mutable variables in inner layers
+- engine/junction-table.js:12 module variable junctionTable
+- To decide: Can each be passed in or made immutable? If shared state is needed, keep it in one component.
+
+### STR-01
+
+0 of 15 component names are technical rather than business terms
+
+```json
+{
+  "component_names": [
+    "android",
+    "board",
+    "constraints",
+    "cores",
+    "editor",
+    "engine",
+    "game",
+    "generation",
+    "inference",
+    "marking",
+    "proof",
+    "seed",
+    "selection",
+    "shell",
+    "worker"
+  ],
+  "technical": [],
+  "technical_ratio": 0.0
+}
+```
+
+### STR-02
+
+0 components declare a public entry; none is bypassed
+
+```json
+{
+  "components": 17,
+  "components_with_public_entry": []
+}
+```
+
+### STR-03
+
+no build targets found; boundaries are not enforced by the build
+
+```json
+{
+  "targets": 0
+}
+```
+
+### BND-01
+
+view and driver files are thin
+
+### BND-04
+
+main holds 0 types and 29 branches
+
+```json
+{
+  "branches": 29,
+  "main_files": 1,
+  "types": 0
+}
+```
+
+### BND-05
+
+0 partial boundaries (interface and its only implementations in one component)
+
+### TST-02
+
+10 test files exercise inner layers directly, 15 go through outer layers
+
+```json
+{
+  "test_files": 47,
+  "test_only_inner_layers": 10,
+  "tests_through_outer_layers": 15
+}
+```
+- To decide: Do business-rule tests call use cases directly, without UI, database or framework?
+
+### TST-03
+
+0 test references to component internals, 2 tests coupled to 8 or more production files
+
+```json
+{
+  "tests_coupled_to_many_files": 2,
+  "tests_using_internals": 0
+}
+```
+- test/proof-panel/helpers.cjs: depends on 13 production files
+- test/engine/difficulty.test.cjs: depends on 12 production files
+
+### TST-05
+
+1 inner components have no tests; 0 platform ties in inner layers
+
+```json
+{
+  "inner_components": [
+    "board",
+    "engine",
+    "engine-constraints",
+    "engine-cores",
+    "engine-generation",
+    "engine-inference",
+    "shell",
+    "worker"
+  ],
+  "platform_ties_in_inner": 0,
+  "without_tests": [
+    "engine-constraints"
+  ]
+}
+```
+- engine-constraints
+
+### DEC-01
+
+architecture debt: 0 baselined problems, 0 exceptions
+
+```json
+{
+  "baseline_debt": 0,
+  "exceptions": 0,
+  "expired_exceptions": 0
+}
+```
+
+### DEC-02
+
+external libraries per layer; inner layers use 0
+
+```json
+{
+  "?": [
+    "functools",
+    "hashlib",
+    "http",
+    "json",
+    "node:assert",
+    "node:child_process",
+    "node:fs",
+    "node:os",
+    "node:path",
+    "node:test",
+    "node:timers",
+    "node:url",
+    "node:vm",
+    "os",
+    "pathlib",
+    "subprocess",
+    "tempfile",
+    "threading",
+    "unittest",
+    "zipfile"
+  ],
+  "frameworks": [
+    "android",
+    "com",
+    "java"
+  ]
+}
+```
+
+### DEC-03
+
+change rate per component (boundaries belong between different rates)
+
+```json
+{
+  "commits_per_component": {
+    "android": 6,
+    "board": 13,
+    "engine": 8,
+    "engine-cores": 3,
+    "engine-generation": 9,
+    "engine-inference": 3,
+    "features-editor": 2,
+    "features-game": 6,
+    "features-generation": 7,
+    "features-marking": 6,
+    "features-proof": 14,
+    "features-seed": 1,
+    "features-selection": 4,
+    "root": 85,
+    "shell": 8,
+    "worker": 1
+  },
+  "window_days": 90
+}
+```
+
+### DEC-04
+
+0 interfaces are neither implemented nor used; 0 have one implementation; 0 are used but implemented structurally or not at all
+
+```json
+{
+  "interfaces": 0,
+  "unused": 0,
+  "used_without_explicit_implementation": 0,
+  "with_one_explicit_implementation": 0
+}
+```
+
+### DEC-05
+
+1 deployable units found
+
+```json
+{
+  "deployable_units": [
+    "android"
+  ]
+}
+```
+
+### DEC-06
+
+decoupling mode: source-level (one deployable)
+
+```json
+{
+  "build_targets": 0,
+  "components": 17,
+  "decoupling_mode": "source-level (one deployable)"
+}
+```
+
+## 4. Recorded decisions
+
+- **DEP-11** (2026-12-16, agent): 保留现状。board/zoom.js 的 instanceof Element/Node 是浏览器事件目标的类型守卫，engine/inference/hint.js 的 instanceof Set 是参数归一化，均非按类型分派的业务分支。 Reason: 三处各自独立，没有在多处重复同一条件，不需要多态扩展点。
+- **CMP-01** (2026-12-16, agent): 安卓壳文件方法多但只服务同一类请求方（安卓 App 外壳：页面承载、站点缓存、APK 更新），本次不拆分。 Reason: 本次改动不涉及 android/；拆分属于独立重构，需用户另行决定。
+- **CLS-04** (2026-12-16, agent): engine/junction-table.js 的 junctionTable 是脚本生成的只读常量表，不是可变共享状态，保留。 Reason: 由 scripts/build-junction-table.cjs 生成，运行时不写入。
