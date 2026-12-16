@@ -23,7 +23,7 @@ fi
 # Keep the original download URL for browsers and already installed wrappers.
 cp "$apk" "$output/ezms.apk"
 cp "$root"/{CNAME,LICENSE,index.html,guide.html,app.js,favicon.svg} "$output/"
-for directory in board engine features guide-media shell styles worker; do
+for directory in anm board engine features guide-media shell styles worker; do
   cp -R "$root/$directory" "$output/"
 done
 

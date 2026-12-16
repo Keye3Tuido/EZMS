@@ -4,7 +4,7 @@ Status: maintained by cleararch. Sections 1-3 are regenerated from the code on e
 
 ## 1. Context
 
-52 rules assessed: info 19, pass 23, review 5, warn 5.
+52 rules assessed: info 18, pass 23, review 5, warn 6.
 
 ## 2. Results
 
@@ -25,7 +25,7 @@ Status: maintained by cleararch. Sections 1-3 are regenerated from the code on e
 | CMP-02 | measure | info | 20 of 200 frequently co-changing file pairs cross component boundaries |
 | CMP-03 | measure | info | no interface has 8 or more methods |
 | CMP-04 | measure | warn | release metadata: none |
-| CMP-05 | measure | info | 17 components; toward CCP (split by change) |
+| CMP-05 | measure | info | 18 components; toward CCP (split by change) |
 | CMP-06 | semantic | review | judged per change; see section 4 |
 | MET-01 | auto | pass | dependencies point at more stable components |
 | MET-02 | measure | info | stability and abstractness per component |
@@ -38,17 +38,17 @@ Status: maintained by cleararch. Sections 1-3 are regenerated from the code on e
 | CLS-02 | auto | warn | 3 type switches in inner layers |
 | CLS-03 | semantic | review | judged per change; see section 4 |
 | CLS-04 | measure | warn | 1 module-level or static mutable variables in inner layers |
-| STR-01 | measure | info | 0 of 15 component names are technical rather than business terms |
+| STR-01 | measure | info | 0 of 16 component names are technical rather than business terms |
 | STR-02 | auto | pass | 0 components declare a public entry; none is bypassed |
 | STR-03 | measure | info | no build targets found; boundaries are not enforced by the build |
 | STR-04 | auto | pass | every source file belongs to a component |
 | BND-01 | measure | info | view and driver files are thin |
 | BND-02 | semantic | review | judged per change; see section 4 |
 | BND-03 | auto | pass | no SQL text in inner layers (ORM libraries are checked by DEP-05) |
-| BND-04 | measure | info | main holds 0 types and 29 branches |
+| BND-04 | measure | warn | main holds 0 types and 69 branches |
 | BND-05 | measure | info | 0 partial boundaries (interface and its only implementations in one component) |
 | TST-01 | auto | pass | production code does not depend on tests |
-| TST-02 | measure | info | 10 test files exercise inner layers directly, 15 go through outer layers |
+| TST-02 | measure | info | 10 test files exercise inner layers directly, 16 go through outer layers |
 | TST-03 | measure | warn | 0 test references to component internals, 2 tests coupled to 8 or more production files |
 | TST-04 | auto | pass | no test-support code inside production components |
 | TST-05 | measure | warn | 1 inner components have no tests; 0 platform ties in inner layers |
@@ -102,11 +102,11 @@ inner layers depend on abstractions or entities
 ```
 - index.html + shell/feedback.js: 8 commits together (100%)
 - board/view.js + index.html: 7 commits together (88%)
+- features/game/controller.js + index.html: 6 commits together (100%)
 - features/generation/controller.js + index.html: 6 commits together (100%)
 - features/proof/formula-view.js + index.html: 6 commits together (67%)
 - README.md + features/proof/formula-view.js: 5 commits together (56%)
 - app.js + board/view.js: 5 commits together (62%)
-- features/game/controller.js + index.html: 5 commits together (100%)
 - features/marking/controller.js + index.html: 5 commits together (100%)
 - features/proof/chain.js + index.html: 5 commits together (100%)
 - features/proof/controller.js + index.html: 5 commits together (100%)
@@ -138,15 +138,16 @@ release metadata: none
 
 ### CMP-05
 
-17 components; toward CCP (split by change)
+18 components; toward CCP (split by change)
 
 ```json
 {
   "co_changes": 200,
-  "components": 17,
-  "cross_component_co_changes": 95,
+  "components": 18,
+  "cross_component_co_changes": 94,
   "files_per_component": {
     "android": 9,
+    "anm": 2,
     "board": 8,
     "engine": 12,
     "engine-constraints": 3,
@@ -205,12 +206,13 @@ no saved release metrics yet (saved automatically at tagged commits)
 
 ### STR-01
 
-0 of 15 component names are technical rather than business terms
+0 of 16 component names are technical rather than business terms
 
 ```json
 {
   "component_names": [
     "android",
+    "anm",
     "board",
     "constraints",
     "cores",
@@ -237,7 +239,7 @@ no saved release metrics yet (saved automatically at tagged commits)
 
 ```json
 {
-  "components": 17,
+  "components": 18,
   "components_with_public_entry": []
 }
 ```
@@ -258,15 +260,16 @@ view and driver files are thin
 
 ### BND-04
 
-main holds 0 types and 29 branches
+main holds 0 types and 69 branches
 
 ```json
 {
-  "branches": 29,
-  "main_files": 1,
+  "branches": 69,
+  "main_files": 3,
   "types": 0
 }
 ```
+- To decide: Is everything in main object creation, configuration and start-up? Move business logic inward.
 
 ### BND-05
 
@@ -274,13 +277,13 @@ main holds 0 types and 29 branches
 
 ### TST-02
 
-10 test files exercise inner layers directly, 15 go through outer layers
+10 test files exercise inner layers directly, 16 go through outer layers
 
 ```json
 {
-  "test_files": 47,
+  "test_files": 49,
   "test_only_inner_layers": 10,
-  "tests_through_outer_layers": 15
+  "tests_through_outer_layers": 16
 }
 ```
 - To decide: Do business-rule tests call use cases directly, without UI, database or framework?
@@ -384,13 +387,13 @@ change rate per component (boundaries belong between different rates)
     "engine-generation": 9,
     "engine-inference": 3,
     "features-editor": 2,
-    "features-game": 6,
+    "features-game": 7,
     "features-generation": 7,
     "features-marking": 6,
     "features-proof": 14,
     "features-seed": 1,
     "features-selection": 4,
-    "root": 85,
+    "root": 86,
     "shell": 8,
     "worker": 1
   },
@@ -430,7 +433,7 @@ decoupling mode: source-level (one deployable)
 ```json
 {
   "build_targets": 0,
-  "components": 17,
+  "components": 18,
   "decoupling_mode": "source-level (one deployable)"
 }
 ```

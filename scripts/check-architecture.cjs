@@ -1,7 +1,7 @@
 'use strict';
 
 // 架构检查：代码文件不超过 500 行；页面脚本只依赖同层或更低层的模块。
-// 层次自低到高：engine → board、shell、worker → features → app.js。
+// 层次自低到高：engine → board、shell、worker → features → app.js、anm。
 // 页面脚本是全局工厂函数，依赖以「引用其他文件定义的顶层名字」计。
 const {execFileSync}=require('node:child_process');
 const {readFileSync}=require('node:fs');
@@ -10,7 +10,7 @@ const {join}=require('node:path');
 const root=join(__dirname,'..');
 const limit=500;
 const code=/\.(js|cjs|mjs|java|py|sh|css|html)$/;
-const rank={engine:0,board:1,shell:1,worker:1,features:2,'app.js':3};
+const rank={engine:0,board:1,shell:1,worker:1,features:2,'app.js':3,anm:3};
 
 function files() {
   return execFileSync('git',['ls-files','-co','--exclude-standard'],{cwd:root,encoding:'utf8'})

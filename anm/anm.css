@@ -1,0 +1,49 @@
+/* 动画页：透明背景，棋盘按窗口短边铺满，便于嵌入 iframe。 */
+:root { color-scheme: light; background: transparent; font: 700 15px/1 system-ui, "Microsoft YaHei UI", sans-serif; }
+html, body { height: 100%; margin: 0; overflow: hidden; background: transparent; }
+body { display: grid; place-items: center; }
+.anm-board {
+  --size: calc(min(100vw, 100vh) - 8px);
+  --gap: max(1px, calc(var(--size) / var(--n) * .04));
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  gap: var(--gap);
+  inline-size: var(--size);
+  aspect-ratio: 1;
+  padding: var(--gap);
+  border-radius: calc(var(--size) / 60);
+  background: #aebfd6;
+  font-size: calc(var(--size) / var(--n) * .5);
+  font-variant-numeric: tabular-nums;
+  transition: opacity 280ms ease, transform 280ms ease;
+  user-select: none;
+}
+.anm-board.leaving { opacity: 0; transform: scale(.96); }
+.anm-board.loading { min-block-size: 0; background: transparent; }
+.cell { display: grid; place-items: center; min-width: 0; border-radius: calc(var(--size) / var(--n) * .08); background: #d9e6f4; color: #192d48; }
+.cell.open { background: #fff; animation: cell-open 260ms ease-out; }
+.cell.flagged { color: #a32b44; animation: cell-flag 300ms cubic-bezier(.3, 1.6, .5, 1); }
+.cell .icon { width: 52%; height: 52%; fill: #a32b4433; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.cell.n1 { color: #1c64a5; }
+.cell.n2 { color: #1a7549; }
+.cell.n3 { color: #b13f31; }
+.cell.n4 { color: #583791; }
+.cell.n5 { color: #8d3328; }
+.cell.n6 { color: #0c7178; }
+.cell.n7 { color: #433d32; }
+.cell.n8 { color: #60696b; }
+@keyframes cell-open { from { background: #d9e6f4; transform: scale(.82); } }
+@keyframes cell-flag { from { transform: scale(.3); opacity: 0; } }
+
+/* 胜利特效：由中心向外的一圈金色波纹，旗子依次跳起。 */
+.anm-board.won { animation: board-glow 1.3s ease-out; }
+.anm-board.won .cell.open { animation: win-wave 900ms ease-out both; animation-delay: calc(var(--d) * 60ms); }
+.anm-board.won .cell.flagged { animation: win-flag 700ms ease-out both; animation-delay: calc(var(--d) * 60ms + 120ms); }
+@keyframes win-wave { 40% { background: #ffe9a8; transform: scale(1.06); } }
+@keyframes win-flag { 40% { transform: translateY(-14%) scale(1.15); color: #c9851c; } }
+@keyframes board-glow { 30% { box-shadow: 0 0 0 4px #f2c45a, 0 0 28px #f2c45a99; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .cell.open, .cell.flagged, .anm-board.won, .anm-board.won .cell { animation: none; }
+  .anm-board.won { box-shadow: 0 0 0 4px #f2c45a; }
+}

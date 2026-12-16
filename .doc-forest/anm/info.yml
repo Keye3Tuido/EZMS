@@ -1,0 +1,20 @@
+schema_version: "1.0"
+purpose: 只显示棋盘的自动求解动画页，网址 /anm，可用 iframe 嵌入其他网页或在线文档
+contents_summary: 后台线程随机抽五档难度之一和 6×6～10×10 的正方形尺寸，生成通过无猜认证的棋局并预先算好自动求解的每一步；前台每 0.8 秒播放一步，通关后播放胜利特效并直接换到已备好的下一局。
+boundary: 不提供操作、推导面板和设置；引擎脚本列表与 index.html 保持一致。
+entry: index.html
+files:
+- name: anm.css
+  purpose: 透明背景、随窗口短边缩放的棋盘样式，开格、插旗和胜利波纹动画
+- name: index.html
+  purpose: 动画页入口，加载与游戏页相同的引擎脚本并启动播放器
+- name: player.js
+  purpose: 播放器：维护预生成队列，按固定步长播放并在局间过渡
+  depends_on:
+  - target: worker/open-worker.js
+    reason: 在后台线程中运行引擎生成和求解
+- name: sequence.js
+  purpose: 抽取档位与尺寸、生成棋局并按游戏自动求解逻辑展开为逐步快照
+  depends_on:
+  - target: engine/index.js
+    reason: 调用生成、开局、提示和推进接口

@@ -23,6 +23,7 @@ components:
   - { name: features-selection, layer: adapters, path: features/selection }
   - { name: shell, layer: usecases, path: shell }
   - { name: worker, layer: usecases, path: worker }
+  - { name: anm, layer: main, path: anm }
 ignore: [scripts/**]
 tests: [android/ApkUpdateTest.java/**, android/SiteCacheTest.java/**, test/**]
 forbidden:

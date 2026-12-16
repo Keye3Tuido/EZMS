@@ -2,6 +2,11 @@ schema_version: '1.0'
 purpose: 核验领域规则、控制器及真实浏览器交互
 contents_summary: 根目录执行 node --test。控制器测试直接装配公开接口，Chromium 加载本地游戏入口并验证语言、操作与布局场景。
 files:
+- name: animation.test.cjs
+  purpose: 核验动画页的引擎脚本与游戏页一致、档位和尺寸的随机覆盖，以及逐步快照只按公开线索推进到通关
+  depends_on:
+  - target: anm/sequence.js
+    reason: 核验动画棋局序列
 - name: apk-release.test.py
   purpose: 模拟线上 APK 与发布记录，核验网页独立部署、APK 复用以及旧任务重跑保护
 - name: architecture.test.cjs
