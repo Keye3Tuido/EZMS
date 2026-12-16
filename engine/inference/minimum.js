@@ -153,7 +153,7 @@ function makeInferenceMinimum(deps) {
       }
       assign(target,1-value);
       if(targetOutsideUnknown) assignedMines=0;
-      let quickBudget=4096;
+      let quickBudget=equations.length>=24 ? 512 : 4096; // 线索多的子问题常跑满预算，较早交给区域传递。
       // 上层已赋值的变量在子搜索期间保持不变，从上层找到的位置继续向后找未定格。
       function search(start=0) {
         if(quickBudget--<=0 || --left<0) return null;
