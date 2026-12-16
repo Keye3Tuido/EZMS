@@ -363,3 +363,45 @@ test('正向传播无法闭合时，推导链引用证书中实际收紧的区�
   assert.equal(chain.at(-1).formula,'G1 = 1');
   assert.equal(chain.at(-1).mine,true);
 });
+
+
+function eventRound({game,ask,makeManualBatch}) {
+  const {$}=controllerTestElements(), events=[];
+  const proof={clearHint(){},cancelStepWait(){},cancelProofRequest(){},showAutoStopped(){},visible:false};
+  const round=roundHarness({$,game,gameRequests:{busy:false,cancel(){},ask},proof,makeManualBatch,
+    coord:i=>String.fromCharCode(65+i%3)+(Math.floor(i/3)+1),onEvent:(...e)=>events.push(e)});
+  return {round,events};
+}
+
+test('点错时发出 wrong 事件并带原因',async()=>{
+  const game={visible:[-1,-1,-1],flags:new Set(),notes:{},
+    judgment:{status:'complete',state:['mine','safe','safe']}};
+  const {round,events}=eventRound({game,ask:async()=>null,makeManualBatch:()=>({marked:new Map(),record:()=>({wrong:0})})});
+  await round.recordManual(game,[0],'safe');
+  assert.deepEqual(events,[['wrong',{cell:0,kind:'safe',reason:'无法开格：A1 可能有雷。'}]]);
+});
+
+test('落标时发出 marked，标齐时 done 为 true',async()=>{
+  const game={visible:[-1,-1,-1],flags:new Set(),notes:{},
+    judgment:{status:'complete',state:['mine','safe','safe']}};
+  const marked=new Map();
+  const batch={marked,get done(){return marked.size===2;},total:2,
+    record(cells,kind){for(const i of cells) marked.set(i,kind);return {};}};
+  const {round,events}=eventRound({game,ask:async()=>null});
+  game.manual=batch;
+  await round.recordManual(game,[0],'mine');
+  await round.recordManual(game,[1],'safe');
+  assert.deepEqual(events,[['marked',{cells:[0],done:false}],['marked',{cells:[1],done:true}]]);
+});
+
+test('commit 成功后依次发出 committed，通关时再发 won',async()=>{
+  for(const win of [false,true]) {
+    const game={state:'playing',board:{mines:1},visible:[0,-1,-1,-1],opened:win?2:1,
+      flags:new Set(),proven:new Set(),original:{opening:[]},
+      notes:{discardConfirmations(){},discardCells(){}},
+      manual:{done:true,marked:new Map(),cells:kind=>kind==='mine'?[3]:[1]}};
+    const {round,events}=eventRound({game,ask:async()=>({board:game.board,visible:[0,0,-1,-1],opened:1,cells:[1]})});
+    assert.equal(await round.commit(game),true);
+    assert.deepEqual(events,win?[['committed',{opened:1,flagged:1}],['won',{}]]:[['committed',{opened:1,flagged:1}]]);
+  }
+});

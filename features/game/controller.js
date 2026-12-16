@@ -2,7 +2,7 @@
 
 function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepAction,gameRequests,getGame,isEditing,ready,generation:generation,
   proof,feedback,boardView,boardOverlays,updateOperationCard,historyControls,controls,render,say,dismissSearchResult,
-  scheduleVerification,clearSelection,discardOpenedMarks,resetDraftTotals:resetDraftTotals,prepareGame,mount,coord,pacing={step:250,commit:0},onFinish}) {
+  scheduleVerification,clearSelection,discardOpenedMarks,resetDraftTotals:resetDraftTotals,prepareGame,mount,coord,pacing={step:250,commit:0},onFinish,onEvent=()=>{}}) {
   let auto=false, run=0, judgmentRequest;
   const {ask,cancel:cancelPlayRequest}=gameRequests;
   const {removeFlag}=gameModel;
@@ -91,6 +91,7 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
     say('通关 · 所有安全格已打开','success');
     feedback.sound('won');
     onFinish?.();
+    onEvent('won',{});
   }
 
   async function recordManual(g,cells,kind,from) {
@@ -110,7 +111,9 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
       feedback.tile('rejected',boardView.buttons[result.wrong]);
       feedback.sound('rejected');
       const cell=coord(result.wrong);
-      say(kind==='mine'?`无法插旗：${cell} 可能安全。`:`无法开格：${cell} 可能有雷。`,'rejected'); return;
+      const reason=kind==='mine'?`无法插旗：${cell} 可能安全。`:`无法开格：${cell} 可能有雷。`;
+      say(reason,'rejected');
+      onEvent('wrong',{cell:result.wrong,kind,reason}); return;
     }
     for(const i of cells) feedback.clearRejection(boardView.buttons[i]);
     g.manual=batch;
@@ -125,7 +128,10 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
     g.current=g.verification=undefined; scheduleVerification();
     render();
     for(const i of added) feedback.tile('ink',boardView.buttons[i]);
-    if(added.length) feedback.sound(!wasDone && g.manual.done?'ready':'red');
+    if(added.length) {
+      feedback.sound(!wasDone && g.manual.done?'ready':'red');
+      onEvent('marked',{cells:[...added],done:!!g.manual.done});
+    }
   }
 
   async function commitBatch(g) {
@@ -155,6 +161,7 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
     g.current=g.verification=undefined; scheduleVerification();
     const won=g.opened===g.visible.length-g.board.mines;
     proof.clearHint(!won && proof.visible);
+    onEvent('committed',{opened:safe.length,flagged:mines.length});
     if(won) finish();
     else {
       say(`本轮已打开 ${safe.length} 格，插旗 ${mines.length} 格。`,'success');
@@ -327,7 +334,7 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
   $('commitMarks').onclick = () => {if(!auto) void commitBatch(getGame());};
   $('solve').onclick = solve;
   $('answers').onclick = toggleAnswers;
-  return {stopAuto,batchControls,updateSolveControl,solve,play,recordManual,showMarks,next,stageStep,get auto(){return auto;},get run(){return run;}};
+  return {stopAuto,batchControls,updateSolveControl,solve,play,recordManual,commit:commitBatch,showMarks,next,stageStep,get auto(){return auto;},get run(){return run;}};
 }
 
 if(typeof module!=='undefined') module.exports=makeRoundController;

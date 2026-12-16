@@ -123,12 +123,12 @@ function controllerTestElements() {
     element(_tag,name,text){const node=make();node.classes=new Set(name.split(' '));node.textContent=text;return node;}};
 }
 
-function roundHarness({$,game,gameRequests,proof,makeManualBatch,showMarks}) {
+function roundHarness({$,game,gameRequests,proof,makeManualBatch,showMarks,coord,onEvent}) {
   return makeRoundController({$,engine,gameModel:makeGameModel({engine,seeds}),makeManualBatch,
     gameRequests,getGame:()=>game,isEditing:()=>false,ready:()=>true,generation:{searching:false},proof,
-    feedback:{handoff(){},sound(){},tile(){}},boardView:{buttons:[]},boardOverlays:{},
+    feedback:{handoff(){},sound(){},tile(){},clearRejection(){}},boardView:{buttons:[]},boardOverlays:{},
     controls(){},render(){},say(){},dismissSearchResult(){},scheduleVerification:showMarks??(()=>{}),
-    discardOpenedMarks(){}});
+    discardOpenedMarks(){},coord,onEvent});
 }
 
 function proofHarness(ui,{game,gameRequests,next,stageStep,findMinimumProof=async()=>null,verification,events=[],reasonView,previewNext=next}) {
