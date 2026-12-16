@@ -1,0 +1,6 @@
+schema_version: "1.0"
+purpose: 存放功能的设计说明
+contents_summary: 目前收录 pure 模式的设计，说明目的、目标、不做的事、约束、做法比较和留给实现者的部分。
+files:
+- name: 2026-12-16-pure-mode-design.md
+  purpose: pure 模式（弹幕扫雷基础互动版）设计：随机矩形棋盘与难度、倒计时、提示与求解一格、横竖屏排版和对外接口

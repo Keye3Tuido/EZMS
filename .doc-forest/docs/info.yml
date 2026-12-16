@@ -10,3 +10,4 @@ files:
   purpose: 1～8 集合摆法与线索拼接的定理和证明，以及由此推出的拼接规则和待解问题
 directories:
 - name: adr
+- name: superpowers

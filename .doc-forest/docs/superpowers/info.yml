@@ -1,0 +1,6 @@
+schema_version: "1.0"
+purpose: 存放功能的设计说明与实现计划
+contents_summary: specs 记录功能设计，plans 记录按任务拆分的实现计划。
+directories:
+- name: plans
+- name: specs

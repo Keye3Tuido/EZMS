@@ -11,3 +11,4 @@ forest:
     - "node_modules"
     - ".venv"
     - "lucid-workflow"
+    - ".superpowers"

@@ -1,0 +1,6 @@
+schema_version: "1.0"
+purpose: 存放按任务拆分的实现计划
+contents_summary: 目前收录 pure 模式的实现计划，说明目标、架构和各任务的文件与步骤。
+files:
+- name: 2026-12-16-pure-mode.md
+  purpose: pure 模式实现计划：抽出预生成模块、新增 pure 模块与接口、页面与样式、测试、文档与全量回归
