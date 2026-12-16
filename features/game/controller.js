@@ -3,7 +3,7 @@
 function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepAction,gameRequests,getGame,isEditing,ready,generation:generation,
   proof,feedback,boardView,boardOverlays,updateOperationCard,historyControls,controls,render,say,dismissSearchResult,
   scheduleVerification,clearSelection,discardOpenedMarks,resetDraftTotals:resetDraftTotals,prepareGame,mount,coord,pacing={step:250,commit:0},onFinish,onEvent=()=>{}}) {
-  let auto=false, run=0, judgmentRequest;
+  let auto=false, run=0, judgmentRequest, markedSent=false;
   const {ask,cancel:cancelPlayRequest}=gameRequests;
   const {removeFlag}=gameModel;
 
@@ -124,29 +124,54 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
 
   // 一次性落下已通过核对的整条操作（pure 模式的批量作答）：同步完成，中途不会插入其他操作。
   // 调用方须已确认 g.judgment 完整且局面未变；步骤按 moves.simulate 产出的顺序执行，只触发一次 marked。
+  // 分两段：先改旗子和红标，这一段出错就恢复原局面并抛出（调用方返回 error）；
+  // 改完后的画面、音效和事件属于表现，出错只记录，不再算操作失败，并保证 marked 事件仍然发出。
   function applyMoves(g,ops) {
     const judgment=g.judgment;
     if(g!==getGame() || judgment?.status!=='complete') throw Error('局面已变化');
-    say('');
-    proof.clearHint();
-    const added=[];
+    const flagsBefore=new Set(g.flags), manualBefore=g.manual, marksBefore=manualBefore ? new Map(manualBefore.marked) : undefined;
+    const added=[], unflagged=[];
     let wasDone;
-    for(const op of ops) {
-      if(op.unflag!==undefined) {
-        removeFlag(g,op.unflag);
-        g.current=undefined; scheduleVerification();
-        say(`已撤销 ${coord(op.unflag)} 的旗子。`);
-        feedback.sound('erase');
-        onEvent('unflagged',{cell:op.unflag});
-        continue;
+    try {
+      for(const op of ops) {
+        if(op.unflag!==undefined) {
+          removeFlag(g,op.unflag);
+          unflagged.push(op.unflag);
+          continue;
+        }
+        g.manual??=makeManualBatch(judgment.state,g.flags,engine.confirmationTargets,g.notes);
+        wasDone??=g.manual.done;
+        const result=g.manual.record(op.cells,op.kind);
+        if(result.wrong!==undefined) throw Error('批量作答与模拟不一致');
+        for(const i of op.cells) if(g.manual.marked.has(i) && !added.includes(i)) added.push(i);
       }
-      g.manual??=makeManualBatch(judgment.state,g.flags,engine.confirmationTargets,g.notes);
-      wasDone??=g.manual.done;
-      const result=g.manual.record(op.cells,op.kind);
-      if(result.wrong!==undefined) throw Error('批量作答与模拟不一致');
-      for(const i of op.cells) if(g.manual.marked.has(i) && !added.includes(i)) added.push(i);
+    } catch(error) {
+      g.flags.clear();
+      for(const i of flagsBefore) g.flags.add(i);
+      g.manual=manualBefore;
+      if(manualBefore) {
+        manualBefore.marked.clear();
+        for(const [i,kind] of marksBefore) manualBefore.marked.set(i,kind);
+        manualBefore.refreshTargets();
+      }
+      g.verification=undefined;
+      throw error;
     }
-    if(added.length) showMarks(g,added,!!wasDone); else render();
+    markedSent=false;
+    try {
+      say('');
+      proof.clearHint();
+      for(const cell of unflagged) {
+        g.current=undefined; scheduleVerification();
+        say(`已撤销 ${coord(cell)} 的旗子。`);
+        feedback.sound('erase');
+        onEvent('unflagged',{cell});
+      }
+      if(added.length) showMarks(g,added,!!wasDone); else render();
+    } catch(error) {
+      console.error(error);
+      if(added.length && !markedSent) onEvent('marked',{cells:[...added],done:!!g.manual.done});
+    }
   }
 
   function showMarks(g,added,wasDone) {
@@ -157,6 +182,7 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
     for(const i of added) feedback.tile('ink',boardView.buttons[i]);
     if(added.length) {
       feedback.sound(!wasDone && g.manual.done?'ready':'red');
+      markedSent=true;
       onEvent('marked',{cells:[...added],done:!!g.manual.done});
     }
   }

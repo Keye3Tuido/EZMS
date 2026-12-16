@@ -70,6 +70,11 @@ files:
   depends_on:
   - target: features/selection/model.js
     reason: 验证选区运算规则
+- name: round-moves.test.cjs
+  purpose: 核验对局控制器的批量落标：成功拔旗并落标、落标后渲染异常不算失败且 marked 仍发出、落标中出错时恢复旗子与红标
+  depends_on:
+  - target: features/game/controller.js
+    reason: 核验 applyMoves 的回滚与表现阶段异常隔离
 - name: shortest-proof.test.cjs
   purpose: 用单步证书对照和小棋盘穷举核验线索最少、步数最短与反证有效性
   depends_on:
