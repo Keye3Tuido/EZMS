@@ -6,8 +6,8 @@ const makePureMode=require('../features/game/pure.js');
 const levels=['normal','network','weighted','integer','dense'];
 
 // 假预生成、假对局控制器和假倒计时：记录调用，倒计时默认立即完成，hold 时由测试放行。
-function harness({hold=false,size={w:8,h:6,mines:10},random,busy=()=>false,commits=[]}={}) {
-  const calls={prepare:0,mounted:[],run:[],commit:0,commitOptions:[],record:[],play:[],paint:[],total:[],proof:0,next:0};
+function harness({hold=false,size={w:8,h:6,mines:10},random,busy=()=>false,commits=[],commitDelay=0,winDelay=0}={}) {
+  const calls={prepare:0,mounted:[],run:[],commit:0,commitOptions:[],record:[],play:[],click:[],paint:[],total:[],proof:0,next:0};
   let game, release;
   const countdown={active:false,run(seconds,kind) {
     calls.run.push([seconds,kind]);
@@ -35,7 +35,8 @@ function harness({hold=false,size={w:8,h:6,mines:10},random,busy=()=>false,commi
   const boardView={renderProof(g,highlight,clues){calls.paint.push([g,highlight,clues]);}};
   const mode=makePureMode({prefetch,positionGame,verificationSummary:()=>null,
     mount:position=>{game=position;calls.mounted.push({position,prepared:calls.prepare});},
-    getGame:()=>game,round,boardView,countdown,highlightTotal:on=>calls.total.push(on),ready:()=>!!game && game.state==='playing',busy,random,retryDelay:1});
+    getGame:()=>game,round,boardView,countdown,highlightTotal:on=>calls.total.push(on),ready:()=>!!game && game.state==='playing',busy,random,retryDelay:1,
+    click:(i,right)=>calls.click.push([i,right]),seedOf:g=>`seed-${g.board.w}x${g.board.h}`,...(commitDelay==='default'?{}:{commitDelay}),winDelay});
   return {mode,calls,round,countdown,game:()=>game,release:()=>release()};
 }
 
@@ -58,6 +59,36 @@ test('pick 覆盖 6～12 的宽高且宽高独立，五档都会出现',()=>{
   assert.deepEqual(new Set(picks.map(p=>p.level)),new Set(levels));
 });
 
+test('开局时开始计时',async()=>{
+  const before=Date.now();
+  const {game}=await started();
+  assert.ok(game().started>=before && game().started<=Date.now(),'开局时应记下开始时间');
+});
+
+test('点错次数按局统计，新局清零',async()=>{
+  const {mode,game}=await started();
+  assert.equal(mode.api.state().wrong,0);
+  mode.handle('wrong',{cell:0,kind:'safe',reason:'无法开格：A1 可能有雷。'});
+  mode.handle('wrong',{cell:1,kind:'mine',reason:'无法插旗：B1 可能安全。'});
+  assert.equal(mode.api.state().wrong,2);
+  assert.equal(game().wrongClicks,2);
+  mode.finished();
+  await wait(5);
+  assert.equal(mode.api.state().wrong,0,'新局应清零');
+});
+
+test('seed() 只读返回本局种子，开局前为 null，接口不可改写',async()=>{
+  const h=harness();
+  assert.equal(h.mode.api.seed(),null,'开局前应为 null');
+  h.mode.start();
+  await wait(5);
+  assert.equal(h.mode.api.seed(),'seed-8x6');
+  assert.equal(h.mode.api.seed(),h.mode.api.state().seed);
+  assert.equal(Object.isFrozen(h.mode.api),true);
+  assert.throws(()=>{'use strict';h.mode.api.seed=()=>'x';});
+  assert.equal(h.mode.api.seed(),'seed-8x6');
+});
+
 test('开局后立刻预生成下一局',async()=>{
   const {calls}=await started();
   assert.equal(calls.mounted.length,1);
@@ -67,23 +98,39 @@ test('开局后立刻预生成下一局',async()=>{
 // 本轮标齐：开格成功后游戏会清掉本轮红标，假 round 由 commit 结果决定是否清。
 const markAll=g=>{g.manual={marked:new Map([[1,'safe']]),total:1,done:true};};
 
-test('标齐后倒计时 3 秒再提交',async()=>{
-  const {mode,calls,game}=await started();
+test('标齐后停 1 秒再开格，不显示倒计时',async()=>{
+  const {mode,calls,game}=await started({hold:true,commitDelay:60});
   const seen=[];
   mode.api.on('committing',detail=>seen.push(detail));
   markAll(game());
   mode.handle('marked',{cells:[1],done:true});
-  await wait(5);
-  assert.deepEqual(calls.run,[[3,'commit']]);
-  assert.equal(calls.commit,1);
   assert.equal(seen.length,1);
+  await wait(30);
+  assert.equal(calls.commit,0,'停顿结束前不应开格');
+  assert.equal(mode.locked(),true,'停顿期间应锁住点击');
+  await wait(60);
+  assert.equal(calls.commit,1);
+  assert.deepEqual(calls.run,[],'开格前不应显示倒计时');
 });
 
-test('通关后倒计时 10 秒再换局',async()=>{
-  const {mode,calls}=await started();
+test('默认开格停顿为 1 秒',async()=>{
+  const {mode,calls,game}=await started({hold:true,commitDelay:'default'});
+  markAll(game());
+  mode.handle('marked',{cells:[1],done:true});
+  await wait(900);
+  assert.equal(calls.commit,0,'不到 1 秒不应开格');
+  await wait(200);
+  assert.equal(calls.commit,1,'1 秒后应开格');
+});
+
+test('通关后停 1 秒，再倒计时 5 秒换局',async()=>{
+  const {mode,calls}=await started({winDelay:40});
   mode.finished();
-  await wait(5);
-  assert.deepEqual(calls.run,[[10,'next']]);
+  await wait(20);
+  assert.deepEqual(calls.run,[],'通关后先停顿，不应立即倒计时');
+  assert.equal(mode.api.state().status,'won');
+  await wait(40);
+  assert.deepEqual(calls.run,[[5,'next']]);
   assert.equal(calls.mounted.length,2);
   assert.equal(calls.prepare,3,'第二局开局后也应立即预生成');
 });
@@ -119,23 +166,20 @@ test('提示只高亮线索，不打开推导窗口',async()=>{
   assert.equal(calls.paint[1][1],null);
 });
 
-test('倒计时期间操作返回 busy',async()=>{
-  const h=await started({hold:true});
+test('开格中与通关倒计时期间操作返回 busy',async()=>{
+  const h=await started({hold:true,commits:Array(1000).fill(false)});
   markAll(h.game());
   h.mode.handle('marked',{cells:[1],done:true});
   await wait(5);
   assert.equal(h.mode.api.state().status,'committing');
-  assert.equal(typeof h.mode.api.state().countdown,'number');
-  for(const result of [h.mode.api.open(0),h.mode.api.flag(0),await h.mode.api.hint(),await h.mode.api.solveOne()])
+  for(const result of [h.mode.api.click(0),h.mode.api.rightClick(0),await h.mode.api.hint(),await h.mode.api.solveOne()])
     assert.deepEqual(result,{ok:false,reason:'busy'});
-  h.release();
-  await wait(5);
-  assert.equal(h.calls.commit,1);
   h.mode.finished();
   await wait(5);
-  assert.deepEqual(h.mode.api.open(0),{ok:false,reason:'busy'});
+  assert.equal(typeof h.mode.api.state().countdown,'number');
+  assert.deepEqual(h.mode.api.click(0),{ok:false,reason:'busy'});
   assert.equal(h.mode.api.state().status,'won');
-  assert.equal(h.calls.play.length,0);
+  assert.equal(h.calls.click.length,0);
   assert.equal(h.calls.next,0);
 });
 
@@ -156,32 +200,39 @@ test('请求进行中再次提示返回 busy',async()=>{
 
 test('首局开局前返回 loading',async()=>{
   const {mode}=harness();
-  assert.deepEqual(mode.api.open(0),{ok:false,reason:'loading'});
+  assert.deepEqual(mode.api.click(0),{ok:false,reason:'loading'});
   assert.deepEqual(await mode.api.hint(),{ok:false,reason:'loading'});
   assert.equal(mode.api.state().status,'loading');
 });
 
-test('非法坐标返回 invalid 且不调用 play',async()=>{
+test('不存在的格子返回 invalid 且不点击',async()=>{
+  const {mode,calls,game}=await started();
+  const {w,h}=game().board;
+  for(const cell of ['Z99','I1','A7','A0','',-1,w*h,1.5,undefined,null,{},'B3x'])
+    assert.deepEqual(mode.api.click(cell),{ok:false,reason:'invalid'},String(cell));
+  assert.deepEqual(mode.api.rightClick(-1),{ok:false,reason:'invalid'});
+  assert.equal(calls.click.length,0);
+});
+
+test('已打开的数字格和已插旗的格照样点击，交给游戏处理',async()=>{
   const {mode,calls,game}=await started();
   game().visible[2]=1;
   game().flags.add(3);
-  const {w,h}=game().board;
-  for(const cell of ['Z99','I1','A7','A0','',-1,w*h,1.5,2,3,undefined,null,{},'B3x'])
-    assert.deepEqual(mode.api.open(cell),{ok:false,reason:'invalid'},String(cell));
-  assert.deepEqual(mode.api.flag(-1),{ok:false,reason:'invalid'});
-  assert.equal(calls.play.length,0);
-  // 对已插旗的格插旗与手点相同：经 play 拔旗。
-  assert.deepEqual(mode.api.flag(3),{ok:true});
-  assert.deepEqual(calls.play,[[3,true]]);
+  assert.deepEqual(mode.api.click(2),{ok:true},'点数字可自动开格');
+  assert.deepEqual(mode.api.rightClick(2),{ok:true},'右键数字可自动插旗');
+  assert.deepEqual(mode.api.rightClick(3),{ok:true},'右键旗子可拔旗');
+  assert.deepEqual(mode.api.click(3),{ok:true});
+  assert.deepEqual(calls.click,[[2,false],[2,true],[3,true],[3,false]]);
+  assert.equal(calls.play.length,0,'接口不应绕过点击直接调用 play');
 });
 
 test('坐标 B3 解析为编号 (3-1)*w+1',async()=>{
   const {mode,calls,game}=await started();
   const w=game().board.w;
-  assert.deepEqual(mode.api.open('B3'),{ok:true});
-  assert.deepEqual(mode.api.flag('h6'),{ok:true});
-  assert.deepEqual(mode.api.open(0),{ok:true});
-  assert.deepEqual(calls.play,[[(3-1)*w+1,false],[5*w+7,true],[0,false]]);
+  assert.deepEqual(mode.api.click('B3'),{ok:true});
+  assert.deepEqual(mode.api.rightClick('h6'),{ok:true});
+  assert.deepEqual(mode.api.click(0),{ok:true});
+  assert.deepEqual(calls.click,[[(3-1)*w+1,false],[5*w+7,true],[0,false]]);
 });
 
 test('读取局面并订阅新局事件',async()=>{
@@ -195,22 +246,22 @@ test('读取局面并订阅新局事件',async()=>{
   h.game().manual={marked:new Map([[1,'safe']]),total:3,done:false};
   const state=h.mode.api.state();
   assert.deepEqual({...state,visible:state.visible.length},
-    {w:8,h:6,mines:10,level:'network',status:'playing',visible:48,flags:[4],confirmed:1,total:3,countdown:null});
+    {w:8,h:6,mines:10,level:'network',seed:'seed-8x6',status:'playing',visible:48,flags:[4],confirmed:1,total:3,wrong:0,countdown:null});
   off();
   h.mode.finished();
   await wait(5);
   assert.equal(games.length,1,'取消订阅后不再收到');
 });
 
-test('游戏请求进行中点格返回 busy，不调用 play',async()=>{
+test('游戏请求进行中点格返回 busy，不点击',async()=>{
   let busy=true;
   const {mode,calls}=await started({busy:()=>busy});
-  assert.deepEqual(mode.api.open(0),{ok:false,reason:'busy'});
-  assert.deepEqual(mode.api.flag(0),{ok:false,reason:'busy'});
+  assert.deepEqual(mode.api.click(0),{ok:false,reason:'busy'});
+  assert.deepEqual(mode.api.rightClick(0),{ok:false,reason:'busy'});
   assert.deepEqual(await mode.api.solveOne(),{ok:false,reason:'busy'});
-  assert.equal(calls.play.length,0);
+  assert.equal(calls.click.length,0);
   busy=false;
-  assert.deepEqual(mode.api.open(0),{ok:true});
+  assert.deepEqual(mode.api.click(0),{ok:true});
 });
 
 test('求解一格未能落标时返回 busy',async()=>{
@@ -247,18 +298,17 @@ test('重试中换局则停止开格',async()=>{
   assert.equal(mode.api.state().status,'playing');
 });
 
-test('倒计时与通关换局期间 locked 为真，请求进行中不算',async()=>{
-  const h=await started({hold:true});
+test('开格中与通关换局期间 locked 为真，请求进行中不算',async()=>{
+  const commits=[false,false,false];
+  const h=await started({hold:true,commits});
   assert.equal(h.mode.locked(),false);
   const request=h.mode.api.hint();
   assert.equal(h.mode.locked(),false,'请求进行中不应锁住手点');
   await request;
   markAll(h.game());
   h.mode.handle('marked',{cells:[1],done:true});
-  await wait(5);
-  assert.equal(h.mode.locked(),true,'开格倒计时期间应锁住');
-  h.release();
-  await wait(5);
+  assert.equal(h.mode.locked(),true,'开格进行中应锁住');
+  await wait(40);
   h.game().manual=undefined;
   assert.equal(h.mode.locked(),false,'开格后应解锁');
   h.mode.finished();

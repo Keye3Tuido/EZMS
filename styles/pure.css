@@ -39,10 +39,15 @@
   visibility: visible; pointer-events: none;
 }
 .pure-panel > * { pointer-events: auto; }
-.pure-head { grid-area: head; display: grid; gap: 10px; margin: 0 16px 0 4px; }
+.pure-head { grid-area: head; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin: 0 16px 0 4px; }
+/* 排版 A：棋盘、种子、本轮进度各占一行；剩余雷数、用时、错误点击三格并排。 */
+.pure-head > div { grid-column: span 2; }
+.pure-head > div:has(#pureSize), .pure-head > div.pure-seed, .pure-head > div.pure-round { grid-column: 1 / -1; }
 .pure-head > div { display: grid; gap: 1px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
 .pure-head dt { color: var(--muted); font-size: 13px; font-weight: 650; }
 .pure-head dd { margin: 0; font-size: 22px; font-weight: 750; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 种子较长，用等宽小字，可选中复制；放不下时省略号截断，完整内容在悬停提示里。 */
+#pureSeed { font: 600 15px/1.6 ui-monospace, Consolas, monospace; user-select: all; }
 /* 提示用到总雷数时，高亮棋盘规格中的雷数（游戏原有的总雷数在 pure 模式中不显示），配色同线索格。 */
 #pureSize.clue-total { margin: -2px -6px; padding: 2px 6px; border-radius: 6px; outline: 2px solid var(--amber); outline-offset: -2px; background: #fff1c8; }
 #pureProgress { display: block; appearance: none; width: 100%; height: 6px; margin-top: 4px; overflow: hidden; border: 0; border-radius: 3px; background: var(--action-tint); }
@@ -80,15 +85,24 @@
 
 /* 排版 C：信息两行两列在上，状态一行，按钮在下，棋盘占中间。 */
 @media not (min-aspect-ratio: 1/1) {
-  :root[data-pure] { --pure-side: 0px; --pure-head: 112px; --pure-status: 30px; --pure-actions: 76px; }
+  :root[data-pure] { --pure-side: 0px; --pure-head: 176px; --pure-status: 30px; --pure-actions: 76px; }
   :root[data-pure] .pure-panel {
     grid-template: "head" var(--pure-head) "status" var(--pure-status) "board" minmax(0, 1fr) "actions" var(--pure-actions) / minmax(0, 1fr);
     align-content: stretch;
   }
-  .pure-head { grid-template-columns: 1fr 1fr; gap: 6px; margin: 0; padding: 8px 10px 0; }
+  /* 排版 C：第一行棋盘（两格宽）、剩余雷数、用时；第二行错误点击、种子（三格宽）；第三行本轮进度。 */
+  .pure-head { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 8px 10px 0; }
+  .pure-head > div { grid-column: span 1; }
+  .pure-head > div:has(#pureSize) { grid-column: span 2; }
+  .pure-head > div:has(#pureRemaining) { order: 1; }
+  .pure-head > div:has(#pureTime) { order: 2; }
+  .pure-head > div:has(#pureWrong) { order: 3; }
+  .pure-head > div.pure-seed { order: 4; grid-column: span 3; }
+  .pure-head > div.pure-round { order: 5; grid-column: 1 / -1; }
   .pure-head > div { padding: 4px 10px; }
   .pure-head dt { font-size: 12px; }
   .pure-head dd { font-size: 17px; }
+  #pureSeed { font-size: 12px; line-height: 1.8; }
   .pure-status { margin: 0; padding: 4px 12px 0; }
   .pure-status > .status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pure-actions { margin: 0; padding: 10px 12px max(12px, env(safe-area-inset-bottom)); }

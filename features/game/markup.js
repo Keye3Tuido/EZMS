@@ -24,8 +24,10 @@ const gameMarkup = {
           <aside id="purePanel" class="pure-panel" aria-label="弹幕扫雷">
             <dl class="pure-head">
               <div><dt>棋盘</dt><dd id="pureSize">—</dd></div>
-              <div><dt>难度</dt><dd id="pureLevel">—</dd></div>
+              <div class="pure-seed"><dt>种子</dt><dd id="pureSeed">—</dd></div>
               <div><dt>剩余雷数</dt><dd id="pureRemaining">—</dd></div>
+              <div><dt>用时</dt><dd id="pureTime" role="timer">0:00</dd></div>
+              <div><dt>错误点击</dt><dd id="pureWrong">0</dd></div>
               <div class="pure-round"><dt>本轮进度</dt><dd><span id="pureRoundText">—</span><progress id="pureProgress" max="1" value="0" aria-label="本轮确认进度"></progress></dd></div>
             </dl>
             <div id="pureStatus" class="pure-status"></div>

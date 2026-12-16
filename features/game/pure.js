@@ -1,13 +1,14 @@
 'use strict';
 
 // pure 模式（弹幕扫雷基础互动版）：一局接一局地玩。每局宽、高各自在 6～12 中随机，难度在五档中随机；
-// 开局后立刻在后台预生成下一局。本轮标齐后倒计时 3 秒再开格并插旗；通关后倒计时 10 秒换局。
-// 点格、提示、求解一格都走游戏本身的对局控制器；api 挂到 window 上，以后接入弹幕时直接调用。
-function makePureMode({prefetch,positionGame,verificationSummary,mount,getGame,round,boardView,countdown,ready,
-  busy=()=>false,highlightTotal=()=>{},random=Math.random,commitDelay=3000,nextDelay=10000,retryDelay=300}) {
+// 开局后立刻在后台预生成下一局。本轮标齐后停 1 秒（不显示倒计时）再开格并插旗；通关后停 1 秒，再倒计时 5 秒换局。
+// 接口的左键、右键直接模拟在棋格上点击，与手点走同一条路径：点错反馈、点数字自动开格或插旗都与游戏相同。
+// 提示、求解一格走游戏本身的对局控制器；api 挂到 window 上，以后接入弹幕时直接调用。
+function makePureMode({prefetch,positionGame,verificationSummary,mount,getGame,round,boardView,countdown,ready,click,
+  busy=()=>false,highlightTotal=()=>{},refresh=()=>{},seedOf=()=>null,random=Math.random,commitDelay=1000,winDelay=1000,nextDelay=5000,retryDelay=300}) {
   const levels=['normal','network','weighted','integer','dense'];
   const listeners=new Map();
-  // phase：loading 首局未开局；playing 对局中；committing 标齐后倒计时并开格；won 通关后倒计时换局。
+  // phase：loading 首局未开局；playing 对局中；committing 标齐后停顿并开格；won 通关后倒计时换局。
   let phase='loading', current=0, pending=false, highlighted=false, deadline=null;
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
@@ -52,20 +53,24 @@ function makePureMode({prefetch,positionGame,verificationSummary,mount,getGame,r
     position.openingVerification=verificationSummary(candidate.report);
     highlighted=false;
     highlightTotal(false);
+    // 用时从开局起算（游戏本身在第一次操作时才开始计时）；通关时游戏记下结束时间，用时随之停住。
+    position.started=Date.now();
+    // 本局错误点击次数：每次点错（游戏拒绝开格或插旗）加一，开新局清零。
+    position.wrongClicks=0;
     mount(position);
     phase='playing';
     const {w,h,mines,level}=position.p;
     emit('game',{w,h,mines,level});
   }
 
-  // 标齐后倒计时，结束后调用游戏的开格并插旗；红标只会是正确的确认，局面不会再变，不设取消路径。
+  // 标齐后停 commitDelay（不显示倒计时，让观众看清最后一个红标），再调用游戏的开格并插旗。
   // 开格请求撞上正在进行的核对或失败时，隔 retryDelay 一直重试，直到开格成功、本轮不再标齐或换了局；
   // 否则本轮停在已标齐的状态，所有操作都会返回 busy 而无法恢复。第二次起静默开格，失败不再重复报错音和错误文字。
   async function commit() {
     const id=current, g=getGame();
     phase='committing';
-    emit('committing',{seconds:commitDelay/1000});
-    await runCountdown(commitDelay,'commit');
+    emit('committing',{});
+    await wait(commitDelay);
     for(let retry=false;id===current && getGame()===g && g.manual?.done;retry=true) {
       let done=false;
       try {done=await (retry ? round.commit(g,{quiet:true}) : round.commit(g));} catch(error) {console.error(error);}
@@ -75,24 +80,31 @@ function makePureMode({prefetch,positionGame,verificationSummary,mount,getGame,r
     if(id===current && phase==='committing') phase='playing';
   }
 
-  // 游戏判定通关后调用（通关效果由页面先播放）：倒计时结束后换到后台备好的一局。
+  // 游戏判定通关后调用（通关效果由页面先播放）：先停 winDelay 让观众看清终局，再倒计时，结束后换到后台备好的一局。
   async function finished() {
     const id=current;
     phase='won';
     clearHighlight();
+    await wait(winDelay);
+    if(id!==current) return;
     await runCountdown(nextDelay,'next');
     if(id===current) await show();
   }
 
-  // 对局控制器的事件：转给订阅者；局面变化时清除提示高亮；本轮标齐时开始倒计时。
+  // 对局控制器的事件：转给订阅者；局面变化时清除提示高亮；本轮标齐时开格。
   function handle(type,detail) {
     if(['wrong','marked','unflagged','committed'].includes(type)) clearHighlight();
+    const g=getGame();
+    if(type==='wrong' && g) {
+      g.wrongClicks=(g.wrongClicks??0)+1;
+      refresh();
+    }
     emit(type,detail);
     if(type==='marked' && detail?.done && phase==='playing') void commit();
   }
 
-  // 倒计时、开格或通关换局期间锁住棋盘上的手点；请求进行中只是暂时忙，不算锁住。
-  // 手点由游戏的 round.play 自行拦截忙碌；倒计时期间若放行，拔旗会让本轮不再标齐，倒计时结束后什么也不开。
+  // 开格或通关倒计时换局期间锁住棋盘上的点击（含接口模拟的点击）；请求进行中只是暂时忙，不算锁住。
+  // 开格期间若放行，拔旗会让本轮不再标齐，开格就不会进行。
   const locked=()=>countdown.active || phase==='committing' || phase==='won';
 
   // 操作前检查：首局未开局为 loading；倒计时、本模块或游戏的请求进行中、本轮已标齐或游戏暂不可操作为 busy。
@@ -117,14 +129,15 @@ function makePureMode({prefetch,positionGame,verificationSummary,mount,getGame,r
     return column<=w && row<=h ? (row-1)*w+column-1 : undefined;
   }
 
-  // 已打开的格不接受（点数字会变成双击开格）。已插旗的格：flag 与手点相同，经 round.play 拔旗；open 不接受。
-  function act(cell,marking) {
+  // 模拟在棋格上左键或右键点击，由页面派发到与手点相同的处理函数：点数字会按游戏规则自动开格或插旗，
+  // 右键已插旗的格会拔旗，点错照常闪红并报错。只有格子不存在时返回 invalid。
+  function act(cell,right) {
     try {
       const reason=blocked(true);
       if(reason) return {ok:false,reason};
-      const g=getGame(), i=cellIndex(g,cell);
-      if(i===undefined || g.visible[i]>=0 || g.flags.has(i) && !marking) return {ok:false,reason:'invalid'};
-      round.play(i,marking);
+      const i=cellIndex(getGame(),cell);
+      if(i===undefined) return {ok:false,reason:'invalid'};
+      click(i,right);
       return {ok:true};
     } catch(error) {
       console.error(error);
@@ -174,11 +187,22 @@ function makePureMode({prefetch,positionGame,verificationSummary,mount,getGame,r
     const g=getGame();
     const countdownLeft=deadline===null ? null : Math.max(0,Math.ceil((deadline-Date.now())/1000));
     if(phase==='loading' || !g)
-      return {w:0,h:0,mines:0,level:null,status:'loading',visible:[],flags:[],confirmed:0,total:0,countdown:null};
-    return {w:g.board.w,h:g.board.h,mines:g.board.mines,level:g.p?.level??null,
+      return {w:0,h:0,mines:0,level:null,seed:null,status:'loading',visible:[],flags:[],confirmed:0,total:0,wrong:0,countdown:null};
+    return {w:g.board.w,h:g.board.h,mines:g.board.mines,level:g.p?.level??null,seed:seedOf(g),
       status:phase==='playing' && g.state==='won' ? 'won' : phase,
       visible:[...g.visible],flags:[...g.flags].sort((a,b)=>a-b),
-      confirmed:g.manual?.marked?.size??0,total:g.manual?.total??0,countdown:countdownLeft};
+      confirmed:g.manual?.marked?.size??0,total:g.manual?.total??0,wrong:g.wrongClicks??0,countdown:countdownLeft};
+  }
+
+  // 只读：返回本局开局种子（可在游戏的「导入」中复现这一局），首局开局前为 null；不改变任何状态。
+  function seed() {
+    try {
+      const g=getGame();
+      return phase==='loading' || !g ? null : seedOf(g);
+    } catch(error) {
+      console.error(error);
+      return null;
+    }
   }
 
   function start() {
@@ -186,7 +210,8 @@ function makePureMode({prefetch,positionGame,verificationSummary,mount,getGame,r
     void show();
   }
 
-  const api={open:cell=>act(cell,false),flag:cell=>act(cell,true),hint,solveOne,state,on};
+  // 接口对象冻结，外部不能替换或增删其中的方法。
+  const api=Object.freeze({click:cell=>act(cell,false),rightClick:cell=>act(cell,true),hint,solveOne,state,seed,on});
   return {start,handle,finished:()=>{void finished();},pick,locked,api};
 }
 

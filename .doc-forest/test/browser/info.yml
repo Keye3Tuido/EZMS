@@ -21,7 +21,7 @@ files:
 - name: proof-timing.test.cjs
   purpose: 提示、核验与自动求解的先后顺序
 - name: pure.test.cjs
-  purpose: 构建站点后打开 /pure，核验只显示棋盘与面板、横竖屏排版、点错反馈、提示不打开推导窗口、求解一格只确认一格、3 秒与 10 秒倒计时、旋转时倒计时不中断、倒计时期间右键不拔旗和音效
+  purpose: 构建站点后打开 /pure，核验只显示棋盘与面板、横竖屏排版、点错反馈、提示不打开推导窗口、求解一格只确认一格、标齐后约 1 秒开格且无倒计时（横竖屏）、种子显示、通关停 1 秒后 5 秒倒计时、接口右键拔旗与点数字自动插旗和音效
 - name: requests-and-chains.test.cjs
   purpose: 推导请求失败恢复与推导链后台计算
 - name: seeds-and-flags.test.cjs

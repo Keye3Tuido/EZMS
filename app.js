@@ -84,7 +84,17 @@
     feedback.visual('board',$('board'));
   }
 
-  function time() {boardView.time(game);}
+  function time() {
+    boardView.time(game);
+    if(pure) updatePureTime();
+  }
+  // pure 信息栏的用时：分:秒，满一小时为时:分:秒。
+  function updatePureTime() {
+    const seconds=game?.started==null ? 0 : Math.floor(((game.ended ?? Date.now())-game.started)/1000);
+    const pad=n=>String(n).padStart(2,'0'), h=Math.floor(seconds/3600), m=Math.floor(seconds/60)%60, s=seconds%60;
+    const text=h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+    if($('pureTime').textContent!==text) $('pureTime').textContent=text;
+  }
 
   // 缩放过程中（data-zooming）推迟重画覆盖层，停下后按新尺寸画一次。
   const paintOverlays=()=>{
@@ -105,18 +115,22 @@
     if(pure) updatePurePanel();
   }
 
-  // pure 信息栏：棋盘规格与雷数、难度档名称、剩余雷数和本轮进度，随每次重画更新。
-  const pureLevels={normal:'普通',network:'网络',weighted:'权解',integer:'数推',dense:'密排'};
+  // pure 信息栏：棋盘规格与雷数、开局种子、剩余雷数、错误点击次数和本轮进度，随每次重画更新；用时由计时器每 0.25 秒更新。
+  // 本局开局种子：按开局的雷图和已开格编码，可在游戏的「导入」里复现这一局；每局只算一次。
+  const pureSeed=g=>g.pureSeed??=seeds.encode({board:g.original,visible:g.originalVisible,flags:[],notes:[]});
   function updatePurePanel() {
     if(!game) return;
     const {board,flags,manual,state}=game;
     const marked=manual?.marked.size??0, total=manual?.total;
-    const texts={pureSize:`${board.w} × ${board.h} · ${board.mines} 雷`,pureLevel:pureLevels[game.p?.level]??'—',
-      pureRemaining:String(state==='won'?0:board.mines-flags.size),pureRoundText:`${marked} / ${total??'—'} 格`};
+    const texts={pureSize:`${board.w} × ${board.h} · ${board.mines} 雷`,pureSeed:pureSeed(game),
+      pureRemaining:String(state==='won'?0:board.mines-flags.size),pureWrong:String(game.wrongClicks??0),
+      pureRoundText:`${marked} / ${total??'—'} 格`};
     for(const [id,text] of Object.entries(texts)) if($(id).textContent!==text) $(id).textContent=text;
+    if($('pureSeed').title!==texts.pureSeed) $('pureSeed').title=texts.pureSeed;
     $('pureProgress').max=total || 1;
     $('pureProgress').value=marked;
     $('pureProgress').toggleAttribute('data-complete',!!manual?.done);
+    updatePureTime();
   }
 
   function renderProof(options) {
@@ -211,7 +225,7 @@
   const {updateSelectionReadout,clearSelection,selectBoardRectangle}=selection;
   bindSeedDialog({$,seeds,getGame,isEditing,controls,prepareGame,verifyDraftExport,positionGame,mount,mountDraft,say,gameRequests,cancelPlayRequest,waitForDraftCheck});
   bindEditorShortcuts({$,document,getGame,isEditing,isBusy:()=>gameRequests.busy,isWriting:()=>input.writing,dismissSearchResult,editCell});
-  // pure 模式倒计时、开格或通关换局期间，棋盘上的手点不生效；普通游戏和动画页不受影响。
+  // pure 模式开格或通关换局期间，棋盘上的点击不生效；普通游戏和动画页不受影响。
   const handLocked=()=>!!pureMode?.locked();
   bindBoardInteraction({$,getGame,allowFlagKey:()=>!editing || game?.numbers,isAuto,gameRequests,input,ready,selection,
     viewport,element,icon,feedback,dismissSearchResult,
@@ -252,12 +266,16 @@
       poolOptions:{rank:engine.generationRanking,scheduleFor:engine.generationSchedule,randomSeed,openWorker:openGameWorker,
         logicalCores:()=>Math.min(2,navigator.hardwareConcurrency||2)}}),
     positionGame,verificationSummary,mount,getGame,round,boardView,ready,busy:()=>gameRequests.busy || round.auto,
-    highlightTotal:on=>$('pureSize').classList.toggle('clue-total',on),
+    // 接口点击直接派发到棋格上，与手点的左键（click）和右键（contextmenu）走同一个处理函数。
+    click:(i,right)=>boardView.buttons[i]?.dispatchEvent(right ?
+      new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2}) : new MouseEvent('click',{bubbles:true})),
+    highlightTotal:on=>$('pureSize').classList.toggle('clue-total',on),refresh:()=>updatePurePanel(),seedOf:pureSeed,
     countdown:makeCountdown({root:$('pureCountdown')})}) : undefined;
   if(pureMode) {
     window.ezmsPure=pureMode.api;
     // 点错原因等操作提示移到 pure 状态栏，其余游戏界面不显示。
     $('pureStatus').append($('operationText'));
+    say('');
     $('pureHint').onclick=()=>{void pureMode.api.hint();};
     $('pureSolveOne').onclick=()=>{void pureMode.api.solveOne();};
     // 倒计时、换局等不可操作时按钮显示为禁用。
