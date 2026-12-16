@@ -176,6 +176,10 @@ function makeBoardView({$,format,icon,element,feedback,overlays,inkGlyph,selectB
     const remaining=$('remaining'), remainingText=!hasTotal?'—':!editing && state==='won'?'0':String(board.mines-flags.size);
     if(remaining.textContent!==remainingText) remaining.textContent=remainingText;
     total.classList.toggle('clue-total', clues.has(-1));
+    // 动画模式棋盘上方的图标计数：剩余雷数与当前旗数。
+    const hudMines=$('hudMines'), hudFlags=$('hudFlags'), flagText=String(flags.size);
+    if(hudMines.textContent!==remainingText) hudMines.textContent=remainingText;
+    if(hudFlags.textContent!==flagText) hudFlags.textContent=flagText;
     overlays.paintInk(game,editing);
     time(game);
   }
