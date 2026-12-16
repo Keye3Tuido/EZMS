@@ -128,7 +128,8 @@ function makeInferenceMinimum(deps) {
       const values=new Int8Array(visible.length).fill(-1), trail=[];
       let assignedMines=0;
       // 每条线索维护剩余雷数与未定格数，赋值和撤销时增量更新，传播时不再逐格重数。
-      const remaining=new Int32Array(equations.length), open=new Int32Array(equations.length), rowsOf=new Array(visible.length);
+      // dirty 标出自上次检查后有格变动的线索；未变动的线索不会触发也不会矛盾，传播时跳过，结论与逐行扫描相同。
+      const remaining=new Int32Array(equations.length), open=new Int32Array(equations.length), rowsOf=new Array(visible.length), dirty=new Uint8Array(equations.length).fill(1);
       equations.forEach((row,j)=>{
         remaining[j]=row.rhs;
         open[j]=row.vs.length;
@@ -139,7 +140,7 @@ function makeInferenceMinimum(deps) {
         trail.push(v);
         assignedMines+=x;
         const own=rowsOf[v];
-        if(own) for(const j of own) {open[j]--;remaining[j]-=x;}
+        if(own) for(const j of own) {open[j]--;remaining[j]-=x;dirty[j]=1;}
       }
       function undo(mark) {
         while(trail.length>mark) {
@@ -147,7 +148,7 @@ function makeInferenceMinimum(deps) {
           assignedMines-=x;
           values[v]=-1;
           const own=rowsOf[v];
-          if(own) for(const j of own) {open[j]++;remaining[j]+=x;}
+          if(own) for(const j of own) {open[j]++;remaining[j]+=x;dirty[j]=1;}
         }
       }
       assign(target,1-value);
@@ -161,12 +162,11 @@ function makeInferenceMinimum(deps) {
         do {
           changed=false;
           for(let j=0;j<active.length;j++) {
-            const row=active[j];
-            // 全盘总雷数覆盖所有未知格，递归时直接使用当前赋值计数。
-            const isTotal=j===equations.length;
+            const isTotal=j===equations.length, row=active[j]; // 总雷数覆盖所有未知格，每次赋值都变，总是检查。
+            if(!isTotal) {if(!dirty[j]) continue;dirty[j]=0;}
             const left=isTotal ? row.rhs-assignedMines : remaining[j];
             const free=isTotal ? row.vs.length-trail.length+targetOutsideUnknown : open[j];
-            if(left<0 || left>free) {undo(mark);return false;}
+            if(left<0 || left>free) {if(!isTotal) dirty[j]=1;undo(mark);return false;}
             if(free && (left===0 || left===free)) {
               for(const v of row.vs) if(values[v]<0) assign(v,Number(left!==0));
               changed=true;
