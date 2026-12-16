@@ -2,7 +2,7 @@
 
 // 持续搜索：按轮次尝试各条构造路径，交给搜索会话认证，直到找到达标棋局。
 function makeGenerationSearch(deps) {
-  const {adj,beginGrowth,growClues,branchedOpenings,candidate,compactCancellation,compactOverlap,compareGrowthOptions,construct,countSharedIntersections,denseOpeningSearch,difficultyDefaults,finishGrowth,generationRanking,growLayout,growTopologyLayout,growWithin,growthOptions,growthSafeCells,nearbyClues,opening,projectDenseOpening,pruneTopology,random,rectangularCompletions,reduceTopology,refine,seamPlacements,seedCompact,seedLargeOpening,seedOpening,shapedCompletions,spliceParts,weightedParts,standardDifficulty,startSession,topologyOf,topologyTrials,topologyVariants,usesLargeTopology,verify}=deps;
+  const {adj,islandCompletions,beginGrowth,growClues,branchedOpenings,candidate,compactCancellation,compactOverlap,compareGrowthOptions,construct,countSharedIntersections,denseOpeningSearch,difficultyDefaults,finishGrowth,generationRanking,growLayout,growTopologyLayout,growWithin,growthOptions,growthSafeCells,nearbyClues,opening,projectDenseOpening,pruneTopology,random,rectangularCompletions,reduceTopology,refine,seamPlacements,seedCompact,seedLargeOpening,seedOpening,shapedCompletions,spliceParts,weightedParts,standardDifficulty,startSession,topologyOf,topologyTrials,topologyVariants,usesLargeTopology,verify}=deps;
 
   function* generate(p,seed,onCandidate,options={}) {
     const {originalTarget=false}=options;
@@ -123,6 +123,9 @@ function makeGenerationSearch(deps) {
         const requiredGivens=start.route?start.givens:undefined;
         const route=start.route??'connected-transfer';
         function* completions() {
+          // 大棋盘先试群岛：零格少，各岛可分别认证。
+          // 岛只有 6～9 条线索，峰值目标更高时不用群岛。
+          if(target.peak<=9) yield* islandCompletions(p,ns,mineCount,start,id);
           if(start.dense && (!denseDefault || k%2) && Math.min(p.w,p.h)>=16) yield* rectangularCompletions(p,ns,mineCount,start,id);
           yield* shapedCompletions(p,ns,mineCount,start,id,limit);
         }
@@ -131,7 +134,8 @@ function makeGenerationSearch(deps) {
           ? branchedOpenings(ns,p.w,start,id,edgeFloor).slice(0,2).sort((a,b)=>b.extraEdges-a.extraEdges) : [];
         for(const board of completions()) {
           // 新增数字已由局部雷图保证安全，交给整局推导认证。
-          for(const branch of branches) {
+          // 分支与续长都基于原开局，群岛棋盘跳过。
+          for(const branch of board.islands?[]:branches) {
             if(!branchedBudget) break;
             const extended={...board,opening:branch.givens};
             if(duplicate(extended)) continue;
@@ -142,7 +146,7 @@ function makeGenerationSearch(deps) {
               return {board:extended,report,target,tried:k,passed:session.passed,constructed:session.constructed,route};
             }
           }
-          if(shapedGrowthBudget && growable.length) {
+          if(shapedGrowthBudget && growable.length && !board.islands) {
             // 试探已有数字和共享区能否继续扩张，再进入常规认证路径。
             const baseSize=board.opening.length;
             const first=growthOptions(ns,growable,board,baseSize,sharedDraw,edgeFloor);

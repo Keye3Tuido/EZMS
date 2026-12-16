@@ -180,6 +180,13 @@ function makeInferenceVerify(deps) {
     const measureDifficulty=options.measureDifficulty!==false;
     if(measureDifficulty) Object.assign(report,{openingClues:0,openingDepth:0,clues:0,
       averageClues:0,advancedDensity:0,multiSteps:0,multiSets:0,longestShallowRun:0,sections:[],stepFacts:[]});
+    // 短边 16～30 时记下零格占比，生成筛选用它限制大片空白（docs/difficulty-model.md）。
+    const side=Math.min(board.w??p.w,board.h??p.h);
+    if(measureDifficulty && side>=16 && side<=30) {
+      let zero=0;
+      for(let v=0;v<board.bombs.length;v++) zero+=Number(!board.bombs[v] && board.clues[v]===0);
+      report.zeroShare=zero/board.bombs.length;
+    }
     let opened=visible.filter(v=>v>=0).length;
     const firstOpened=opened;
     if(measureDifficulty) report.firstOpened=firstOpened;

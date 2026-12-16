@@ -2,7 +2,7 @@
 
 function makeClueGrowth({random}) {
   // 每个数字都可继续向外接。新数字同时接到多个已有数字时，保留所有接缝。
-  function growClues({w,h},ns,count,seed,sharedCount=0,{start,onStep,onPlace,junctions=false,preserveCancellation=false}={}) {
+  function growClues({w,h},ns,count,seed,sharedCount=0,{start,onStep,onPlace,junctions=false,preserveCancellation=false,allowed}={}) {
     const r=random(seed);
     if(!Number.isInteger(count) || count<1 || count>ns.length ||
       !Number.isInteger(sharedCount) || sharedCount<0 || sharedCount>count) return;
@@ -22,7 +22,9 @@ function makeClueGrowth({random}) {
       }
     }
     const first=start??r(ns.length), x=first%w, y=Math.floor(first/w);
-    const choose=choices=>pickGrowthNode(choices,r,ns,v=>weights[v]!==0,w);
+    // allowed 限定新数字只能落在给定格上（群岛续长时避开已有岛的邻域）。
+    const within=choices=>allowed ? [...choices].filter(c=>allowed[c.v]) : choices;
+    const choose=choices=>pickGrowthNode(within(choices),r,ns,v=>weights[v]!==0,w);
     function place({v,point,weight,contacts,source}) {
       if(source.junction) joined=true;
       onStep?.(point,v-point,contacts.slice(),source);
@@ -201,7 +203,7 @@ function makeClueGrowth({random}) {
     while(givens.length<count) {
       const choices=frontier.size ? frontier.values() : sharedCount>4 ? crowdedFrontier() : [];
       // 共用节点从实际盖格独立提出落点，再与数字节点一起抽样。
-      const step=pickGrowthNode(choices,r,ns,v=>weights[v]!==0,w,junctionFrontier?.values());
+      const step=pickGrowthNode(within(choices),r,ns,v=>weights[v]!==0,w,junctionFrontier && within(junctionFrontier.values()));
       if(!step) return;
       place(step);
       if(givens.length<count && !updateFrontier(step.v)) return;

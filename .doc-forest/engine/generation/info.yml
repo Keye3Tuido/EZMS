@@ -1,9 +1,11 @@
 schema_version: '1.0'
 purpose: 生成层的各部分，按依赖顺序由 engine/generation.js 组装
-contents_summary: 共有拓扑 → 开局生长 → 布雷构造 → 接缝与密排 → 密排搜索 → 层次零件 → 续局 → 难度排序 → 搜索会话 → 持续搜索。
+contents_summary: 共有拓扑 → 开局生长 → 布雷构造 → 群岛补全 → 接缝与密排 → 密排搜索 → 层次零件 → 续局 → 难度排序 → 搜索会话 → 持续搜索。
 files:
 - name: construct.js
   purpose: 按开局补全雷图，生成形状化补全，并在认证后局部改进
+- name: islands.js
+  purpose: 短边 16～30 的棋盘以原开局作首岛铺满小线索岛，缝隙低密度布雷，必要时开缝隙安全格
 - name: continuation.js
   purpose: 保留开局，重放并交换后续轮次以改善剩余难度
 - name: dense.js

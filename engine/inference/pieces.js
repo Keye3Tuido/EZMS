@@ -41,7 +41,14 @@ function makeInferencePieces(deps) {
     }
   }
 
-  return {pieceContext,pieceOf};
+  // 子局面最少线索的缓存键：该片线索、子局面格数与总雷数、目标及片内跳过的格。
+  function pieceKey(part,piece,target,skip) {
+    const total=piece.rows.find(row=>row.source===-1)?.rhs;
+    return part.rows.map(row=>row.source+':'+row.rhs+':'+row.vs.join('.')).sort().join(';')+
+      '|'+piece.unknown.length+'|'+total+'|'+target+'|'+[...skip??[]].filter(v=>part.cells.includes(v)).join('.');
+  }
+
+  return {pieceContext,pieceOf,pieceKey};
 }
 
 if(typeof module!=='undefined') module.exports=makeInferencePieces;

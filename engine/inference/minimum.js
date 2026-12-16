@@ -2,7 +2,7 @@
 
 // 最少线索：在已找到的推导上求钉死目标所需的最少线索组。
 function makeInferenceMinimum(deps) {
-  const {range,adj,equivalentGroups,constraints,classify,transfer,transferRows,transferCounts,pieceContext,pieceOf,classifyRows,elementary,escalatedBudget,targetProof,hasIndependentFrontier,clueComponents,isWideFrontier}=deps;
+  const {range,adj,equivalentGroups,constraints,classify,transfer,transferRows,transferCounts,pieceContext,pieceOf,pieceKey,classifyRows,elementary,escalatedBudget,targetProof,hasIndependentFrontier,clueComponents,isWideFrontier}=deps;
 
   // Verify the support of an already established conclusion. An opposing
   // witness must violate at least one clue in every possible proof of it.
@@ -396,6 +396,8 @@ function makeInferenceMinimum(deps) {
   // 逐岛求最少线索：线索分成几片时，每片在自己的子局面（pieceOf）里求最少线索，整盘取各片最小值。
   // 子局面里的反例都能补成全盘反例，所以各片的下界对全盘成立；只接受不含子局面总雷数行的推导，
   // 这样的推导只用真实线索，在全盘同样钉死目标。任何一片不能证完时返回 undefined，由全盘搜索接手。
+  // 子局面的最少线索只取决于该片线索、所含格和子局面总雷数，回放中未改动的岛可直接复用。
+  const islandCache=new Map();
   function islandMinimum(p,visible,marks,move,ns,judgment,context,options) {
     if(!transferCounts || context.frontier.size<=64) return;
     const parts=clueComponents(context.local);
@@ -412,6 +414,10 @@ function makeInferenceMinimum(deps) {
       if(target===undefined) continue;
       const piece=pieceOf(visible,context,parts,part,minimumBudget);
       if(!piece) return;
+      const key=pieceKey(part,piece,target,skip);
+      const cached=islandCache.get(key);
+      if(cached===null) return;
+      if(cached) {if(!best || cached.sources.length<best.sources.length) best=cached;continue;}
       const value=Number(judgment.state[target]==='mine');
       const inside=move.sources.every(s=>s!==-1 && part.rows.some(row=>row.source===s));
       let proof=inside ? move : targetProof(part.rows,target,value);
@@ -426,7 +432,10 @@ function makeInferenceMinimum(deps) {
       const pieceP=total ? {...p,mines:total.rhs+marks.size} : p;
       // 子局面只含一片线索，规模远小于全盘，给足预算以证完整片的最少线索。
       const found=minimizeWithin(pieceP,visible,marks,proof,ns,judgment,{...options,context:piece,minimumBudget:minimumBudget*10});
-      if(!found.positionMinimum || found.sources.includes(-1)) return;
+      const usable=found.positionMinimum && !found.sources.includes(-1);
+      if(islandCache.size>=2048) islandCache.delete(islandCache.keys().next().value);
+      islandCache.set(key,usable ? found : null);
+      if(!usable) return;
       if(!best || found.sources.length<best.sources.length) best=found;
     }
     return best && {...best,positionMinimum:true};

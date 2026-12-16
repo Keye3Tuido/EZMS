@@ -47,7 +47,8 @@ function makeGenerationRanking(deps) {
     const target=levelTargets(p)??{average:p.minAverage??defaults.minAverage,multiPercent:p.minMultiPercent??defaults.minMultiPercent,
       peak:p.minPeakClues??defaults.minPeakClues};
     const multi=target.multiPercent/100;
-    const fits=report=>report.averageClues>=target.average && report.advancedDensity>=multi && report.clues>=target.peak;
+    // 走群岛的大棋盘（峰值目标不超过 9）零格超过 25% 的候选不算达标（zeroShare 由回放验证写入）。
+    const fits=report=>report.averageClues>=target.average && report.advancedDensity>=multi && report.clues>=target.peak && !(target.peak<=9 && report.zeroShare>.25);
     const exponents=p.level ? levelExponents(p) : null, scores=new WeakMap();
     const sessionPeak=levelPeakTarget(p);
     const score=report=>{
