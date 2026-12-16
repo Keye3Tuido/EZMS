@@ -266,6 +266,7 @@
       poolOptions:{rank:engine.generationRanking,scheduleFor:engine.generationSchedule,randomSeed,openWorker:openGameWorker,
         logicalCores:()=>Math.min(2,navigator.hardwareConcurrency||2)}}),
     positionGame,verificationSummary,mount,getGame,round,boardView,ready,say,busy:()=>gameRequests.busy || round.auto,
+    moves:makeMoves({engine,makeManualBatch}),
     // 接口点击直接派发到棋格上，与手点的左键（click）和右键（contextmenu）走同一个处理函数。
     click:(i,right)=>boardView.buttons[i]?.dispatchEvent(right ?
       new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2}) : new MouseEvent('click',{bubbles:true})),

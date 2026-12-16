@@ -122,6 +122,33 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
     showMarks(g,confirmed,wasDone);
   }
 
+  // 一次性落下已通过核对的整条操作（pure 模式的批量作答）：同步完成，中途不会插入其他操作。
+  // 调用方须已确认 g.judgment 完整且局面未变；步骤按 moves.simulate 产出的顺序执行，只触发一次 marked。
+  function applyMoves(g,ops) {
+    const judgment=g.judgment;
+    if(g!==getGame() || judgment?.status!=='complete') throw Error('局面已变化');
+    say('');
+    proof.clearHint();
+    const added=[];
+    let wasDone;
+    for(const op of ops) {
+      if(op.unflag!==undefined) {
+        removeFlag(g,op.unflag);
+        g.current=undefined; scheduleVerification();
+        say(`已撤销 ${coord(op.unflag)} 的旗子。`);
+        feedback.sound('erase');
+        onEvent('unflagged',{cell:op.unflag});
+        continue;
+      }
+      g.manual??=makeManualBatch(judgment.state,g.flags,engine.confirmationTargets,g.notes);
+      wasDone??=g.manual.done;
+      const result=g.manual.record(op.cells,op.kind);
+      if(result.wrong!==undefined) throw Error('批量作答与模拟不一致');
+      for(const i of op.cells) if(g.manual.marked.has(i) && !added.includes(i)) added.push(i);
+    }
+    if(added.length) showMarks(g,added,!!wasDone); else render();
+  }
+
   function showMarks(g,added,wasDone) {
     g.started??=Date.now();
     say('');
@@ -337,7 +364,7 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
   $('commitMarks').onclick = () => {if(!auto) void commitBatch(getGame());};
   $('solve').onclick = solve;
   $('answers').onclick = toggleAnswers;
-  return {stopAuto,batchControls,updateSolveControl,solve,play,recordManual,commit:commitBatch,showMarks,next,stageStep,get auto(){return auto;},get run(){return run;}};
+  return {stopAuto,batchControls,updateSolveControl,solve,play,recordManual,judge,applyMoves,commit:commitBatch,showMarks,next,stageStep,get auto(){return auto;},get run(){return run;}};
 }
 
 if(typeof module!=='undefined') module.exports=makeRoundController;

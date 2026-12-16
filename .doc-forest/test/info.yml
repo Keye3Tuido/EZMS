@@ -34,6 +34,13 @@ files:
   depends_on:
   - target: board/position-model.js
     reason: 直接调用棋局及编辑器状态操作
+- name: moves.test.cjs
+  purpose: 核验 pure 批量作答：整条指令只在全部正确时执行，错误、越界、中途标齐、数字联动、拔旗、重复坐标、凭据失效与并发提交
+  depends_on:
+  - target: features/game/moves.js
+    reason: 核验整条指令的模拟判定
+  - target: features/game/pure.js
+    reason: 核验查询与执行接口及凭据
 - name: prefetch.test.cjs
   purpose: 核验预生成模块：next 等待并兑现候选、首次与后续的搜索等待时长、每次预生成各抽一次尺寸、核心分片失败时照常生成
   depends_on:
@@ -46,6 +53,8 @@ files:
   depends_on:
   - target: features/proof/window-layout.js
     reason: 直接验证视口坐标与布局结果
+- name: pure-harness.cjs
+  purpose: pure 模式测试共用的假预生成、假对局控制器和假倒计时
 - name: pure.test.cjs
   purpose: 核验 pure 模式：矩形尺寸与难度随机、开局即预生成、标齐与通关后的倒计时、提示只高亮线索、求解一格、接口的坐标解析与 busy、invalid、loading 结果、locked、静默重试、总雷数高亮和拔旗事件
   depends_on:

@@ -1,51 +1,9 @@
 const assert=require('node:assert/strict');
 const test=require('node:test');
 const {setTimeout:wait}=require('node:timers/promises');
-const makePureMode=require('../features/game/pure.js');
+const {harness,started}=require('./pure-harness.cjs');
 
 const levels=['normal','network','weighted','integer','dense'];
-
-// 假预生成、假对局控制器和假倒计时：记录调用，倒计时默认立即完成，hold 时由测试放行。
-function harness({hold=false,size={w:8,h:6,mines:10},random,busy=()=>false,commits=[],commitDelay=0,winDelay=0}={}) {
-  const calls={prepare:0,mounted:[],run:[],commit:0,commitOptions:[],record:[],play:[],click:[],paint:[],total:[],proof:0,next:0,say:[]};
-  let game, release;
-  const countdown={active:false,run(seconds,kind) {
-    calls.run.push([seconds,kind]);
-    if(!hold) return Promise.resolve();
-    countdown.active=true;
-    return new Promise(resolve=>{release=()=>{countdown.active=false;resolve();};});
-  }};
-  const prefetch={prepare(){calls.prepare++;},
-    next:()=>Promise.resolve({board:{...size},report:{},p:{level:'network'}})};
-  const positionGame=({board},p)=>({board,p:{...p,w:board.w,h:board.h,mines:board.mines},
-    visible:Array(board.w*board.h).fill(-1),flags:new Set(),state:'playing'});
-  const round={nextResult:{move:{safe:[1],mines:[],sources:[3,5]}},
-    play(i,marking){calls.play.push([i,marking]);},
-    // 假确认：像游戏一样把格子记入本轮红标；drop 时模拟核对未完成、未落标。
-    drop:false,
-    recordManual(g,cells,kind){
-      calls.record.push([cells,kind]);
-      if(!round.drop) {g.manual??={marked:new Map(),done:false};for(const i of cells) g.manual.marked.set(i,kind);}
-      return Promise.resolve();
-    },
-    // commits 依次给出每次开格的结果，用完后为成功。
-    commit(_g,options){calls.commit++;calls.commitOptions.push(options);return Promise.resolve(commits.length?commits.shift():true);},
-    next(){calls.next++;return Promise.resolve(round.nextResult);},
-    proof:{displayAutoStep(){calls.proof++;},requestHint(){calls.proof++;},showHint(){calls.proof++;}}};
-  const boardView={renderProof(g,highlight,clues){calls.paint.push([g,highlight,clues]);}};
-  const mode=makePureMode({prefetch,positionGame,verificationSummary:()=>null,
-    mount:position=>{game=position;calls.mounted.push({position,prepared:calls.prepare});},
-    getGame:()=>game,round,boardView,countdown,say:text=>calls.say.push([text,calls.mounted.length]),highlightTotal:on=>calls.total.push(on),ready:()=>!!game && game.state==='playing',busy,random,retryDelay:1,
-    click:(i,right)=>calls.click.push([i,right]),seedOf:g=>`seed-${g.board.w}x${g.board.h}`,...(commitDelay==='default'?{}:{commitDelay}),winDelay});
-  return {mode,calls,round,countdown,game:()=>game,release:()=>release()};
-}
-
-async function started(options) {
-  const h=harness(options);
-  h.mode.start();
-  await wait(5);
-  return h;
-}
 
 test('pick 覆盖 6～12 的宽高且宽高独立，五档都会出现',()=>{
   let seed=7;
