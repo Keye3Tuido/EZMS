@@ -30,6 +30,9 @@ function makeProofTechniques({range,random,split,equivalentGroups}) {
       return null;
     }
     function combine(a,b) {
+      // 两式的格编号区间不相交时没有共同格，必然返回 null，不必合并。
+      const at=a.terms, bt=b.terms;
+      if(!at.length || !bt.length || at[at.length-1][0]<bt[0][0] || bt[bt.length-1][0]<at[0][0]) return null;
       const terms=[];
       let i=0,j=0,overlap=false,span=0;
       // 跨度只增不减，超过 16 格即可提前放弃，结果与合并完再判断相同。
