@@ -1,6 +1,6 @@
 'use strict';
 
-// pure 模式（弹幕扫雷基础互动版）：一局接一局地玩。每局宽、高各自在 6～12 中随机，难度在五档中随机；
+// pure 模式（弹幕扫雷基础互动版）：一局接一局地玩。每局宽、高各自在 6～10 中随机，难度在五档中随机；
 // 开局后立刻在后台预生成下一局。本轮标齐后停 1 秒（不显示倒计时）再开格并插旗；通关后停 1 秒，再倒计时 5 秒换局。
 // 接口的左键、右键直接模拟在棋格上点击，与手点走同一条路径：点错反馈、点数字自动开格或插旗都与游戏相同。
 // 提示、求解一格走游戏本身的对局控制器；api 挂到 window 上，以后接入弹幕时直接调用。
@@ -15,7 +15,7 @@ function makePureMode({prefetch,positionGame,verificationSummary,mount,getGame,r
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
   function pick() {
-    const side=()=>6+Math.floor(random()*7);
+    const side=()=>6+Math.floor(random()*5);
     return {w:side(),h:side(),level:levels[Math.floor(random()*levels.length)]};
   }
 

@@ -5,12 +5,12 @@ const {harness,started}=require('./pure-harness.cjs');
 
 const levels=['normal','network','weighted','integer','dense'];
 
-test('pick 覆盖 6～12 的宽高且宽高独立，五档都会出现',()=>{
+test('pick 覆盖 6～10 的宽高且宽高独立，五档都会出现',()=>{
   let seed=7;
   const random=()=>(seed=(seed*1103515245+12345)%2147483648)/2147483648;
   const {mode}=harness({random});
   const picks=Array.from({length:400},()=>mode.pick());
-  const range=new Set([6,7,8,9,10,11,12]);
+  const range=new Set([6,7,8,9,10]);
   assert.deepEqual(new Set(picks.map(p=>p.w)),range);
   assert.deepEqual(new Set(picks.map(p=>p.h)),range);
   assert.ok(picks.some(p=>p.w!==p.h),'宽高应各自随机');
