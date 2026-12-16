@@ -7,6 +7,6 @@ files:
 - name: markup.js
   purpose: 标记菜单、触发按钮和共用的撤销重做位置
 - name: model.js
-  purpose: 维护记号历史和红标的确认状态
+  purpose: 维护记号历史和红标的确认状态；历史可整体快照并恢复，供批量操作失败时回退
 - name: view.js
   purpose: 生成笔迹路径和标记图形，支持定位棋盘格

@@ -1,17 +1,18 @@
 const assert=require('node:assert/strict');
 const test=require('node:test');
 const makeRoundController=require('../features/game/controller.js');
-const {makeManualBatch}=require('../features/marking/model.js');
+const {makeManualBatch,makeMarkHistory}=require('../features/marking/model.js');
 
 // 最小对局控制器：只够调用 applyMoves。render 可注入异常，notes.recordConfirmation 可注入提交异常。
 function setup({render=()=>{},failOnRecord=0}={}) {
   const events=[];
   const state=Array.from({length:48},(_,i)=>i===18?'mine':'safe');
   let records=0;
-  const notes={recordConfirmation(apply) {
+  const notes=makeMarkHistory(), record=notes.recordConfirmation;
+  notes.recordConfirmation=(...args)=>{
     if(++records===failOnRecord) throw new Error('record boom');
-    apply(false);
-  },discardRedo(){}};
+    record(...args);
+  };
   const g={board:{w:8,h:6},visible:Array(48).fill(-1),flags:new Set([18]),notes,state:'playing',
     judgment:{status:'complete',state}};
   const el=()=>({dataset:{}});
@@ -49,6 +50,7 @@ test('落标过程中出错：恢复旗子与红标，抛出异常，不发事�
   assert.throws(()=>round.applyMoves(g,ops),/record boom/);
   assert.equal(g.flags.has(18),true);
   assert.equal(g.manual,undefined);
+  assert.equal(g.notes.canUndo,false);
   assert.deepEqual(events,[]);
 });
 
@@ -59,4 +61,8 @@ test('已有红标时落标出错：红标恢复到执行前的内容',()=>{
   assert.throws(()=>round.applyMoves(g,[{cells:[9],kind:'safe'},{cells:[10],kind:'safe'}]),/record boom/);
   assert.equal(g.manual,before);
   assert.deepEqual([...g.manual.marked],marks);
+  // 撤销历史只剩第一次落标：撤销一次后红标清空，再没有可撤销的记录。
+  g.notes.undo();
+  assert.equal(g.manual.marked.size,0);
+  assert.equal(g.notes.canUndo,false);
 });

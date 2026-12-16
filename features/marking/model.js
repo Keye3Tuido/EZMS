@@ -68,6 +68,18 @@ function makeMarkHistory() {
       }
     },
     discardRedo() {future.length=0;},
+    // 批量操作失败时整体回退：快照含三层标记和撤销、重做两个栈，restore 后与快照时完全一致。
+    snapshot() {
+      return {layers:Object.fromEntries(Object.entries(layers).map(([color,map])=>[color,new Map(map)])),past:[...past],future:[...future]};
+    },
+    restore(saved) {
+      for(const [color,map] of Object.entries(layers)) {
+        map.clear();
+        for(const [cell,mark] of saved.layers[color]) map.set(cell,mark);
+      }
+      past.splice(0,past.length,...saved.past);
+      future.splice(0,future.length,...saved.future);
+    },
     stroke(color,start,mark) {
       const after=same(layers[color].get(start),mark)?undefined:mark;
       const seen=new Set(), change=[];

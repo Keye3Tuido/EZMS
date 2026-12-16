@@ -130,6 +130,7 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
     const judgment=g.judgment;
     if(g!==getGame() || judgment?.status!=='complete') throw Error('局面已变化');
     const flagsBefore=new Set(g.flags), manualBefore=g.manual, marksBefore=manualBefore ? new Map(manualBefore.marked) : undefined;
+    const historyBefore=g.notes?.snapshot?.();
     const added=[], unflagged=[];
     let wasDone;
     try {
@@ -154,6 +155,7 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
         for(const [i,kind] of marksBefore) manualBefore.marked.set(i,kind);
         manualBefore.refreshTargets();
       }
+      if(historyBefore) g.notes.restore(historyBefore);
       g.verification=undefined;
       throw error;
     }
