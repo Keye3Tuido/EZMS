@@ -5,7 +5,7 @@
 // 接口的左键、右键直接模拟在棋格上点击，与手点走同一条路径：点错反馈、点数字自动开格或插旗都与游戏相同。
 // 提示、求解一格走游戏本身的对局控制器；api 挂到 window 上，以后接入弹幕时直接调用。
 function makePureMode({prefetch,positionGame,verificationSummary,mount,getGame,round,boardView,countdown,ready,click,
-  busy=()=>false,highlightTotal=()=>{},refresh=()=>{},seedOf=()=>null,random=Math.random,commitDelay=1000,winDelay=1000,nextDelay=5000,retryDelay=300}) {
+  busy=()=>false,say=()=>{},highlightTotal=()=>{},refresh=()=>{},seedOf=()=>null,random=Math.random,commitDelay=1000,winDelay=1000,nextDelay=5000,retryDelay=300}) {
   const levels=['normal','network','weighted','integer','dense'];
   const listeners=new Map();
   // phase：loading 首局未开局；playing 对局中；committing 标齐后停顿并开格；won 通关后倒计时换局。
@@ -58,6 +58,8 @@ function makePureMode({prefetch,positionGame,verificationSummary,mount,getGame,r
     // 本局错误点击次数：每次点错（游戏拒绝开格或插旗）加一，开新局清零。
     position.wrongClicks=0;
     mount(position);
+    // 上一局的通关提示、点错原因等状态栏文字不带进新局。
+    say('');
     phase='playing';
     const {w,h,mines,level}=position.p;
     emit('game',{w,h,mines,level});

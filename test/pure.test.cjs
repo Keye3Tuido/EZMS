@@ -7,7 +7,7 @@ const levels=['normal','network','weighted','integer','dense'];
 
 // 假预生成、假对局控制器和假倒计时：记录调用，倒计时默认立即完成，hold 时由测试放行。
 function harness({hold=false,size={w:8,h:6,mines:10},random,busy=()=>false,commits=[],commitDelay=0,winDelay=0}={}) {
-  const calls={prepare:0,mounted:[],run:[],commit:0,commitOptions:[],record:[],play:[],click:[],paint:[],total:[],proof:0,next:0};
+  const calls={prepare:0,mounted:[],run:[],commit:0,commitOptions:[],record:[],play:[],click:[],paint:[],total:[],proof:0,next:0,say:[]};
   let game, release;
   const countdown={active:false,run(seconds,kind) {
     calls.run.push([seconds,kind]);
@@ -35,7 +35,7 @@ function harness({hold=false,size={w:8,h:6,mines:10},random,busy=()=>false,commi
   const boardView={renderProof(g,highlight,clues){calls.paint.push([g,highlight,clues]);}};
   const mode=makePureMode({prefetch,positionGame,verificationSummary:()=>null,
     mount:position=>{game=position;calls.mounted.push({position,prepared:calls.prepare});},
-    getGame:()=>game,round,boardView,countdown,highlightTotal:on=>calls.total.push(on),ready:()=>!!game && game.state==='playing',busy,random,retryDelay:1,
+    getGame:()=>game,round,boardView,countdown,say:text=>calls.say.push([text,calls.mounted.length]),highlightTotal:on=>calls.total.push(on),ready:()=>!!game && game.state==='playing',busy,random,retryDelay:1,
     click:(i,right)=>calls.click.push([i,right]),seedOf:g=>`seed-${g.board.w}x${g.board.h}`,...(commitDelay==='default'?{}:{commitDelay}),winDelay});
   return {mode,calls,round,countdown,game:()=>game,release:()=>release()};
 }
@@ -121,6 +121,16 @@ test('默认开格停顿为 1 秒',async()=>{
   assert.equal(calls.commit,0,'不到 1 秒不应开格');
   await wait(200);
   assert.equal(calls.commit,1,'1 秒后应开格');
+});
+
+test('每局开局都清空状态栏文字，上一局的通关提示不带进新局',async()=>{
+  const {mode,calls}=await started();
+  assert.deepEqual(calls.say,[['',1]],'首局挂载后应清空状态栏');
+  const done=mode.finished();
+  await done;
+  await wait(5);
+  assert.equal(calls.mounted.length,2);
+  assert.deepEqual(calls.say,[['',1],['',2]],'换局挂载后应再次清空状态栏');
 });
 
 test('通关后停 1 秒，再倒计时 5 秒换局',async()=>{
