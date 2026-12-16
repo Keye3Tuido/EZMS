@@ -1,0 +1,93 @@
+/* pure 模式（/pure 或 index.html?pure）：只显示棋盘和 pure 面板，其余界面照常运行但不可见、不可点。
+   宽不小于高时用排版 A（棋盘在左，信息栏在右），否则用排版 C（上方信息，中间棋盘，下方按钮）。
+   各区块尺寸固定，棋盘按所在区域铺满；倒计时绝对定位盖在棋盘区上，状态文字和进度变化不推动其他界面。 */
+:root:not([data-pure]) .pure-panel { display: none; }
+:root[data-pure] {
+  --pure-pad: 10px;
+  --pure-side: clamp(230px, 30vw, 380px);
+  --pure-head: 0px;
+  --pure-status: 0px;
+  --pure-actions: 0px;
+  scrollbar-gutter: auto;
+}
+:root[data-pure], :root[data-pure] body { overflow: hidden; }
+:root[data-pure] body { visibility: hidden; }
+
+/* 棋盘区：A 为左侧整列，C 为上下两栏之间；棋盘按区域的宽和高取最大格距，坐标轴随格距放大。 */
+:root[data-pure] .board-scroll {
+  position: fixed; z-index: 50;
+  inset: calc(var(--pure-head) + var(--pure-status)) var(--pure-side) var(--pure-actions) 0;
+  container-type: size;
+  display: grid; place-items: center;
+  min-height: 0; max-height: none; padding: var(--pure-pad); overflow: hidden;
+  visibility: visible;
+}
+:root[data-pure] .board {
+  --row-axis-min: 0px; --column-axis-min: 0px; --axis-scale: .75;
+  --pitch: min(calc((100cqw - 2px) / (var(--cols) + var(--axis-scale))), calc((100cqh - 2px) / (var(--rows) + var(--axis-scale))));
+  margin: 0;
+}
+:root[data-pure] .board > .axis { font-size: clamp(14px, calc(var(--pitch) * .42), 30px); font-weight: 700; color: var(--ink); }
+
+/* 面板铺满窗口但不接收点按，按网格分出信息、状态、按钮和棋盘区（倒计时）四块。 */
+:root[data-pure] .pure-panel {
+  position: fixed; inset: 0; z-index: 60;
+  display: grid;
+  grid-template: "board head" auto "board status" var(--pure-status-a) "board actions" auto / minmax(0, 1fr) var(--pure-side);
+  align-content: center;
+  --pure-status-a: 4.6em;
+  visibility: visible; pointer-events: none;
+}
+.pure-panel > * { pointer-events: auto; }
+.pure-head { grid-area: head; display: grid; gap: 10px; margin: 0 16px 0 4px; }
+.pure-head > div { display: grid; gap: 1px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+.pure-head dt { color: var(--muted); font-size: 13px; font-weight: 650; }
+.pure-head dd { margin: 0; font-size: 22px; font-weight: 750; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#pureProgress { display: block; appearance: none; width: 100%; height: 6px; margin-top: 4px; overflow: hidden; border: 0; border-radius: 3px; background: var(--action-tint); }
+#pureProgress::-webkit-progress-bar { background: transparent; }
+#pureProgress::-webkit-progress-value { background: #a8425b; border-radius: inherit; }
+#pureProgress::-moz-progress-bar { background: #a8425b; border-radius: inherit; }
+#pureProgress[data-complete]::-webkit-progress-value { background: var(--action); }
+#pureProgress[data-complete]::-moz-progress-bar { background: var(--action); }
+.pure-status { grid-area: status; min-width: 0; margin: 0 16px 0 4px; padding-top: 8px; overflow: hidden; }
+.pure-status > .status { margin: 0; color: var(--muted); font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
+.pure-status > .status[data-tone='success'] { color: var(--green); }
+.pure-status > .status[data-tone='error'] { color: var(--red); }
+.pure-actions { grid-area: actions; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 16px 0 4px; }
+.pure-actions button { min-height: 52px; font-size: 17px; }
+
+/* 倒计时：以棋盘区为定位范围居中叠放，环形进度在 --countdown-duration 内走完一圈。 */
+.pure-countdown {
+  --countdown-ink: var(--action); --countdown-size: clamp(110px, 30vmin, 230px);
+  position: absolute; grid-area: board; inset: 0; z-index: 2;
+  display: grid; place-items: center; pointer-events: none;
+}
+.pure-countdown[data-kind='next'] { --countdown-ink: #c9851c; }
+.pure-countdown > * { grid-area: 1 / 1; }
+.pure-countdown > svg { width: var(--countdown-size); height: var(--countdown-size); rotate: -90deg; border-radius: 50%; background: #ffffffd9; box-shadow: 0 6px 24px #18224533; }
+.pure-countdown circle { fill: none; stroke-width: 7; }
+.pure-countdown-track { stroke: #dfe7f2; }
+.pure-countdown-ring { stroke: var(--countdown-ink); stroke-linecap: round; stroke-dasharray: 100 100; }
+.pure-countdown.counting .pure-countdown-ring { animation: pure-countdown var(--countdown-duration, 3s) linear both; }
+@keyframes pure-countdown { to { stroke-dashoffset: 100; } }
+/* 环形 svg 因旋转自成层叠层，数字需定位才能画在它上面。 */
+.pure-countdown > b { position: relative; color: var(--countdown-ink); font-size: calc(var(--countdown-size) * .42); line-height: 1; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) {
+  .pure-countdown > svg circle { display: none; }
+}
+
+/* 排版 C：信息两行两列在上，状态一行，按钮在下，棋盘占中间。 */
+@media not (min-aspect-ratio: 1/1) {
+  :root[data-pure] { --pure-side: 0px; --pure-head: 112px; --pure-status: 30px; --pure-actions: 76px; }
+  :root[data-pure] .pure-panel {
+    grid-template: "head" var(--pure-head) "status" var(--pure-status) "board" minmax(0, 1fr) "actions" var(--pure-actions) / minmax(0, 1fr);
+    align-content: stretch;
+  }
+  .pure-head { grid-template-columns: 1fr 1fr; gap: 6px; margin: 0; padding: 8px 10px 0; }
+  .pure-head > div { padding: 4px 10px; }
+  .pure-head dt { font-size: 12px; }
+  .pure-head dd { font-size: 17px; }
+  .pure-status { margin: 0; padding: 4px 12px 0; }
+  .pure-status > .status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pure-actions { margin: 0; padding: 10px 12px max(12px, env(safe-area-inset-bottom)); }
+}

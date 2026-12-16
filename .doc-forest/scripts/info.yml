@@ -4,8 +4,6 @@ contents_summary: 复制网页源码和资源，将构建或沿用的 APK 一并
 files:
 - name: android-version-name.sh
   purpose: 使用 Git 标签记录各 APK 版本系列的构建起点，并计算显示版本的第三位
-- name: animation-page.py
-  purpose: 构建时把 index.html 复制为 anm/index.html，开启动画模式并让资源从站点根目录解析
 - name: build-junction-table.cjs
   purpose: 枚举 1～8 集合的全部数字摆法，分析每个摆法作为独立模块的钉死、部分钉死、全可接取值、幺模主元和整数交换基，生成 engine/junction-table.js
   details: --check 校验表与枚举一致，--report 打印各模块统计。
@@ -26,6 +24,8 @@ files:
 - name: junction-place.cjs
   purpose: 把抽象区域结构逐条放到棋盘上，枚举全部实现该结构的放置
   details: 按共有图的广度优先顺序在父线索 2 格内取位，按拥有关系和邻域容量守恒剪枝，依据 docs/junction-theory.md 的定理 39～43；chainPlacements 按定理 45、46、47 对带宽为 r 的分段做无回溯计数与均匀抽样。
+- name: mode-pages.py
+  purpose: 构建时由 index.html 生成 anm/index.html（动画模式）和 pure/index.html（pure 模式），并让资源从站点根目录解析
 - name: plan-apk-release.py
   purpose: 对比已发布 APK 的 Android 来源，验证复用文件，并在部署前核对 GitHub 上的 main 最新提交与线上 APK 版本
 - name: stamp-site-release.py

@@ -27,7 +27,7 @@ for directory in board engine features guide-media shell styles worker; do
   cp -R "$root/$directory" "$output/"
 done
 
-python3 "$root/scripts/animation-page.py" "$output"
+python3 "$root/scripts/mode-pages.py" "$output"
 python3 "$root/scripts/stamp-site-release.py" "$output"
 printf '%s\n' "$version" > "$output/ezms-apk-version.txt"
 if [[ -n $tree ]]; then

@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  // /anm 动画页（scripts/animation-page.py 生成）或 index.html?anm：只显示棋盘，循环播放自动求解。
+  // /anm 动画页（scripts/mode-pages.py 生成）或 index.html?anm：只显示棋盘，循环播放自动求解。
   if(new URLSearchParams(location.search).has('anm')) document.documentElement.setAttribute('data-animation','');
   const animation=document.documentElement.hasAttribute('data-animation');
   // /pure 页（弹幕扫雷基础互动版）或 index.html?pure：一局接一局地玩，标齐与通关后自动倒计时。
@@ -102,6 +102,21 @@
       updateSelectionReadout();
       updateProofPreview();
     }
+    if(pure) updatePurePanel();
+  }
+
+  // pure 信息栏：棋盘规格与雷数、难度档名称、剩余雷数和本轮进度，随每次重画更新。
+  const pureLevels={normal:'普通',network:'网络',weighted:'权解',integer:'数推',dense:'密排'};
+  function updatePurePanel() {
+    if(!game) return;
+    const {board,flags,manual,state}=game;
+    const marked=manual?.marked.size??0, total=manual?.total;
+    const texts={pureSize:`${board.w} × ${board.h} · ${board.mines} 雷`,pureLevel:pureLevels[game.p?.level]??'—',
+      pureRemaining:String(state==='won'?0:board.mines-flags.size),pureRoundText:`${marked} / ${total??'—'} 格`};
+    for(const [id,text] of Object.entries(texts)) if($(id).textContent!==text) $(id).textContent=text;
+    $('pureProgress').max=total || 1;
+    $('pureProgress').value=marked;
+    $('pureProgress').toggleAttribute('data-complete',!!manual?.done);
   }
 
   function renderProof(options) {
@@ -228,14 +243,25 @@
     poolOptions:{rank:engine.generationRanking,scheduleFor:engine.generationSchedule,randomSeed,openWorker:openGameWorker,
       logicalCores:()=>Math.min(2,navigator.hardwareConcurrency||2)},
     getGame,isAuto,solve:()=>round.solve()}) : undefined;
-  // pure 模式：生成线程同动画最多两路；倒计时暂只计时，界面动画另行提供。
+  // pure 模式：生成线程同动画最多两路；倒计时盖在棋盘上显示环形进度和秒数。
   const pureMode=pure ? makePureMode({
     prefetch:makeGamePrefetch({makePool:makeGenerationController,coreShards,pick:()=>pureMode.pick(),
       poolOptions:{rank:engine.generationRanking,scheduleFor:engine.generationSchedule,randomSeed,openWorker:openGameWorker,
         logicalCores:()=>Math.min(2,navigator.hardwareConcurrency||2)}}),
     positionGame,verificationSummary,mount,getGame,round,boardView,ready,busy:()=>gameRequests.busy || round.auto,
-    countdown:(()=>{let running=0;return {run:s=>{running++;return new Promise(r=>setTimeout(r,s*1000)).finally(()=>{running--;});},get active(){return running>0;}};})()}) : undefined;
-  if(pureMode) window.ezmsPure=pureMode.api;
+    countdown:pure ? makeCountdown({root:$('pureCountdown')}) : undefined}) : undefined;
+  if(pureMode) {
+    window.ezmsPure=pureMode.api;
+    // 点错原因等操作提示移到 pure 状态栏，其余游戏界面不显示。
+    $('pureStatus').append($('operationText'));
+    $('pureHint').onclick=()=>{void pureMode.api.hint();};
+    $('pureSolveOne').onclick=()=>{void pureMode.api.solveOne();};
+    // 倒计时、换局等不可操作时按钮显示为禁用。
+    setInterval(()=>{
+      const s=pureMode.api.state(), locked=s.status!=='playing' || s.countdown!==null;
+      $('pureHint').disabled=$('pureSolveOne').disabled=locked;
+    },100);
+  }
   setInterval(time,250);
   controls();
   animationMode?.start();
