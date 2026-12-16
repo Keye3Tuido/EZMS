@@ -197,6 +197,21 @@ function makeInferenceCertificate() {
     const coefficients=w=>list.map(({rows})=>rows.reduce((s,i)=>s+w[i],0));
     const closeAt=Array.from({length:k},()=>[]);
     list.forEach((region,j)=>closeAt[Math.max(...region.rows)].push(j));
+    // 先解线性规划：无解时不存在任何证书（±1 证书也是可行解），恰为 ±1 时已得到 ±1 证书，两种情形都不必搜索；
+    // 结论与先搜索后解规划相同。
+    const bound=list.map((_,j)=>j).filter(j=>d[j]);
+    const n=2*k+bound.length, A=[], b=[];
+    list.forEach((region,j)=>{
+      const line=new Array(n).fill(0);
+      for(const i of region.rows) {line[i]+=1;line[k+i]-=1;}
+      const s=bound.indexOf(j);
+      if(s>=0) line[2*k+s]=-d[j];
+      A.push(line);b.push(j===Q?d[j]:0);
+    });
+    const solved=solveLP([...new Array(2*k).fill(1),...new Array(bound.length).fill(0)],A,b);
+    if(solved.status!=='optimal') return 2;
+    const real=used.map((_,i)=>solved.x[i]-solved.x[k+i]);
+    if(real.every(x=>Math.abs(x)<1e-7 || Math.abs(Math.abs(x)-1)<1e-7) && holds(coefficients(real))) return 0;
     // 各区域的系数和随线索权重增量维护，检查区域时不再逐条重加；搜索顺序与节点数不变。
     const w=new Int8Array(k), sum=new Int32Array(list.length), regionsOf=Array.from({length:k},()=>[]);
     list.forEach((region,j)=>{for(const i of region.rows) regionsOf[i].push(j);});
@@ -225,19 +240,7 @@ function makeInferenceCertificate() {
     })(0);
     if(plain) return 0;
     const capped=nodes>cap;
-    const bound=list.map((_,j)=>j).filter(j=>d[j]);
-    const n=2*k+bound.length, A=[], b=[];
-    list.forEach((region,j)=>{
-      const line=new Array(n).fill(0);
-      for(const i of region.rows) {line[i]+=1;line[k+i]-=1;}
-      const s=bound.indexOf(j);
-      if(s>=0) line[2*k+s]=-d[j];
-      A.push(line);b.push(j===Q?d[j]:0);
-    });
-    const solved=solveLP([...new Array(2*k).fill(1),...new Array(bound.length).fill(0)],A,b);
-    if(solved.status!=='optimal') return 2;
-    const real=used.map((_,i)=>solved.x[i]-solved.x[k+i]);
-    if(real.every(x=>Math.abs(x)<1e-7 || Math.abs(Math.abs(x)-1)<1e-7) && holds(coefficients(real))) return 0;
+
     // 搜索达到节点上限时没有搜完，不能断定不存在 ±1 证书：返回 null（未知），由调用方保留引擎证明的层次、
     // 也不据此降层；只有搜完仍找不到 ±1 证书才判为加权线性。
     return capped ? null : 1;
