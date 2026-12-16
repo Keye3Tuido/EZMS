@@ -46,6 +46,11 @@ files:
   depends_on:
   - target: features/proof/window-layout.js
     reason: 直接验证视口坐标与布局结果
+- name: pure.test.cjs
+  purpose: 核验 pure 模式：矩形尺寸与难度随机、开局即预生成、标齐与通关后的倒计时、提示只高亮线索、求解一格、接口的坐标解析与 busy、invalid、loading 结果
+  depends_on:
+  - target: features/game/pure.js
+    reason: 核验 pure 模式的换局、倒计时和接口
 - name: radial-layout.test.cjs
   purpose: 核验圆弧菜单中心、边缘适配和双列按钮布局
   depends_on:

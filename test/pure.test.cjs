@@ -1,0 +1,188 @@
+const assert=require('node:assert/strict');
+const test=require('node:test');
+const {setTimeout:wait}=require('node:timers/promises');
+const makePureMode=require('../features/game/pure.js');
+
+const levels=['normal','network','weighted','integer','dense'];
+
+// 假预生成、假对局控制器和假倒计时：记录调用，倒计时默认立即完成，hold 时由测试放行。
+function harness({hold=false,size={w:8,h:6,mines:10},random}={}) {
+  const calls={prepare:0,mounted:[],run:[],commit:0,record:[],play:[],paint:[],proof:0,next:0};
+  let game, release;
+  const countdown={active:false,run(seconds,kind) {
+    calls.run.push([seconds,kind]);
+    if(!hold) return Promise.resolve();
+    countdown.active=true;
+    return new Promise(resolve=>{release=()=>{countdown.active=false;resolve();};});
+  }};
+  const prefetch={prepare(){calls.prepare++;},
+    next:()=>Promise.resolve({board:{...size},report:{},p:{level:'network'}})};
+  const positionGame=({board},p)=>({board,p:{...p,w:board.w,h:board.h,mines:board.mines},
+    visible:Array(board.w*board.h).fill(-1),flags:new Set(),state:'playing'});
+  const round={nextResult:{move:{safe:[1],mines:[],sources:[3,5]}},
+    play(i,marking){calls.play.push([i,marking]);},
+    recordManual(g,cells,kind){calls.record.push([cells,kind]);return Promise.resolve();},
+    commit(){calls.commit++;return Promise.resolve(true);},
+    next(){calls.next++;return Promise.resolve(round.nextResult);},
+    proof:{displayAutoStep(){calls.proof++;},requestHint(){calls.proof++;},showHint(){calls.proof++;}}};
+  const boardView={renderProof(g,highlight,clues){calls.paint.push([g,highlight,clues]);}};
+  const mode=makePureMode({prefetch,positionGame,verificationSummary:()=>null,
+    mount:position=>{game=position;calls.mounted.push({position,prepared:calls.prepare});},
+    getGame:()=>game,round,boardView,countdown,ready:()=>!!game && game.state==='playing',random});
+  return {mode,calls,round,countdown,game:()=>game,release:()=>release()};
+}
+
+async function started(options) {
+  const h=harness(options);
+  h.mode.start();
+  await wait(5);
+  return h;
+}
+
+test('pick 覆盖 6～12 的宽高且宽高独立，五档都会出现',()=>{
+  let seed=7;
+  const random=()=>(seed=(seed*1103515245+12345)%2147483648)/2147483648;
+  const {mode}=harness({random});
+  const picks=Array.from({length:400},()=>mode.pick());
+  const range=new Set([6,7,8,9,10,11,12]);
+  assert.deepEqual(new Set(picks.map(p=>p.w)),range);
+  assert.deepEqual(new Set(picks.map(p=>p.h)),range);
+  assert.ok(picks.some(p=>p.w!==p.h),'宽高应各自随机');
+  assert.deepEqual(new Set(picks.map(p=>p.level)),new Set(levels));
+});
+
+test('开局后立刻预生成下一局',async()=>{
+  const {calls}=await started();
+  assert.equal(calls.mounted.length,1);
+  assert.equal(calls.mounted[0].prepared,2,'首局 mount 时应已为首局和下一局各预生成一次');
+});
+
+test('标齐后倒计时 3 秒再提交',async()=>{
+  const {mode,calls}=await started();
+  const seen=[];
+  mode.api.on('committing',detail=>seen.push(detail));
+  mode.handle('marked',{cells:[1],done:true});
+  await wait(5);
+  assert.deepEqual(calls.run,[[3,'commit']]);
+  assert.equal(calls.commit,1);
+  assert.equal(seen.length,1);
+});
+
+test('通关后倒计时 10 秒再换局',async()=>{
+  const {mode,calls}=await started();
+  mode.finished();
+  await wait(5);
+  assert.deepEqual(calls.run,[[10,'next']]);
+  assert.equal(calls.mounted.length,2);
+  assert.equal(calls.prepare,3,'第二局开局后也应立即预生成');
+});
+
+test('求解一格只确认一格，取编号最小的格',async()=>{
+  const {mode,calls,round,game}=await started();
+  round.nextResult={move:{safe:[9,4],mines:[7],sources:[]}};
+  assert.deepEqual(await mode.api.solveOne(),{ok:true});
+  assert.deepEqual(calls.record,[[[4],'safe']]);
+  // 已确认和已插旗的格跳过。
+  game().manual={marked:new Map([[4,'safe']]),done:false};
+  game().flags.add(7);
+  assert.deepEqual(await mode.api.solveOne(),{ok:true});
+  assert.deepEqual(calls.record[1],[[9],'safe']);
+  game().manual.marked.set(9,'safe');
+  game().flags.delete(7);
+  await mode.api.solveOne();
+  assert.deepEqual(calls.record[2],[[7],'mine']);
+  assert.equal(calls.record.length,3);
+});
+
+test('提示只高亮线索，不打开推导窗口',async()=>{
+  const {mode,calls,game}=await started();
+  assert.deepEqual(await mode.api.hint(),{ok:true});
+  assert.equal(calls.paint.length,1);
+  assert.equal(calls.paint[0][0],game());
+  assert.deepEqual(calls.paint[0][1],{sources:[3,5]});
+  assert.deepEqual(calls.paint[0][2],[]);
+  assert.equal(calls.proof,0,'不应调用推导窗口的显示函数');
+  // 局面变化时清除高亮。
+  mode.handle('marked',{cells:[1],done:false});
+  assert.equal(calls.paint.length,2);
+  assert.equal(calls.paint[1][1],null);
+});
+
+test('倒计时期间操作返回 busy',async()=>{
+  const h=await started({hold:true});
+  h.mode.handle('marked',{cells:[1],done:true});
+  await wait(5);
+  assert.equal(h.mode.api.state().status,'committing');
+  assert.equal(typeof h.mode.api.state().countdown,'number');
+  for(const result of [h.mode.api.open(0),h.mode.api.flag(0),await h.mode.api.hint(),await h.mode.api.solveOne()])
+    assert.deepEqual(result,{ok:false,reason:'busy'});
+  h.release();
+  await wait(5);
+  assert.equal(h.calls.commit,1);
+  h.mode.finished();
+  await wait(5);
+  assert.deepEqual(h.mode.api.open(0),{ok:false,reason:'busy'});
+  assert.equal(h.mode.api.state().status,'won');
+  assert.equal(h.calls.play.length,0);
+  assert.equal(h.calls.next,0);
+});
+
+test('标齐后提示与求解一格返回 busy',async()=>{
+  const {mode,calls,game}=await started();
+  game().manual={marked:new Map([[1,'safe']]),done:true};
+  assert.deepEqual(await mode.api.hint(),{ok:false,reason:'busy'});
+  assert.deepEqual(await mode.api.solveOne(),{ok:false,reason:'busy'});
+  assert.equal(calls.next,0);
+});
+
+test('请求进行中再次提示返回 busy',async()=>{
+  const {mode}=await started();
+  const first=mode.api.hint();
+  assert.deepEqual(await mode.api.solveOne(),{ok:false,reason:'busy'});
+  assert.deepEqual(await first,{ok:true});
+});
+
+test('首局开局前返回 loading',async()=>{
+  const {mode}=harness();
+  assert.deepEqual(mode.api.open(0),{ok:false,reason:'loading'});
+  assert.deepEqual(await mode.api.hint(),{ok:false,reason:'loading'});
+  assert.equal(mode.api.state().status,'loading');
+});
+
+test('非法坐标返回 invalid 且不调用 play',async()=>{
+  const {mode,calls,game}=await started();
+  game().visible[2]=1;
+  game().flags.add(3);
+  const {w,h}=game().board;
+  for(const cell of ['Z99','I1','A7','A0','',-1,w*h,1.5,2,3,undefined,null,{},'B3x'])
+    assert.deepEqual(mode.api.open(cell),{ok:false,reason:'invalid'},String(cell));
+  assert.deepEqual(mode.api.flag(-1),{ok:false,reason:'invalid'});
+  assert.equal(calls.play.length,0);
+});
+
+test('坐标 B3 解析为编号 (3-1)*w+1',async()=>{
+  const {mode,calls,game}=await started();
+  const w=game().board.w;
+  assert.deepEqual(mode.api.open('B3'),{ok:true});
+  assert.deepEqual(mode.api.flag('h6'),{ok:true});
+  assert.deepEqual(mode.api.open(0),{ok:true});
+  assert.deepEqual(calls.play,[[(3-1)*w+1,false],[5*w+7,true],[0,false]]);
+});
+
+test('读取局面并订阅新局事件',async()=>{
+  const h=harness();
+  const games=[];
+  const off=h.mode.api.on('game',detail=>games.push(detail));
+  h.mode.start();
+  await wait(5);
+  assert.deepEqual(games,[{w:8,h:6,mines:10,level:'network'}]);
+  h.game().flags.add(4);
+  h.game().manual={marked:new Map([[1,'safe']]),total:3,done:false};
+  const state=h.mode.api.state();
+  assert.deepEqual({...state,visible:state.visible.length},
+    {w:8,h:6,mines:10,level:'network',status:'playing',visible:48,flags:[4],confirmed:1,total:3,countdown:null});
+  off();
+  h.mode.finished();
+  await wait(5);
+  assert.equal(games.length,1,'取消订阅后不再收到');
+});

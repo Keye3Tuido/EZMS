@@ -10,5 +10,7 @@ files:
   purpose: 用时、重开和操作卡片的结构
 - name: prefetch.js
   purpose: 按 pick 给出的档位和尺寸，在后台用生成线程预先备好下一局；next 立即或稍后兑现候选
+- name: pure.js
+  purpose: pure 模式（弹幕扫雷基础互动版）：每局随机 6～12 的矩形棋盘和五档难度，开局即预生成下一局；标齐后倒计时 3 秒开格并插旗，通关后倒计时 10 秒换局；提供只高亮线索的提示、求解一格和对外接口
 - name: view.js
   purpose: 呈现用时、重开和操作状态卡

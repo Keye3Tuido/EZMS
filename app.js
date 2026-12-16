@@ -3,6 +3,9 @@
   // /anm 动画页（scripts/animation-page.py 生成）或 index.html?anm：只显示棋盘，循环播放自动求解。
   if(new URLSearchParams(location.search).has('anm')) document.documentElement.setAttribute('data-animation','');
   const animation=document.documentElement.hasAttribute('data-animation');
+  // /pure 页（弹幕扫雷基础互动版）或 index.html?pure：一局接一局地玩，标齐与通关后自动倒计时。
+  if(new URLSearchParams(location.search).has('pure')) document.documentElement.setAttribute('data-pure','');
+  const pure=!animation && document.documentElement.hasAttribute('data-pure');
   mountGamePage(document,[generationMarkup,editorMarkup,gameMarkup,selectionMarkup,proofMarkup,markingMarkup,seedMarkup]);
   const engine = makeMinesEngine();
   const format = makeProofFormat();
@@ -210,7 +213,8 @@
   const round=makeRoundController({$,engine,gameModel,makeManualBatch,manualStepAction,gameRequests,getGame,isEditing,ready,generation,
     proof,feedback,boardView,boardOverlays,updateOperationCard,historyControls:input.history,controls,render,say,dismissSearchResult,
     scheduleVerification,clearSelection,discardOpenedMarks,resetDraftTotals,prepareGame,mount,coord,
-    pacing:animation?{step:800,commit:800}:undefined,onFinish:()=>{boardView.celebrate(game);animationMode?.finished();}});
+    pacing:animation?{step:800,commit:800}:undefined,onFinish:()=>{boardView.celebrate(game);animationMode?.finished();pureMode?.finished();},
+    onEvent:(type,detail)=>pureMode?.handle(type,detail)});
   const {stopAuto,batchControls,updateSolveControl,showMarks}=round;
   // 动画模式用游戏本身的生成线程、开局和自动求解；生成线程最多两路，嵌入页面时不占满处理器。
   const animationLevels=['normal','network','weighted','integer','dense'];
@@ -224,7 +228,16 @@
     poolOptions:{rank:engine.generationRanking,scheduleFor:engine.generationSchedule,randomSeed,openWorker:openGameWorker,
       logicalCores:()=>Math.min(2,navigator.hardwareConcurrency||2)},
     getGame,isAuto,solve:()=>round.solve()}) : undefined;
+  // pure 模式：生成线程同动画最多两路；倒计时暂只计时，界面动画另行提供。
+  const pureMode=pure ? makePureMode({
+    prefetch:makeGamePrefetch({makePool:makeGenerationController,coreShards,pick:()=>pureMode.pick(),
+      poolOptions:{rank:engine.generationRanking,scheduleFor:engine.generationSchedule,randomSeed,openWorker:openGameWorker,
+        logicalCores:()=>Math.min(2,navigator.hardwareConcurrency||2)}}),
+    positionGame,verificationSummary,mount,getGame,round,boardView,ready,
+    countdown:(()=>{let running=0;return {run:s=>{running++;return new Promise(r=>setTimeout(r,s*1000)).finally(()=>{running--;});},get active(){return running>0;}};})()}) : undefined;
+  if(pureMode) window.ezmsPure=pureMode.api;
   setInterval(time,250);
   controls();
   animationMode?.start();
+  pureMode?.start();
 })();
