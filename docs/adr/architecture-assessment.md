@@ -22,7 +22,7 @@ Status: maintained by cleararch. Sections 1-3 are regenerated from the code on e
 | DEP-10 | auto | pass | no framework base classes or annotations inside |
 | DEP-11 | semantic | review | judged per change; see section 4 |
 | CMP-01 | semantic | review | judged per change; see section 4 |
-| CMP-02 | measure | info | 20 of 200 frequently co-changing file pairs cross component boundaries |
+| CMP-02 | measure | info | 22 of 200 frequently co-changing file pairs cross component boundaries |
 | CMP-03 | measure | info | no interface has 8 or more methods |
 | CMP-04 | measure | warn | release metadata: none |
 | CMP-05 | measure | info | 17 components; toward CCP (split by change) |
@@ -45,10 +45,10 @@ Status: maintained by cleararch. Sections 1-3 are regenerated from the code on e
 | BND-01 | measure | info | view and driver files are thin |
 | BND-02 | semantic | review | judged per change; see section 4 |
 | BND-03 | auto | pass | no SQL text in inner layers (ORM libraries are checked by DEP-05) |
-| BND-04 | measure | warn | main holds 0 types and 34 branches |
+| BND-04 | measure | warn | main holds 0 types and 52 branches |
 | BND-05 | measure | info | 0 partial boundaries (interface and its only implementations in one component) |
 | TST-01 | auto | pass | production code does not depend on tests |
-| TST-02 | measure | info | 10 test files exercise inner layers directly, 16 go through outer layers |
+| TST-02 | measure | info | 10 test files exercise inner layers directly, 18 go through outer layers |
 | TST-03 | measure | warn | 0 test references to component internals, 2 tests coupled to 8 or more production files |
 | TST-04 | auto | pass | no test-support code inside production components |
 | TST-05 | measure | warn | 1 inner components have no tests; 0 platform ties in inner layers |
@@ -90,26 +90,26 @@ inner layers depend on abstractions or entities
 
 ### CMP-02
 
-20 of 200 frequently co-changing file pairs cross component boundaries
+22 of 200 frequently co-changing file pairs cross component boundaries
 
 ```json
 {
   "co_changing_pairs": 200,
-  "pairs_across_components": 20,
-  "pairs_within_components": 180,
+  "pairs_across_components": 22,
+  "pairs_within_components": 178,
   "window_days": 90
 }
 ```
 - board/view.js + index.html: 8 commits together (89%)
+- features/game/controller.js + index.html: 8 commits together (100%)
 - index.html + shell/feedback.js: 8 commits together (100%)
-- features/game/controller.js + index.html: 7 commits together (100%)
 - app.js + board/view.js: 6 commits together (67%)
 - features/generation/controller.js + index.html: 6 commits together (100%)
 - features/proof/formula-view.js + index.html: 6 commits together (67%)
 - README.md + features/proof/formula-view.js: 5 commits together (56%)
+- features/game/animation.js + index.html: 5 commits together (100%)
 - features/marking/controller.js + index.html: 5 commits together (100%)
 - features/proof/chain.js + index.html: 5 commits together (100%)
-- features/proof/controller.js + index.html: 5 commits together (100%)
 
 ### CMP-03
 
@@ -144,7 +144,7 @@ release metadata: none
 {
   "co_changes": 200,
   "components": 17,
-  "cross_component_co_changes": 94,
+  "cross_component_co_changes": 98,
   "files_per_component": {
     "android": 9,
     "board": 8,
@@ -154,7 +154,7 @@ release metadata: none
     "engine-generation": 10,
     "engine-inference": 6,
     "features-editor": 6,
-    "features-game": 4,
+    "features-game": 7,
     "features-generation": 6,
     "features-marking": 4,
     "features-proof": 20,
@@ -258,11 +258,11 @@ view and driver files are thin
 
 ### BND-04
 
-main holds 0 types and 34 branches
+main holds 0 types and 52 branches
 
 ```json
 {
-  "branches": 34,
+  "branches": 52,
   "main_files": 1,
   "types": 0
 }
@@ -275,13 +275,13 @@ main holds 0 types and 34 branches
 
 ### TST-02
 
-10 test files exercise inner layers directly, 16 go through outer layers
+10 test files exercise inner layers directly, 18 go through outer layers
 
 ```json
 {
-  "test_files": 49,
+  "test_files": 52,
   "test_only_inner_layers": 10,
-  "tests_through_outer_layers": 16
+  "tests_through_outer_layers": 18
 }
 ```
 - To decide: Do business-rule tests call use cases directly, without UI, database or framework?
@@ -385,13 +385,13 @@ change rate per component (boundaries belong between different rates)
     "engine-generation": 9,
     "engine-inference": 3,
     "features-editor": 2,
-    "features-game": 10,
+    "features-game": 16,
     "features-generation": 7,
     "features-marking": 6,
     "features-proof": 14,
     "features-seed": 1,
     "features-selection": 4,
-    "root": 90,
+    "root": 97,
     "shell": 8,
     "worker": 1
   },
