@@ -45,7 +45,7 @@ function makeMoves({engine,makeManualBatch}) {
     for(const i of indexes) {
       if(batch.done) return {result:'invalid',ops:[]};
       if(g.visible[i]>=0) {
-        const action=engine.numberAction(g.board.ns,g.visible,flags,i,marking,batch.marked);
+        const action=engine.numberAction(g.board.ns,g.visible,flags,i,marking,batch.marked,g.board.hidden);
         if(action && !mark(action.cells,action.kind==='flag'?'mine':'safe')) return {result:'wrong',ops:[]};
       } else if(marking && flags.has(i)) {
         flags.delete(i);

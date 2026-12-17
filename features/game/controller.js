@@ -243,7 +243,7 @@ function makeRoundController({$,engine,gameModel,makeManualBatch,manualStepActio
     say('');
     proof.clearHint();
     if (g.visible[i] >= 0) {
-      const action = engine.numberAction(g.board.ns,g.visible,g.flags,i,marking,g.manual?.marked);
+      const action = engine.numberAction(g.board.ns,g.visible,g.flags,i,marking,g.manual?.marked,g.board.hidden);
       if(action) void recordManual(g,action.cells,action.kind==='flag'?'mine':'safe');
       else feedback.sound('click');
     } else if(marking && g.flags.has(i)) {

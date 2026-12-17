@@ -174,7 +174,7 @@ function makeInferenceVerify(deps) {
 
   const hintCache=new Map();
   function verify(board,p,options={},compactForRound) {
-    p={...p,mines:board.mines};
+    p={...p,mines:board.mines,...(board.hidden?.size ? {hidden:board.hidden} : {})};
     const visible=options.visible?.slice()??opening(board), marks=new Set(options.marks), {ns}=board;
     const flags=new Set(options.flags??marks);
     const report={steps:0,openingMinimum:true,trace:[]};
@@ -185,7 +185,7 @@ function makeInferenceVerify(deps) {
     const side=Math.min(board.w??p.w,board.h??p.h);
     if(measureDifficulty && side>=16 && side<=30) {
       let zero=0;
-      for(let v=0;v<board.bombs.length;v++) zero+=Number(!board.bombs[v] && board.clues[v]===0);
+      for(let v=0;v<board.bombs.length;v++) zero+=Number(!board.bombs[v] && board.clues[v]===0 && !board.hidden?.has(v));
       report.zeroShare=zero/board.bombs.length;
     }
     let opened=visible.filter(v=>v>=0).length;
@@ -232,7 +232,7 @@ function makeInferenceVerify(deps) {
       if(!a && options.certify) {
         // 提示只依赖公开信息与选项；缝隙开格与搜索会话会多次重放同一段局面，按完整输入复用。
         const proven=[...marks].filter(v=>flags.has(v)), opening=(options.opening??!options.visible) && opened===firstOpened;
-        const key=[p.w,p.h,p.mines,visible.join(','),proven.sort((x,y)=>x-y).join(','),[...flags].sort((x,y)=>x-y).join(','),
+        const key=[p.w,p.h,p.mines,[...p.hidden??[]].join('.'),visible.join(','),proven.sort((x,y)=>x-y).join(','),[...flags].sort((x,y)=>x-y).join(','),
           [...round.confirmed].map(([v,kind])=>v+kind).sort().join(','),opening,!!round.compactOnly,!!options.bounds,!!options.escalate,options.useTotal].join('|');
         a=hintCache.get(key);
         if(!a) {

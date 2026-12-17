@@ -46,7 +46,8 @@ function makeMinesBoard() {
     if(board.bombs[i] || flags.has(i) || visible[i]>=0) return 0;
     const queue=[i];
     visible[i]=board.clues[i];
-    for(let j=0;j<queue.length;j++) if(visible[queue[j]]===0) {
+    // 问号格（board.hidden）已开且安全，但数字不公开：即使是 0 也不连锁展开邻格。
+    for(let j=0;j<queue.length;j++) if(visible[queue[j]]===0 && !board.hidden?.has(queue[j])) {
       for(const v of board.ns[queue[j]]) if(visible[v]<0) {
         visible[v]=board.clues[v];
         queue.push(v);
@@ -67,9 +68,9 @@ function makeMinesBoard() {
     return visible;
   }
 
-  function numberAction(ns, visible, flags, i, markOnly=false, confirmed) {
+  function numberAction(ns, visible, flags, i, markOnly=false, confirmed, hidden) {
     const clue=visible[i];
-    if(clue<0) return null;
+    if(clue<0 || hidden?.has(i)) return null;
     const covered=ns[i].filter(v=>visible[v]<0 && confirmed?.get(v)!=='safe');
     const cells=covered.filter(v=>!flags.has(v) && confirmed?.get(v)!=='mine');
     if(!cells.length) return null;

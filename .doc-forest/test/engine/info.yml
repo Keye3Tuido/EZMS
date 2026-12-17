@@ -22,6 +22,8 @@ files:
   purpose: 种子编解码、红蓝标记与开局安全
 - name: totals-and-schedule.test.cjs
   purpose: 选区总雷数、多种开局与搜索线程计划
+- name: hidden-clues.test.cjs
+  purpose: 问号格与已知安全无线索格的精确分类对拍，开格不连锁、点击不联动
 - name: island-minimum.test.cjs
   purpose: 多片线索拼成的宽边界局面逐岛证出首步最少线索
 - name: tree-transfer.test.cjs

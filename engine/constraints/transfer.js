@@ -322,17 +322,17 @@ function makeConstraintTransfer(deps) {
     return result('complete');
   }
 
-  function possibleMineTotals({w,h},visible,budget=1000000) {
+  function possibleMineTotals({w,h,hidden},visible,budget=1000000) {
     if(visible.every(value=>value<0)) {
       return {status:'complete',values:Array.from({length:visible.length+1},(_,mines)=>mines)};
     }
     const ns=adj(w,h);
-    let context=constraints({},visible,new Set(),ns);
+    let context=constraints({hidden},visible,new Set(),ns);
     if(context.invalid) return {status:'invalid'};
     const fixed=propagateRows(context.local);
     if(!fixed) return {status:'invalid'};
     const {mines,safe}=fixed;
-    if(mines.size || safe.size) context=constraints({},visible,mines,ns,safe);
+    if(mines.size || safe.size) context=constraints({hidden},visible,mines,ns,safe);
     const {status,values}=transferCounts(visible,context,budget,'totals');
     return status==='complete' ? {status,values:values.map(count=>count+mines.size)} : {status};
   }

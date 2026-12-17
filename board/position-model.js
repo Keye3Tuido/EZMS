@@ -13,7 +13,7 @@ function makeGameModel({engine,seeds,makeMarkHistory,makeSelectionHistory}) {
         history.layers[color].set(cell,symbol?{...mark,symbol}:mark);
       }
     }
-    return {board,original:board,originalVisible:visible,originalFlags:[...flags],p:{...p,w:board.w,h:board.h,mines:board.mines},
+    return {board,original:board,originalVisible:visible,originalFlags:[...flags],p:{...p,w:board.w,h:board.h,mines:board.mines,...(board.hidden?.size ? {hidden:board.hidden} : {})},
       numbers,visible,flags:new Set(flags),notes:history,proven:new Set(),opened,
       state:opened===visible.length-board.mines?'won':'playing',started:null,ended:null,focus:board.first,
       judgment:null,answers:false,batchAutoSolve:false,selection:makeSelectionHistory()};

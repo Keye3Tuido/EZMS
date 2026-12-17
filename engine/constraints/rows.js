@@ -43,6 +43,7 @@ function makeConstraintRows(deps) {
     }
     for(let i=0;i<n;i++) {
       if(visible[i]>=0) {
+        if(p.hidden?.has(i)) continue; // 问号格：已开、安全、不公开数字，不产生线索行
         let rhs=visible[i];
         const vs=[];
         for(const v of ns[i]) if(marks.has(v)) rhs--; else if(visible[v]<0 && !knownSafe?.has(v)) vs.push(v);
