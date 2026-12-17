@@ -33,17 +33,12 @@ function makeInferenceHiding(deps) {
     return {snapshots,openedAt};
   }
 
-  function hideClues(board,p,{tries=Infinity,budget=400000}={}) {
-    const hidden=new Set();
+  // 贪心：按 order 逐格试删，从受影响的轮次接着回放。返回保留的问号集合。
+  function greedy(board,p,hidden,order,budget) {
     let state=replay(board,p,hidden,null,budget);
-    if(!state) return hidden;
-    const r=random((board.seed>>>0)^0x51de);
-    const order=board.bombs.flatMap((mine,v)=>mine?[]:[v]);
-    for(let i=order.length-1;i>0;i--) {const j=r(i+1);[order[i],order[j]]=[order[j],order[i]];}
-    let attempts=0;
+    if(!state) return false;
     for(const v of order) {
-      if(attempts>=tries) break;
-      attempts++;
+      if(hidden.has(v)) continue;
       const at=state.openedAt.get(v);
       if(at===undefined) continue;
       hidden.add(v);
@@ -56,6 +51,35 @@ function makeInferenceHiding(deps) {
       for(const [u,round] of next.openedAt) openedAt.set(u,round);
       state={snapshots:[...kept,...next.snapshots],openedAt};
     }
+    return true;
+  }
+
+  // 默认顺序：数字小的先删（小数字提供的约束最弱，实测删得最多），同值按棋盘种子打乱。
+  // 之后做交换式局部搜索：恢复一个问号，若能在它周围多删两条以上线索则接受，结果只由棋盘决定。
+  function hideClues(board,p,{budget=400000,order:given,swaps=24}={}) {
+    const hidden=new Set();
+    const r=random((board.seed>>>0)^0x51de);
+    let order=given;
+    if(!order) {
+      order=board.bombs.flatMap((mine,v)=>mine?[]:[v]);
+      for(let i=order.length-1;i>0;i--) {const j=r(i+1);[order[i],order[j]]=[order[j],order[i]];}
+      order.sort((a,b)=>board.clues[a]-board.clues[b]);
+    }
+    if(!greedy(board,p,hidden,order,budget)) return hidden;
+    if(given) return hidden;
+    const near=v=>[...new Set(board.ns[v].flatMap(u=>[u,...board.ns[u]]))].filter(u=>u!==v && !board.bombs[u]);
+    const pool=[...hidden];
+    for(let k=0;k<swaps && pool.length;k++) {
+      const h=pool.splice(r(pool.length),1)[0];
+      if(!hidden.has(h)) continue;
+      const trial=new Set(hidden);
+      trial.delete(h);
+      const around=near(h).filter(u=>!trial.has(u)).sort((a,b)=>board.clues[a]-board.clues[b]);
+      if(!greedy(board,p,trial,around,budget)) continue;
+      if(trial.size>=hidden.size+1) {hidden.clear();for(const u of trial) hidden.add(u);}
+    }
+    // 交换后先前删不掉的格可能已能删，按原顺序再走一遍，保证再删任一线索都会必须猜。
+    greedy(board,p,hidden,order,budget);
     return hidden;
   }
 

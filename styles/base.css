@@ -99,7 +99,7 @@ dialog .status { margin: 7px 0; }
 .cell.n7 { color: #433d32; }
 .cell.n8 { color: #60696b; }
 /* 问号格：已开安全，数字不公开。 */
-.cell.hidden-clue { color: #8a6d1f; font-style: italic; }
+.cell.hidden-clue { color: #8a8f94; }
 .cell.clue { outline: 2px solid var(--amber); outline-offset: -2px; background: #fff1c8; }
 .cell:focus-visible { z-index: 1; outline: 2px solid #143e96; outline-offset: -2px; }
 #totalMines { display: inline-block; position: relative; isolation: isolate; margin-inline: 6px; white-space: nowrap; }
