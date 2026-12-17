@@ -49,3 +49,12 @@ test('开局删线索后仍无猜，同一棋盘得到同一组问号，再删�
   for(let v=0;v<view.length;v++) if(!b.bombs[v] && !hidden.has(v)) opened.add(v);
   for(const v of opened) assert.equal(passed([v]),false,`格 ${v} 还能再删`);
 });
+
+test('两局都达标时问号比例高的候选优先',()=>{
+  const p={w:8,h:8,level:'normal'}, {compareCandidates,fits}=engine.generationRanking(p);
+  let b;for(const r of engine.generate(p,1)) if(r.board) {b=r;break;}
+  assert.ok(fits(b.report));
+  const few={...b,board:{...b.board,hidden:new Set([1])}}, many={...b,board:{...b.board,hidden:new Set([1,2,3])}};
+  assert.ok(compareCandidates(many,few)<0);
+  assert.ok(compareCandidates(few,many)>0);
+});

@@ -89,7 +89,25 @@ function makeGenerationRanking(deps) {
       if(!intersectionCounts.has(board)) intersectionCounts.set(board,countSharedIntersections(board));
       return intersectionCounts.get(board);
     }
+    // 开局删线索后的问号比例（生成线程交出达标局时写入 board.hidden）。
+    const hiddenShare=board=>board?.hidden ? board.hidden.size/Math.max(1,board.bombs.length-board.mines) : undefined;
+    // 难度相近：分档时结构、会话目标、本档含量与次序完全相同，且首个汇总指数相差不超过 10%；
+    // 未分档时峰值相差不超过 1、多线索占比不超过 1 个百分点、平均线索不超过 0.05。
+    function close(a,b) {
+      if(exponents) {
+        const x=score(a).levels, y=score(b).levels;
+        for(let i=0;i<4;i++) if(Math.abs(x[i]-y[i])>1e-9) return false;
+        return Math.abs(x[4]-y[4])<=.1*Math.max(Math.abs(x[4]),Math.abs(y[4]),1e-9);
+      }
+      return Math.abs(a.clues-b.clues)<=1 && Math.abs(a.advancedDensity-b.advancedDensity)<=.01 &&
+        Math.abs(a.averageClues-b.averageClues)<=.05;
+    }
     function compareCandidates(a,b) {
+      // 两局都达标且难度相近时，问号比例高的优先；难度差得多时仍按难度。
+      if(fits(a.report) && fits(b.report) && close(a.report,b.report)) {
+        const x=hiddenShare(a.board), y=hiddenShare(b.board);
+        if(x!==undefined && y!==undefined && Math.abs(y-x)>1e-9) return y-x;
+      }
       const priority=comparePriority(a.report,b.report);
       if(priority) return priority;
       if(a.report.clues===b.report.clues && a.report.clues<target.peak) {
