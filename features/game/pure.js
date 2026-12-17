@@ -188,6 +188,13 @@ function makePureMode({prefetch,positionGame,verificationSummary,mount,getGame,r
     return getGame()===g && g.manual?.marked?.has(cell) ? {ok:true} : {ok:false,reason:'busy'};
   });
 
+  // 求解一步：与主站「求解一步」相同，把下一步推导的整组结论一次红标（已确认的跳过），走游戏的 stageStep。
+  // 核对未完成、推导未通过核对或这组结论已全部确认时，没有新增红标，报告 busy。
+  const solveStep=()=>request(async(g,move)=>{
+    const staged=await round.stageStep({move});
+    return staged && getGame()===g ? {ok:true} : {ok:false,reason:'busy'};
+  });
+
   // 只读查询整条坐标指令：在局面副本上按顺序模拟，不点击、不改画面、不发事件。只有 ok 结果带凭据。
   async function checkMoves(button,cells) {
     try {
@@ -264,7 +271,7 @@ function makePureMode({prefetch,positionGame,verificationSummary,mount,getGame,r
   }
 
   // 接口对象冻结，外部不能替换或增删其中的方法。
-  const api=Object.freeze({click:cell=>act(cell,false),rightClick:cell=>act(cell,true),hint,solveOne,checkMoves,applyMoves,state,seed,on});
+  const api=Object.freeze({click:cell=>act(cell,false),rightClick:cell=>act(cell,true),hint,solveOne,solveStep,checkMoves,applyMoves,state,seed,on});
   return {start,handle,finished:()=>{void finished();},pick,locked,api};
 }
 

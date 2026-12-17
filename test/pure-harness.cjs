@@ -31,6 +31,17 @@ function harness({hold=false,size={w:8,h:6,mines:10},random,busy=()=>false,commi
     // commits 依次给出每次开格的结果，用完后为成功。
     commit(_g,options){calls.commit++;calls.commitOptions.push(options);return Promise.resolve(commits.length?commits.shift():true);},
     next(){calls.next++;return Promise.resolve(round.nextResult);},
+    // 假 stageStep：与游戏一致，整组结论中未确认且未插旗的格一次落标，没有新增时返回 false。
+    stageStep(a){
+      const {safe,mines}=a.move;
+      calls.stage=(calls.stage??[]);calls.stage.push(a.move);
+      const g=game;
+      g.manual??={marked:new Map(),done:false};
+      const added=[...safe,...mines.filter(i=>!g.flags.has(i))].filter(i=>!g.manual.marked.has(i));
+      for(const i of safe) if(!g.manual.marked.has(i)) g.manual.marked.set(i,'safe');
+      for(const i of mines) if(!g.manual.marked.has(i)) g.manual.marked.set(i,'mine');
+      return Promise.resolve(added.length>0);
+    },
     // 批量作答：judge 给出完整判定，applyMoves 按步骤落标（与 controller 同一套记录规则）。
     judgment:()=>({status:'complete',state:truth}),
     judge(g){calls.judge=(calls.judge??0)+1;return Promise.resolve(round.judgment(g));},

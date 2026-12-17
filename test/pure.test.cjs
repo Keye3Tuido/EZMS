@@ -120,6 +120,22 @@ test('求解一格只确认一格，取编号最小的格',async()=>{
   assert.equal(calls.record.length,3);
 });
 
+test('求解一步红标整组结论，已确认的跳过，全部确认后返回 busy',async()=>{
+  const {mode,calls,round,game}=await started();
+  round.nextResult={move:{safe:[9,4],mines:[7],sources:[]}};
+  assert.deepEqual(await mode.api.solveStep(),{ok:true});
+  assert.deepEqual([...game().manual.marked.keys()].sort((a,b)=>a-b),[4,7,9]);
+  assert.equal(calls.stage.length,1);
+  assert.deepEqual(await mode.api.solveStep(),{ok:false,reason:'busy'});
+});
+
+test('标齐后求解一步返回 busy',async()=>{
+  const {mode,calls,game}=await started();
+  game().manual={marked:new Map([[1,'safe']]),done:true};
+  assert.deepEqual(await mode.api.solveStep(),{ok:false,reason:'busy'});
+  assert.equal(calls.next,0);
+});
+
 test('提示只高亮线索，不打开推导窗口',async()=>{
   const {mode,calls,game}=await started();
   assert.deepEqual(await mode.api.hint(),{ok:true});
