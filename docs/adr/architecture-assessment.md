@@ -22,7 +22,7 @@ Status: maintained by cleararch. Sections 1-3 are regenerated from the code on e
 | DEP-10 | auto | pass | no framework base classes or annotations inside |
 | DEP-11 | semantic | review | judged per change; see section 4 |
 | CMP-01 | semantic | review | judged per change; see section 4 |
-| CMP-02 | measure | info | 26 of 200 frequently co-changing file pairs cross component boundaries |
+| CMP-02 | measure | info | 30 of 200 frequently co-changing file pairs cross component boundaries |
 | CMP-03 | measure | info | no interface has 8 or more methods |
 | CMP-04 | measure | warn | release metadata: none |
 | CMP-05 | measure | info | 17 components; changes often span components: consider grouping by change (CCP) |
@@ -48,7 +48,7 @@ Status: maintained by cleararch. Sections 1-3 are regenerated from the code on e
 | BND-04 | measure | warn | main holds 0 types and 64 branches |
 | BND-05 | measure | info | 0 partial boundaries (interface and its only implementations in one component) |
 | TST-01 | auto | pass | production code does not depend on tests |
-| TST-02 | measure | info | 12 test files exercise inner layers directly, 19 go through outer layers |
+| TST-02 | measure | info | 13 test files exercise inner layers directly, 19 go through outer layers |
 | TST-03 | measure | warn | 0 test references to component internals, 2 tests coupled to 8 or more production files |
 | TST-04 | auto | pass | no test-support code inside production components |
 | TST-05 | measure | info | 0 inner components have no tests; 0 platform ties in inner layers |
@@ -83,20 +83,20 @@ inner layers depend on abstractions or entities
 
 ```json
 {
-  "cross_component_dependencies_from_inner_layers": 23,
+  "cross_component_dependencies_from_inner_layers": 24,
   "on_concrete_only": 0
 }
 ```
 
 ### CMP-02
 
-26 of 200 frequently co-changing file pairs cross component boundaries
+30 of 200 frequently co-changing file pairs cross component boundaries
 
 ```json
 {
   "co_changing_pairs": 200,
-  "pairs_across_components": 26,
-  "pairs_within_components": 174,
+  "pairs_across_components": 30,
+  "pairs_within_components": 170,
   "window_days": 90
 }
 ```
@@ -104,12 +104,12 @@ inner layers depend on abstractions or entities
 - board/view.js + index.html: 10 commits together (91%)
 - index.html + shell/feedback.js: 8 commits together (100%)
 - app.js + board/view.js: 6 commits together (55%)
-- app.js + features/game/pure.js: 6 commits together (100%)
-- features/game/pure.js + index.html: 6 commits together (100%)
+- app.js + features/game/pure.js: 6 commits together (86%)
+- engine/index.js + index.html: 6 commits together (100%)
+- features/game/pure.js + index.html: 6 commits together (86%)
 - features/generation/controller.js + index.html: 6 commits together (100%)
 - features/proof/formula-view.js + index.html: 6 commits together (67%)
 - README.md + features/proof/formula-view.js: 5 commits together (56%)
-- engine/index.js + index.html: 5 commits together (100%)
 
 ### CMP-03
 
@@ -144,12 +144,12 @@ release metadata: none
 {
   "co_changes": 200,
   "components": 17,
-  "cross_component_co_changes": 101,
+  "cross_component_co_changes": 105,
   "files_per_component": {
     "android": 9,
     "board": 8,
     "engine": 12,
-    "engine-constraints": 4,
+    "engine-constraints": 5,
     "engine-cores": 13,
     "engine-generation": 11,
     "engine-inference": 7,
@@ -275,12 +275,12 @@ main holds 0 types and 64 branches
 
 ### TST-02
 
-12 test files exercise inner layers directly, 19 go through outer layers
+13 test files exercise inner layers directly, 19 go through outer layers
 
 ```json
 {
-  "test_files": 57,
-  "test_only_inner_layers": 12,
+  "test_files": 58,
+  "test_only_inner_layers": 13,
   "tests_through_outer_layers": 19
 }
 ```
@@ -377,19 +377,19 @@ change rate per component (boundaries belong between different rates)
   "commits_per_component": {
     "android": 6,
     "board": 16,
-    "engine": 11,
-    "engine-constraints": 2,
+    "engine": 13,
+    "engine-constraints": 3,
     "engine-cores": 3,
-    "engine-generation": 9,
-    "engine-inference": 5,
+    "engine-generation": 10,
+    "engine-inference": 11,
     "features-editor": 2,
-    "features-game": 22,
+    "features-game": 23,
     "features-generation": 7,
     "features-marking": 7,
     "features-proof": 14,
     "features-seed": 1,
     "features-selection": 4,
-    "root": 110,
+    "root": 119,
     "shell": 8,
     "worker": 1
   },
@@ -449,3 +449,4 @@ decoupling mode: source-level (one deployable)
 - **CLS-01** (2026-12-16, agent): Edited board/view.js in place to drop the injected ripple and write per-cell --d for the CSS spread pulse. Reason: celebrate() already lived in the view; it now only writes each cell's normalized distance and toggles the class. The effect itself is plain CSS in styles/motion.css, and the SVG-filter module was removed.
 - **CLS-01** (2026-12-16, agent): Piece construction lives in the new engine/inference/pieces.js; minimum.js and hint.js gained island branches that only run on wide multi-component frontiers, and constraints.js/inference.js/index.js only register or export the pieces. board/view.js was changed by someone else and is not part of this commit. Reason: 446 node tests pass; 12 end-to-end generation cases produce identical boards; new tiled four-island test proves the same first-step minimum as the single island.
 - **DEP-11** (2026-12-16, agent): No new type switch was added; hint.js:76 instanceof Set is pre-existing and board/zoom.js is untouched by this change. Reason: The hint.js line moved by one line because of added code above it.
+- **CLS-01** (2026-12-17, agent): Island completion lives in the new engine/generation/islands.js; the other engine edits only add the allowed-cell filter to growClues, register the module, record zeroShare in verify, apply the 25% zero cap in ranking/session, call island completions in search and cache per-island minima. board/view.js was changed by someone else and is not part of this commit. Reason: 466 node tests pass; 20×20 default seeds 1–4 produce qualifying island boards with 11–16% zero cells; 50×50 default test passes in about 13 s as before.

@@ -4,6 +4,8 @@ contents_summary: helpers.cjs 存放共用的种子样例与搜索辅助，各�
 files:
 - name: actions-and-classification.test.cjs
   purpose: 数字点击、确认批次与动态分类
+- name: component-classification.test.cjs
+  purpose: 多片线索局面的分量分类与整盘合并树分类逐格对拍
 - name: dense-search.test.cjs
   purpose: 密排搜索、高峰候选与宽边界统计
 - name: difficulty.test.cjs

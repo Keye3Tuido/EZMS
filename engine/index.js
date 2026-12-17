@@ -23,7 +23,7 @@ function makeMinesEngine(factories) {
 
 function minesEngineWorkerSource() {
   // 直接打开 index.html 时，Blob Worker 也能获得与页面相同的模块。
-  return [makeMinesBoard,makeSelectionTotals,makeConstraintRows,makeConstraintTransfer,makeConstraintTree,makeConstraintSearch,makeMinesConstraints,makeMinesShortestProof,makeProofTechniques,
+  return [makeMinesBoard,makeSelectionTotals,makeConstraintRows,makeConstraintTransfer,makeConstraintTree,makeConstraintComponents,makeConstraintSearch,makeMinesConstraints,makeMinesShortestProof,makeProofTechniques,
     makeInferenceCertificate,makeInferenceAnalysis,makeInferencePieces,makeInferenceMinimum,makeInferenceHint,makeInferenceVerify,makeInferencePlayable,makeMinesInference,
     makeClueGrowth,makeCompactCancellation,makeMinesDifficulty,makeCoreLibrary,
     makeGenerationTopology,makeGenerationGrowth,makeGenerationConstruct,makeGenerationIslands,makeGenerationSeams,makeGenerationDense,makeGenerationSplice,makeGenerationContinuation,makeGenerationRanking,makeGenerationSession,makeGenerationSearch,makeMinesGeneration,makeMinesEngine].map(factory=>factory.toString()).join('\n')+

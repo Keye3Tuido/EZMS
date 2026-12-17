@@ -2,7 +2,7 @@
 
 // 精确分类：先传递、超出范围时回溯搜索，判定每格是安全、是雷还是两者皆可。
 function makeConstraintSearch(deps) {
-  const {adj,equivalentGroups,constraints,propagateRows,reduceContext,transferCounts,transferRows,treeCounts}=deps;
+  const {adj,equivalentGroups,constraints,propagateRows,reduceContext,transferCounts,transferRows,treeCounts,classifyComponents}=deps;
 
   function classify(p,visible,{nodeBudget=35000,proven=new Set()}={}) {
     return classifyRows(visible,constraints(p,visible,proven,adj(p.w,p.h)),nodeBudget,true);
@@ -31,6 +31,10 @@ function makeConstraintSearch(deps) {
     let spent=0;
     // 宽边界先按线索合并树计算：结果与传递相同，活跃线索只随树宽增长，不随边界路径宽度增长。
     const wide=!witnessOnly && treeCounts && context.frontier?.size>128;
+    if(wide && classifyComponents) {
+      const split=classifyComponents(visible,context,Math.min(nodeBudget,120000));
+      if(split) return split;
+    }
     if(wide) {
       const tree=treeCounts(visible,context,Math.min(nodeBudget,120000));
       spent+=tree.nodes;
