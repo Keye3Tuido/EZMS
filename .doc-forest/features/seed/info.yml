@@ -3,7 +3,7 @@ purpose: 导入导出棋局种子
 contents_summary: 负责种子编解码、草稿导出与游戏载入的标记核验和读写对话框。
 files:
 - name: codec.js
-  purpose: 编码、解码兼容种子并检查尺寸
+  purpose: 紧凑 Base92 编解码棋盘、标记和问号集合，校验尺寸与当前格式
 - name: dialog.js
   purpose: 管理种子对话框、编辑器导出与载入的核验提示和取消、种子导入及复制
 - name: markup.js

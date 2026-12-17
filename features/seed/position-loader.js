@@ -20,7 +20,7 @@ function makePositionLoader({ask,format,checkPositionMarks,positionGame,restoreM
 
   async function verifyMarks({board,visible},flags,red,draftExport=false) {
     // Classify using only the public clues and total, without assuming any marks.
-    const judgment=await ask('classify',{p:{w:board.w,h:board.h,mines:board.mines},visible});
+    const judgment=await ask('classify',{p:{w:board.w,h:board.h,mines:board.mines,...(board.hidden?.size?{hidden:board.hidden}:{})},visible});
     const issue=positionMarkIssue(judgment??{},board,flags,red);
     if(issue) throw Error(`局面未${draftExport?'导出':'载入'}：${issue}`);
     return judgment;
@@ -40,7 +40,9 @@ function makePositionLoader({ask,format,checkPositionMarks,positionGame,restoreM
     if(position.numbers) {
       const result=witness?{board:witness}:await ask('materialize',{p:board,visible});
       if(!result?.board) throw Error(result?.status==='invalid'?'数字与总雷数互相矛盾。':'尚未找到可行的雷布局。');
-      position={...position,numbers:false,board:result.board};
+      const hidden=board.hidden;
+      if(hidden?.size && [...hidden].some(i=>result.board.bombs[i])) throw Error('问号格必须安全。');
+      position={...position,numbers:false,board:{...result.board,...(hidden?.size?{hidden:new Set(hidden)}:{})}};
     }
     const g=positionGame(position,p);
     if(judgment) {

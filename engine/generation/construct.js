@@ -4,33 +4,129 @@
 function makeGenerationConstruct(deps) {
   const {range,random,candidate,reveal,opening,equivalentGroups,constraints,classifyRows,analyze,minimizeMove,openingProof,batchMove}=deps;
 
-  function construct(p,seed,ns,mines,openingSeed,continuation,hard) {
+  function construct(p,seed,ns,mines,openingSeed,continuation,hard,options={}) {
+    let furthest;
+    const observe=state=>{if(!furthest || state.opened>furthest.opened) furthest=state;};
+    if(options.simple) options={...options,observe};
+    const result=grow(p,seed,ns,mines,openingSeed,continuation,hard,options);
+    if(result || !options.simple) return result;
+    // 保留原生长序列；只在失败后以密度备选重新接合，不增加开局格。
+    const density=grow(p,seed,ns,mines,openingSeed,continuation,hard,{...options,densityBranches:true});
+    if(density) return density;
+    const shallow=grow(p,seed,ns,mines,openingSeed,continuation,hard,{...options,densityBranches:true,shallow:true});
+    if(shallow) return shallow;
+
+    if(furthest && furthest.opened>openingSeed.givens.length) for(let attempt=0;attempt<8;attempt++) {
+      const joined=joinRemainder(p,seed^Math.imul(attempt,0x9e3779b9),ns,mines,openingSeed,furthest);
+      if(joined) return joined;
+    }
+    return null;
+  }
+
+  function joinRemainder(p,seed,ns,mines,start,partial) {
+    const r=random(seed^0x57ab), map=partial.map.slice(), free=range(ns.length).filter(v=>map[v]<0);
+    const remaining=mines-map.reduce((sum,v)=>sum+Number(v===1),0);
+    if(remaining<0 || remaining>free.length) return null;
+    for(let i=free.length-1;i>0;i--) {const j=r(i+1);[free[i],free[j]]=[free[j],free[i]];}
+    const bombs=Array.from(map,v=>v===1);
+    for(const v of free.slice(0,remaining)) bombs[v]=true;
+    const clues=ns.map(row=>row.reduce((sum,v)=>sum+Number(bombs[v]),0));
+    const hidden=new Set(), givens=start.givens.slice();
+    const board={w:p.w,h:p.h,ns,mines,seed,first:givens[0],opening:givens,bombs,clues,hidden};
+    const view=opening(board), marks=new Set(), q={...p,mines,hidden};
+    while(view.some((v,i)=>v<0 && !bombs[i])) {
+      const context=constraints(q,view,marks,ns), judged=classifyRows(view,context,120000,true);
+      if(judged.status!=='complete') return null;
+      const safe=context.unknown.filter(v=>judged.state[v]==='safe');
+      for(const v of context.unknown) if(judged.state[v]==='mine') marks.add(v);
+      if(safe.length) {for(const v of safe) reveal(board,view,v,marks);continue;}
+      // 仅在无法推进的接合处挖安全问号，优先确实解锁下一条公开推导的格。
+      const sites=context.unknown.filter(v=>!bombs[v]);
+      let best, score=-1;
+      for(const v of sites) {
+        const test=view.slice();test[v]=clues[v];hidden.add(v);
+        const move=analyze(q,test,marks,{ns}).move;
+        const after=move ? null : classifyRows(test,constraints(q,test,marks,ns),24000,true);
+        const fixed=move ? move.vs.filter(u=>u!==v && !marks.has(u)).length : after?.status==='complete' ? context.unknown.filter(u=>u!==v && !marks.has(u) && (after.state[u]==='safe'||after.state[u]==='mine')).length : 0;
+        hidden.delete(v);
+        if(fixed>0 && fixed>score) {best=v;score=fixed;}
+      }
+      if(best===undefined) {
+        // 只在未解接缝求安全条件的包含极小集；至少保留一格由线索/总雷数推出。
+        const chosen=[];
+        const unlock=cells=>{
+          const test=view.slice();for(const v of cells) {test[v]=clues[v];hidden.add(v);}
+          const after=classifyRows(test,constraints(q,test,marks,ns),24000,true);
+          for(const v of cells) hidden.delete(v);
+          return after.status==='complete' && context.unknown.some(u=>!cells.includes(u) && !marks.has(u) &&
+            (after.state[u]==='safe'||after.state[u]==='mine'));
+        };
+        for(const v of sites) {chosen.push(v);if(unlock(chosen)) break;}
+        if(!chosen.length || chosen.length===sites.length || !unlock(chosen)) {
+          // 无法用安全条件接合时保留一条真正的数字桥，必须解锁其它安全格。
+          let bridge;
+          for(const v of sites.filter(v=>clues[v]>0)) {
+            const test=view.slice();test[v]=clues[v];
+            const after=classifyRows(test,constraints(q,test,marks,ns),24000,true);
+            if(after.status==='complete' && sites.some(u=>u!==v && after.state[u]==='safe')) {bridge=v;break;}
+          }
+          if(bridge===undefined) return null;
+          givens.push(bridge);view[bridge]=clues[bridge];continue;
+        }
+        for(let i=chosen.length-1;i>=0;i--) {const trial=chosen.filter((_,j)=>j!==i);if(unlock(trial)) chosen.splice(i,1);}
+        for(const v of chosen) {hidden.add(v);givens.push(v);view[v]=clues[v];}
+      } else {hidden.add(best);givens.push(best);view[best]=clues[best];}
+    }
+    return board;
+  }
+
+  function grow(p,seed,ns,mines,openingSeed,continuation,hard,options={}) {
+    const simple=options.simple===true, densityBranches=options.densityBranches===true;
     const r=random(seed), n=ns.length;
     const config={...p,mines};
     const number=(state,v)=>ns[v].reduce((a,i)=>a+Number(state[i]===1),0);
     const amountOpen=view=>view.reduce((a,v)=>a+Number(v>=0),0);
     const {givens}=openingSeed;
     let {map,view:visible}=continuation??openingSeed, marks=new Set(continuation?.marks);
+    if(simple && !visible) {
+      if(!map || !givens?.length || givens.some(v=>map[v]!==0 || ns[v].some(u=>map[u]<0))) return null;
+      visible=Array(n).fill(-1);
+      for(const v of givens) visible[v]=number(map,v);
+    }
     const forks=[];
-    let retries=hard?16:10;
+    let retries=simple?64:hard?16:10;
     const analyses=new Map();
+    let analysisBudget=simple?4096:Infinity;
     function nextMove(view,known) {
       // Different tentative layouts can publish the same clues.
       const key=view.join(',')+':'+[...known].sort((a,b)=>a-b).join(',');
       if(!analyses.has(key)) {
+        if(--analysisBudget<0) return null;
         if(analyses.size>=512) analyses.delete(analyses.keys().next().value);
         analyses.set(key,analyze(config,view,known,{ns}).move);
       }
       return analyses.get(key);
     }
 
-    function commitRing(state,ring,scale) {
+    function commitRing(state,ring,scale,spread=false) {
       let free=0, remaining=mines;
       for(const v of state) {free+=Number(v<0);remaining-=Number(v===1);}
       if(remaining<0||remaining>free) return false;
       const max=Math.min(remaining,ring.length), min=Math.max(0,remaining-free+ring.length);
-      const count=Math.max(min,Math.min(max,Math.round(ring.length*remaining/Math.max(1,free)*scale)));
-      for(let k=0;k<count;k++) state[ring.splice(r(ring.length),1)[0]]=1;
+      // 简单外扩一次至多引入一个新雷，必要时由全局剩余雷数强制更多。
+      const desired=Math.round(ring.length*remaining/Math.max(1,free)*scale);
+      const count=Math.max(min,Math.min(max,simple && !spread?Math.min(1,desired):desired));
+      if(simple) {
+        // 新数字外圈联合布雷：先让尚无邻雷的安全前沿得到约束，
+        // 不再因随机抽样漏雷而主动制造零格。仅操作未固定的 ring。
+        const fresh=range(n).filter(v=>state[v]===0 && ns[v].some(u=>ring.includes(u)) && !ns[v].some(u=>state[u]===1));
+        for(let k=0;k<count;k++) {
+          const scores=ring.map(v=>fresh.reduce((sum,u)=>sum+Number(ns[u].includes(v) && !ns[u].some(x=>state[x]===1)),0));
+          const best=Math.max(...scores), choices=range(ring.length).filter(j=>scores[j]===best);
+          const at=choices[r(choices.length)];
+          state[ring.splice(at,1)[0]]=1;
+        }
+      } else for(let k=0;k<count;k++) state[ring.splice(r(ring.length),1)[0]]=1;
       for(const v of ring) state[v]=0;
       return true;
     }
@@ -129,8 +225,8 @@ function makeGenerationConstruct(deps) {
           const group=groups[r(groups.length)], a=group[r(group.length)], b=group.find(v=>state[v]!==state[a]);
           [state[a],state[b]]=[state[b],state[a]];
         }
-        const scale=i===0 ? 1 : i===limit-1 ? 0 : .4+r(161)/100;
-        if(!commitRing(state,edge.filter(v=>state[v]<0),scale)) continue;
+        const scale=i===0 ? 1 : !simple && i===limit-1 ? 0 : .4+r(161)/100;
+        if(!commitRing(state,edge.filter(v=>state[v]<0),scale,simple && densityBranches && i%3===2)) continue;
         for(const v of targets) next[v]=number(state,v);
         const key=state.join(',');
         if(seen.has(key)) continue;
@@ -138,7 +234,7 @@ function makeGenerationConstruct(deps) {
         const done=amountOpen(next)===n-mines;
         const move=done?null:nextMove(next,known);
         if(!done && !move) continue;
-        options.push({state,next,move});
+        options.push({state,next,move,zeros:targets.reduce((sum,v)=>sum+Number(next[v]===0),0)});
       }
       return options;
     }
@@ -148,7 +244,7 @@ function makeGenerationConstruct(deps) {
       const {move}=option;
       if(!move) return 0;
       const count=move.sources.length;
-      const score=(count-1)*(count-1);
+      const score=simple ? move.vs.length/Math.max(1,count) : (count-1)*(count-1);
       if(depth===1) return score;
       if(move.value) {
         known=new Set([...known,...move.vs]);
@@ -180,6 +276,8 @@ function makeGenerationConstruct(deps) {
     // its verified proof are shared by every continuation.
     let planned;
     for(let step=0;step<n*3;step++) {
+      if(simple && options.observe) options.observe({opened:amountOpen(visible),map:map.slice()});
+      if(analysisBudget<0) return null;
       if(amountOpen(visible)===n-mines) {
         // Every remaining cell must be a mine by the public total.
         const bombs=Array.from(map,v=>v!==0);
@@ -188,7 +286,10 @@ function makeGenerationConstruct(deps) {
           clues:ns.map(row=>row.reduce((a,v)=>a+Number(bombs[v]),0))};
       }
       let move=planned??nextMove(visible,marks);
-      if(move && !planned) {
+      if(simple && move) {
+        // analyze proves targets from public clues, never from the tentative mine map.
+        move={safe:move.value?[]:move.vs,mines:move.value?move.vs:[]};
+      } else if(move && !planned) {
         const first=!continuation && step===0;
         const proof=first?openingProof(config,visible,move,ns,openingSeed.judgment):minimizeMove(config,visible,marks,move,ns);
         move=proof.positionMinimum?batchMove(config,visible,marks,proof,ns):null;
@@ -197,11 +298,12 @@ function makeGenerationConstruct(deps) {
       if(move) {
         for(const v of move.mines) marks.add(v);
         if(!move.safe.length) continue;
-        const candidates=propose(map,visible,marks,move.safe,hard?10:7,true);
-        const ranked=hard ? candidates.sort((a,b)=>(b.move?.sources.length??2)-(a.move?.sources.length??2))
+        const candidates=propose(map,visible,marks,move.safe,simple?12:hard?10:7,!simple);
+        // A simple continuation needs a next deduction, not a minimum-clue proof.
+        const ranked=simple ? candidates.map(c=>({...c,score:preview(c,marks,options.shallow?1:2)})) : hard ? candidates.sort((a,b)=>(b.move?.sources.length??2)-(a.move?.sources.length??2))
           .slice(0,7).map(c=>({...c,...rateOption(c,marks)})) :
           candidates.map(c=>({...c,score:preview(c,marks,3)}));
-        const [next,...alternatives]=ranked.sort((a,b)=>b.score-a.score);
+        const [next,...alternatives]=ranked.sort((a,b)=>(simple?a.zeros-b.zeros:0) || b.score-a.score);
         if(next) {
           if(alternatives.length && retries) forks.push({alternatives,marks:new Set(marks)});
           map=next.state;visible=next.next;planned=next.verifiedMove;

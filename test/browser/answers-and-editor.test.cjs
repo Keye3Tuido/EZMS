@@ -5,7 +5,7 @@ const {skip,withBrowser,until}=require('./harness.cjs');
 test("浏览器实测（6/12）：answers-and-editor",{skip,timeout:150000},t=>withBrowser(t,async({t,send,page,watchAudio,size,click,loadGame})=>{
 
   await t.test('提交后答案核对未完成时，下一步推导仍可显示',async()=>{
-    await loadGame('B<PHKp1',undefined,()=>page(`(() => {
+    await loadGame('!~!)B<PHKp1',undefined,()=>page(`(() => {
       const post=Worker.prototype.postMessage;
       let classifications=0;
       Worker.prototype.postMessage=function(data,...rest) {
@@ -50,7 +50,7 @@ test("浏览器实测（6/12）：answers-and-editor",{skip,timeout:150000},t=>w
 
 
   await t.test('核对答案期间可从推导切换到相关线索，并继续完成核验',async()=>{
-    await loadGame('B<PHKp1',undefined,()=>page(`(() => {
+    await loadGame('!~!)B<PHKp1',undefined,()=>page(`(() => {
       const post=Worker.prototype.postMessage;
       window.heldQuick=[];
       Worker.prototype.postMessage=function(data,...rest) {
@@ -87,7 +87,7 @@ test("浏览器实测（6/12）：answers-and-editor",{skip,timeout:150000},t=>w
 
 
   await t.test('等待自动求解核对时继续同步展示后台核验与推导',async()=>{
-    await loadGame('J:eVyiz!}',undefined,()=>page(`(() => {
+    await loadGame('!~!+J:eVyiz!}',undefined,()=>page(`(() => {
       const post=Worker.prototype.postMessage;
       Worker.prototype.postMessage=function(data,...rest) {
         const receive=this.onmessage;
@@ -131,7 +131,7 @@ test("浏览器实测（6/12）：answers-and-editor",{skip,timeout:150000},t=>w
 
 
   await t.test('完整结论已到达时跳过尚未展示的旧主证明链',async()=>{
-    await loadGame('B<PHKp1',undefined,()=>page(`(() => {
+    await loadGame('!~!)B<PHKp1',undefined,()=>page(`(() => {
       const post=Worker.prototype.postMessage;
       Worker.prototype.postMessage=function(data,...rest) {
         const receive=this.onmessage;
@@ -162,7 +162,7 @@ test("浏览器实测（6/12）：answers-and-editor",{skip,timeout:150000},t=>w
 
 
   await t.test('后台核验更新时保留公式按钮焦点和阅读位置',async()=>{
-    await loadGame('J:eVyiz!}');
+    await loadGame('!~!+J:eVyiz!}');
     await page(`(() => {
       const send=Worker.prototype.postMessage;
       Worker.prototype.postMessage=function(data,...rest) {

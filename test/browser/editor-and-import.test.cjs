@@ -11,7 +11,7 @@ test("浏览器实测（7/12）：editor-and-import",{skip,timeout:150000},t=>wi
       .map(hint=>Array.from(hint.querySelectorAll('kbd'),key=>key.textContent))`);
     assert.deepEqual(await shortcutHints(),[]);
     await click('editMode');
-    assert.deepEqual(await shortcutHints(),[['M','O','F']]);
+    assert.deepEqual(await shortcutHints(),[['M','O','F','?']]);
     await page(`q('editWidth').value=3;q('editHeight').value=3;q('blankPosition').click();
       window.cell=i=>q('board').querySelector('[data-cell="'+i+'"]');
       cell(0).focus()`);
@@ -50,7 +50,7 @@ test("浏览器实测（7/12）：editor-and-import",{skip,timeout:150000},t=>wi
     assert.equal(await has(1,'covered'),true);
 
     await page(`q('editTools').querySelector('[data-draft="numbers"]').click();cell(0).focus()`);
-    assert.deepEqual(await shortcutHints(),[['0–8','Delete','Backspace']]);
+    assert.deepEqual(await shortcutHints(),[['0–8','?','Delete','Backspace']]);
     await hover(4);
     await press('8','Numpad8',{isKeypad:true,location:3});
     assert.equal(await page('cell(4).textContent'),'8');
@@ -67,7 +67,7 @@ test("浏览器实测（7/12）：editor-and-import",{skip,timeout:150000},t=>wi
     await press('1','Digit1');
     assert.equal(await page('cell(0).textContent'),'1');
     await size(240,360);
-    assert.deepEqual(await shortcutHints(),[['0–8','Delete','Backspace']]);
+    assert.deepEqual(await shortcutHints(),[['0–8','?','Delete','Backspace']]);
     assert.equal(await page(`(() => {
       const hint=q('numberTools').querySelector('.editor-shortcuts');
       return hint.scrollWidth<=hint.clientWidth && hint.getBoundingClientRect().right<=innerWidth;

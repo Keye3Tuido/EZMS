@@ -6,7 +6,7 @@ const {skip,withBrowser,until}=require('./harness.cjs');
 test("浏览器实测（10/12）：seeds-and-flags",{skip,timeout:150000},t=>withBrowser(t,async({t,send,page,size,click,waitForHits,loadGame,actions,openFullscreen,openProof,phoneSize,touch,tap,openTouchProof,loadTouchFlagPosition})=>{
 
   await t.test('数字种子可在编辑器显示推导，载入后能确认无猜并完成首轮求解',async()=>{
-    const seed='S#2!!o###6$3$F$W%V%h%{';
+    const seed='!~!8S#2!!o###6$3$F$W%V%h%{';
     await loadGame();
     await click('editMode');
     const importDraft=async()=>{

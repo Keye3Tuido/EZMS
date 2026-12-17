@@ -468,7 +468,7 @@ test('普通求解无结论时等核验结束，再应用同一份证明或解�
 
 test('本步多集合数在盘面检查、技巧提示和最短推导中一致，并显示在本步卡片',()=>{
   const engine=require('../../engine/index'), seeds=require('../../features/seed/codec')(engine.adj);
-  const {board,visible}=seeds.decode("C('JKn6a1FFf31{");
+  const {board,visible}=seeds.decode("!~!1C('JKn6a1FFf31{");
   const current=engine.inspect(board,visible);
   const quick=engine.playableHint(board,visible,[],new Set(),{opening:true});
   const exact=engine.shortestHint(board,visible,[],new Set());

@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const {engine,seeds,renderSteps,render,renderMove}=require('./helpers.cjs');
 
 test('同一轮的推导链按不同公开线索数升序显示，公式仍引用前面的编号',()=>{
-  const game=seeds.decode(':%6Y%');
+  const game=seeds.decode('!~!\':%6Y%');
   const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
   const list=renderSteps(game,move,new WeakMap(),new WeakMap(),[],'chain');
   const sources=[];
@@ -24,7 +24,7 @@ test('同一轮的推导链按不同公开线索数升序显示，公式仍引�
 
 
 test("局面 F'!.; 用全盘矩形减去 C3 邻域矩形表示 21 个等价安全格",()=>{
-  const seed="F'!.;", game=seeds.decode(seed);
+  const seed="!~!'F'!.;", game=seeds.decode(seed);
   const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
   const safe=Array.from({length:30},(_,cell)=>cell)
     .filter(cell=>![6,7,8,11,12,13,16,17,18].includes(cell));
@@ -168,7 +168,7 @@ for(const value of [0,1]) for(const style of ['core','chain']) {
 
 for(const style of ['quick','core','chain']) {
   test(`${style} 用同一条连等式显示不同系数的必雷格`,()=>{
-    const game=seeds.decode(':=t?[');
+    const game=seeds.decode('!~!\':=t?[');
     const hint=style==='quick'?engine.hint:engine.shortestHint;
     const {move}=hint(game.board,game.visible,[],game.flags);
     const results=renderMove(game,move,[],style).filter(row=>row.mine);
@@ -183,7 +183,7 @@ for(const style of ['quick','core','chain']) {
   });
 
   test(`${style} 用不加权的和显示不同系数的安全格`,()=>{
-    const game=seeds.decode(':.?RG');
+    const game=seeds.decode('!~!\':.?RG');
     const hint=style==='quick'?engine.hint:engine.shortestHint;
     const {move}=hint(game.board,game.visible,[],game.flags);
     const rendered=renderMove(game,move,[],style);
@@ -200,7 +200,7 @@ for(const style of ['quick','core','chain']) {
 
 
 test('推导链逐项放缩，并把独立区域的极值保留为一条结论',()=>{
-  const game=seeds.decode(':.?RG');
+  const game=seeds.decode('!~!\':.?RG');
   const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
   const rows=renderMove(game,move,[],'chain');
   const result=rows.find(row=>row.safe);
@@ -216,9 +216,9 @@ test('推导链逐项放缩，并把独立区域的极值保留为一条结论',
 
 test('推导链按实际展示的目标项系数说明移项与除法',()=>{
   for(const [seed,operation] of [
-    [':.?RG','移项并将两边同乘 −1'],
-    ['J)[E,,3Nkt','移项并将两边同除以 −2'],
-    ['R#Cr(($xZWkTBM','移项并将两边同除以 2'],
+    ['!~!\':.?RG','移项并将两边同乘 −1'],
+    ['!~!,J)[E,,3Nkt','移项并将两边同除以 −2'],
+    ['!~!0R#Cr(($xZWkTBM','移项并将两边同除以 2'],
   ]) {
     const game=seeds.decode(seed);
     const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
@@ -230,7 +230,7 @@ test('推导链按实际展示的目标项系数说明移项与除法',()=>{
 
 
 test('合并极值已经写成等式时直接把原式标为结论',()=>{
-  const game=seeds.decode('B4HRr?p');
+  const game=seeds.decode('!~!)B4HRr?p');
   const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
   const rows=renderMove(game,move,[],'chain');
   const matching=rows.filter(row=>row.formula.replaceAll(' ','')==='A3+C3:C5=0');
@@ -243,7 +243,7 @@ test('合并极值已经写成等式时直接把原式标为结论',()=>{
 
 
 test('线索式计算公共格时取整组交集，并逐步沿交集传递',()=>{
-  const game=seeds.decode('J)[E,,3Nkt');
+  const game=seeds.decode('!~!,J)[E,,3Nkt');
   const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
   const clues=move.shortest.rows.map(({vs})=>vs);
   assert.ok(!clues[0].some(cell=>clues.every(area=>area.includes(cell))));
@@ -261,7 +261,7 @@ test('线索式计算公共格时取整组交集，并逐步沿交集传递',()=
 
 
 test('减法只引用实际参与运算的完整线索邻域',()=>{
-  const game=seeds.decode(':ORN*');
+  const game=seeds.decode('!~!\':ORN*');
   const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
   const rows=renderMove(game,move,[],'chain');
   const difference=rows.find(row=>row.formula==='A3:B3=A2 − A1=2 − 1=1');
@@ -291,7 +291,7 @@ test('核心反证在原式和比较式都已转正时直接引用原式',()=>{
 
 
 test('核心整理原式直接得出结论时只列一次，并保留来源和答案高亮',()=>{
-  const game=seeds.decode(':*X2Y');
+  const game=seeds.decode('!~!\':*X2Y');
   const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
   const matches=renderMove(game,move,[],'core').filter(row=>row.formula.replace(/\s/g,'')==='C3=0');
   assert.equal(matches.length,1);
@@ -305,7 +305,7 @@ test('核心整理原式直接得出结论时只列一次，并保留来源和�
 
 
 test('转正的合并等式直接标为有雷结论时仍按正系数高亮',()=>{
-  const game=seeds.decode(':Q96o');
+  const game=seeds.decode('!~!\':Q96o');
   const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
   const matches=renderMove(game,move,[],'core').filter(row=>row.formula==='B3 = 1');
   assert.equal(matches.length,1);
@@ -344,7 +344,7 @@ test('最短结论持续使用圆圈式号和分行连等式，整行悬停取�
 
 
 test('真实种子的核心推导将同系数的结论格一起移项',()=>{
-  const game=seeds.decode('Bjjh`=e');
+  const game=seeds.decode('!~!)Bjjh`=e');
   const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
   const targets=new WeakMap(), previews=new WeakMap();
   const rendered=renderSteps(game,move,targets,previews,[],'core').children;
@@ -361,7 +361,7 @@ test('真实种子的核心推导将同系数的结论格一起移项',()=>{
 
 
 test('核心直接从单项线索读出结论并保留答案格高亮',()=>{
-  const game=seeds.decode('6!7');
+  const game=seeds.decode('!~!%6!7');
   const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
   const [clue,conclusion]=renderMove(game,move,[],'core');
   assert.equal(clue.formula,'A1 = 1');
@@ -391,7 +391,7 @@ test('推导链展示区域式、相依步骤及结论，区域标签可联动�
 
 
 test('推导链整行保留完整正项与重叠的减项，公式项仍可单独高亮',()=>{
-  const game=seeds.decode('Bjjh`=e');
+  const game=seeds.decode('!~!)Bjjh`=e');
   const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
   const targets=new WeakMap(), previews=new WeakMap();
   const rendered=renderSteps(game,move,targets,previews,[],'chain').children;
@@ -474,9 +474,9 @@ test('共享区回代把两个方向的雷数差分别代入原方程',()=>{
 
 test('共享域和合并必雷等式的正项使用正系数高亮',()=>{
   for(const [seed,formula,cells] of [
-    ['>&;a6&r','B3 = 1',[9]],
-    [':.?RG','B4:C4 = 2',[13,14]],
-    ['J/N/_[4n&o','B3:B4 + E6 = 3',[13,19,34]],
+    ['!~!)>&;a6&r','B3 = 1',[9]],
+    ['!~!\':.?RG','B4:C4 = 2',[13,14]],
+    ['!~!,J/N/_[4n&o','B3:B4 + E6 = 3',[13,19,34]],
   ]) {
     const game=seeds.decode(seed);
     const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);

@@ -2,6 +2,8 @@ schema_version: '1.0'
 purpose: 约束层的各部分，按依赖顺序由 engine/constraints.js 组装
 contents_summary: 约束行 → 区域传递 → 合并树传递 → 分量分类 → 精确分类，选区总雷数建立在约束行之上。
 files:
+- name: components.js
+  purpose: 宽边界线索分成几片时逐片精确分类并按内容缓存，总雷数不限制任一片时合成全盘结论
 - name: rows.js
   purpose: 把公开局面写成线索与总雷数的约束行，提供等价格分组、单步传播与已知格化简
 - name: search.js
@@ -10,5 +12,3 @@ files:
   purpose: 沿边界顺序传递各区域的雷数分布，求精确计数与可能的总雷数
 - name: tree.js
   purpose: 按线索合并树传递各子树的雷数分布，结果与区域传递相同，活跃线索只随树宽增长
-- name: components.js
-  purpose: 宽边界线索分成几片时逐片精确分类并按内容缓存，总雷数不限制任一片时合成全盘结论

@@ -184,7 +184,7 @@ test('普通与网络档按会话抽取的目标线索数比较候选，未抽�
 
 test('认证报告记录单步推导牵涉的多集合数',()=>{
   // 用户反馈的 20×20 棋局含 8 组恰好三条数字共同覆盖的区域。
-  const {board,visible,flags}=positionSeeds.decode("_%/U:wf8?bk(%}h@X3dTT?4R)[/62v{mRSsDs6Y>t]ww(xlFhzBE@6Eqw>8MT|p/I,aKK/iW2P!?+z'A=wTw=Rnr/hsoItHE;");
+  const {board,visible,flags}=positionSeeds.decode("!~!U$_%/U:wf8?bk(%}h@X3dTT?4R)[/62v{mRSsDs6Y>t]ww(xlFhzBE@6Eqw>8MT|p/I,aKK/iW2P!?+z'A=wTw=Rnr/hsoItHE;");
   const report=engine.verifyPlayable(board,board,{visible,marks:flags,flags,opening:true});
   assert.equal(report.status,'passed');
   assert.ok(Number.isInteger(report.multiSets) && report.multiSets>=1);

@@ -240,7 +240,7 @@ test('once the peak target is met, higher multi-clue density wins even with a lo
 
 
 test('default generation uses staged clues and does not accept an inflated ten-clue replay', () => {
-  const {board}=positionSeeds.decode('Bw#/*+l');
+  const {board}=positionSeeds.decode('!~!)Bw#/*+l');
   const replay=engine.verify(board,board,{certify:true,trace:true});
   assert.equal(replay.status,'passed');
   assert.deepEqual(replay.trace.map(m=>m.sources.length),[3,4,1,1,1,1,1,1,1,1,1]);

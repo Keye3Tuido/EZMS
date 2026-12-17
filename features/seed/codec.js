@@ -34,8 +34,28 @@ function makePositionSeeds(adj) {
       visible,flags,notes:readNotes(red,visible)};
   }
 
+  function readHidden(board,flags,entries) {
+    if(!Array.isArray(entries) || entries.length>board.w*board.h) fail();
+    const hidden=new Set(), flagSet=new Set(flags);
+    let previous=-1;
+    for(const i of entries) {
+      if(!Number.isSafeInteger(i) || i<0 || i>=board.w*board.h || i<=previous || board.bombs[i] || flagSet.has(i)) fail();
+      hidden.add(i);
+      previous=i;
+    }
+    return hidden;
+  }
+
   function pack({board,visible,flags,notes,manual}) {
-    const flagSet=flags instanceof Set?flags:new Set(flags??[]);
+    if(!dimensionsOk(board.w,board.h) || !Array.isArray(board.bombs) || board.bombs.length!==board.w*board.h ||
+      !Array.isArray(visible) || visible.length!==board.w*board.h ||
+      visible.some(v=>!Number.isInteger(v) || v< -1 || v>8)) fail();
+    if(flags!==undefined && !(flags instanceof Set) && !Array.isArray(flags)) fail();
+    const flagSet=new Set();
+    for(const i of flags??[]) {
+      if(!Number.isSafeInteger(i) || i<0 || i>=visible.length || visible[i]>=0 || flagSet.has(i)) fail();
+      flagSet.add(i);
+    }
     const red=new Map(notes?.layers?.red??notes?.[0]??[]);
     for(const [i,kind] of manual?.marked??[]) red.set(i,{symbol:kind==='mine'?'x':'s',level:0});
     return [board.w,board.h,board.bombs.map((mine,i)=>Number(mine)+2*Number(visible[i]>=0)+4*Number(flagSet.has(i))).join(''),
@@ -46,15 +66,16 @@ function makePositionSeeds(adj) {
     if(!dimensionsOk(w,h)) fail();
     if(digits===undefined) digits='.'.repeat(w*h);
     if(!Number.isInteger(mines) || mines<0 || mines>w*h ||
-      typeof digits!=='string' || digits.length!==w*h || !/^[.0-8]+$/.test(digits) || !Array.isArray(flagCells)) fail();
-    const visible=Array.from(digits,c=>c==='.'?-1:Number(c));
+      typeof digits!=='string' || digits.length!==w*h || !/^[.?0-8]+$/.test(digits) || !Array.isArray(flagCells)) fail();
+    const visible=Array.from(digits,c=>c==='.'?-1:c==='?'?0:Number(c));
+    const hidden=new Set(Array.from(digits).flatMap((c,i)=>c==='?'?[i]:[]));
     const bits=Array(w*h).fill('0');
     for(const i of flagCells) {
       if(!Number.isInteger(i) || i<0 || i>=w*h || visible[i]!==-1 || bits[i]!=='0') fail();
       bits[i]='4';
     }
     const {board,flags}=unpack([w,h,bits.join('')]);
-    return {board:{...board,mines,opening:visible.flatMap((v,i)=>v>=0?[i]:[])},visible,flags,notes:readNotes(red,visible),numbers:true};
+    return {board:{...board,mines,opening:visible.flatMap((v,i)=>v>=0?[i]:[]),...(hidden.size?{hidden}:{})},visible,flags,notes:readNotes(red,visible),numbers:true};
   }
 
   function encodeBigInt(value) {
@@ -237,7 +258,7 @@ function makePositionSeeds(adj) {
 
   function encodeCompact(position) {
     const numeric=!!position.numbers, packed=pack(position), [w,h,,red]=packed;
-    const canonical=numeric?numbers(w,h,position.board.mines,position.visible.map(v=>v<0?'.':v).join(''),
+    const canonical=numeric?numbers(w,h,position.board.mines,position.visible.map((v,i)=>v<0?'.':position.board.hidden?.has(i)?'?':v).join(''),
       [...(position.flags??[])],red):unpack(packed);
     const {board,visible,flags}=canonical, n=board.w*board.h, flagSet=new Set(flags);
     const hasFlags=flags.length>0;
@@ -283,10 +304,39 @@ function makePositionSeeds(adj) {
       if(!dimensionsOk(w,h)) fail();
       return unpack([w,h,cells??'0'.repeat(w*h)]);
     },
-    encode(position) { return encodeCompact(position); },
+    // !~! 是当前 Base92 格式标识；长度头隔开局面与二进制问号掩码，无 JSON 外壳。
+    encode(position) {
+      const {board,flags}=position;
+      if(board.hidden!==undefined && !(board.hidden instanceof Set)) fail();
+      const compact=encodeCompact(position);
+      const hidden=[...(board.hidden??[])].sort((a,b)=>a-b);
+      readHidden(board,flags??[],hidden);
+      const mask=new Uint8Array(board.w*board.h);
+      for(const v of hidden) mask[v]=1;
+      return '!~!'+encodeHeader(compact.length)+compact+encodeCells(mask,2);
+    },
     decode(text) {
       if(typeof text!=='string') return fail();
-      try {return decodeCompact(text.trim());}
+      try {
+        text=text.trim();
+        if(!text.startsWith('!~!')) fail();
+        let length=0, unit=1, offset=3;
+        for(;;unit*=varBase) {
+          const digit=digitOf.get(text[offset++]);
+          if(digit===undefined || !Number.isSafeInteger(unit)) fail();
+          length+=unit*(digit%varBase);
+          if(!Number.isSafeInteger(length) || length>text.length) fail();
+          if(digit<varBase) {if(unit>1 && digit===0) fail();break;}
+        }
+        if(!length || offset+length>text.length) fail();
+        const position=decodeCompact(text.slice(offset,offset+length));
+        const n=position.board.w*position.board.h;
+        const mask=decodeCells(text.slice(offset+length),2,n);
+        const hidden=readHidden(position.board,position.flags,Array.from(mask).flatMap((x,i)=>x?[i]:[]));
+        if(hidden.size) position.board.hidden=hidden;
+        if(position.numbers) for(const i of hidden) if(position.visible[i]>=0) position.visible[i]=0;
+        return position;
+      }
       catch {return fail();}
     }
   };

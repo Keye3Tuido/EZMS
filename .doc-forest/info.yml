@@ -29,6 +29,7 @@ files:
 - name: index.html
   purpose: 离线游戏入口，声明各功能脚本及其界面插槽，保留页面公共结构
 directories:
+- name: .claude
 - name: .cleararch
 - name: .github
   recurse: false

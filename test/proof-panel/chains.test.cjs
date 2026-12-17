@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const {engine,format,seeds,renderSteps,render,renderMove}=require('./helpers.cjs');
 
 test('推导链中间的共享域定值和自然界按正系数高亮',()=>{
-  const game=seeds.decode(':=t?[');
+  const game=seeds.decode('!~!\':=t?[');
   let primary;
   const {move}=engine.shortestHint(game.board,game.visible,[],game.flags,{onVerified:result=>primary=result.move});
   for(const [stage,formula,cells] of [[primary,'B3:C3 = 1',[9,10]],[move,'0 ≤ D4 ≤ 1',[15]]]) {
@@ -17,10 +17,10 @@ test('推导链中间的共享域定值和自然界按正系数高亮',()=>{
 
 test('推导链代入步骤按当前公式的剩余项或结论区域高亮',()=>{
   const cases=[
-    [':.?RG',[
+    ['!~!\':.?RG',[
       ['A1:C1 + A2 + D1≤−A1:C1',[],['A1','C1']],
     ]],
-    ['J)[E,,3Nkt',[
+    ['!~!,J)[E,,3Nkt',[
       ['C2≤1/2 × (1−(A1:C1 + F5:F6 + B2 + D3))',[],['A1','B2','C1','D3','F5','F6']],
       ['C2≤⌊1/2 × (1 − 0)⌋=0',['C2'],[]],
     ]],
@@ -104,7 +104,7 @@ test('推导链从公开等式取整数界再回代，核心仍可展示分类�
 
 
 test('真实种子从公开分数等式取整，闭合区域界并回代到 C1',()=>{
-  const game=seeds.decode(':*X2Y');
+  const game=seeds.decode('!~!\':*X2Y');
   const {move}=engine.shortestHint(game.board,game.visible,[],game.flags,{confirmed:[[10,'safe']]});
   const previews=new WeakMap(), targets=new WeakMap();
   const rendered=renderSteps(game,move,targets,previews,[],'chain').children;
@@ -172,7 +172,7 @@ test('公开线索组合不在核心证书里时仍能正向回代',()=>{
 
 
 test('已定雷数的等式直接作为结论，保留依据和答案高亮',()=>{
-  const game=seeds.decode('J:eVyiz!}');
+  const game=seeds.decode('!~!+J:eVyiz!}');
   const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
   const previews=new WeakMap();
   const rendered=renderSteps(game,move,new WeakMap(),previews,[],'chain').children;
@@ -260,7 +260,7 @@ test('共享区已有精确加权等式时只展示一次，并直接引用它�
 
 
 test('a circled clue focuses the number cell and previews its unknown neighbors', () => {
-  const game=seeds.decode('J:eVyiz!}'), {board,visible,flags}=game;
+  const game=seeds.decode('!~!+J:eVyiz!}'), {board,visible,flags}=game;
   const {move}=engine.hint(board,visible,new Set(),new Set(flags),{opening:true});
   const proofTargets=new WeakMap(), proofRows=new WeakMap();
   let focused;
@@ -281,7 +281,7 @@ test('a circled clue focuses the number cell and previews its unknown neighbors'
 
 
 test('nine clue regions cancel in one equality after confirming C1:C3', () => {
-  const seed='J:eVyiz!}';
+  const seed='!~!+J:eVyiz!}';
   const first=render(seed).move;
   assert.deepEqual(first.safe,[2,8,14]);
   const confirmed=first.safe.map(v=>[v,'safe']);
@@ -329,7 +329,7 @@ test('nine clue regions cancel in one equality after confirming C1:C3', () => {
 
 
 test('equivalent weighted targets share one isolation formula and one region preview', () => {
-  const {move,rows}=render('J:eVyiz!}');
+  const {move,rows}=render('!~!+J:eVyiz!}');
   assert.deepEqual(move.safe,[2,8,14]);
   const conclusion=rows.at(-1);
   assert.deepEqual(rows.filter(row=>row.safe||row.mine),[conclusion]);
@@ -373,7 +373,7 @@ test('常规推导对同系数的多个独立区域只移项一次',()=>{
 
 
 test('a clue that subtracts a confirmed mine shows the original count and the subtraction', () => {
-  const {rows}=render('J:eVyiz!}',[[2,'safe'],[8,'safe'],[14,'safe'],[19,'mine']]);
+  const {rows}=render('!~!+J:eVyiz!}',[[2,'safe'],[8,'safe'],[14,'safe'],[19,'mine']]);
   const clue=rows.find(row=>row.formula.startsWith('A4='));
   assert.equal(clue.formula,'A4= 2');
   assert.equal(clue.note,'3 − 1（扣除已知雷）');
@@ -383,7 +383,7 @@ test('a clue that subtracts a confirmed mine shows the original count and the su
 
 
 test('one mixed equality replaces a separate rounding proof of the same cells', () => {
-  const {move,rows}=render('>&;a6&r');
+  const {move,rows}=render('!~!)>&;a6&r');
   assert.deepEqual(move.safe,[12,16,17,18]);
   assert.deepEqual(move.mines,[0]);
   assert.deepEqual(move.proofs.map(p=>p.kind),['linear']);
@@ -399,7 +399,7 @@ test('one mixed equality replaces a separate rounding proof of the same cells', 
 
 
 test('a weighted conclusion previews only the signed terms on its second line', () => {
-  const {rows}=render("C('JKn6a1FFf31{");
+  const {rows}=render("!~!1C('JKn6a1FFf31{");
   const [original,isolated]=rows.slice(-2);
   assert.match(original.formula,/2·E2/);
   assert.deepEqual([original.safe,original.mine],[false,false]);
@@ -419,7 +419,7 @@ test('a weighted conclusion previews only the signed terms on its second line', 
 
 
 test('a shared bound and separate formulas survive when each conclusion adds cells', () => {
-  const {move,rows}=render(':P^qQ');
+  const {move,rows}=render('!~!\':P^qQ');
   assert.deepEqual(move.safe,[10,15]);
   assert.deepEqual(move.mines,[2]);
   const safe=rows.find(row=>row.safe), mine=rows.find(row=>row.mine);
@@ -435,7 +435,7 @@ test('a shared bound and separate formulas survive when each conclusion adds cel
 
 
 test('rounding remains visible when it proves a new cell', () => {
-  const {move,rows}=render(':-F6n');
+  const {move,rows}=render('!~!\':-F6n');
   assert.deepEqual(move.safe,[0,8]);
   assert.deepEqual(move.mines,[14]);
   assert.ok(rows.some(row=>row.note.includes('÷ 2')));

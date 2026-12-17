@@ -6,7 +6,7 @@ test("浏览器实测（9/12）：draft-restore",{skip,timeout:150000},t=>withBr
 
   await t.test('切回同一局面后恢复未完成推导并隔离过期结果',async()=>{
     for(const verifiedPrimary of [false,true]) {
-      await loadGame(':%6Y%',undefined,()=>page(`(() => {
+      await loadGame('!~!\':%6Y%',undefined,()=>page(`(() => {
         const send=Worker.prototype.postMessage;
         window.afterSwitch=false;
         Worker.prototype.postMessage=function(data,...rest) {
@@ -271,7 +271,7 @@ test("浏览器实测（9/12）：draft-restore",{skip,timeout:150000},t=>withBr
 
 
   await t.test('标雷切换等待数字草稿验证，矛盾确认前保留原草稿',async()=>{
-    const seed='S#2!!o###6$3$F$W%V%h%{';
+    const seed='!~!8S#2!!o###6$3$F$W%V%h%{';
     await loadGame();
     await click('editMode');
     await page(`window.draftTest={Worker:window.Worker,confirm:window.confirm,prompts:0};

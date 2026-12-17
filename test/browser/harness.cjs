@@ -103,7 +103,7 @@ async function withBrowser(t,body) {
           petals.every(petal=>petal.offsetWidth>=44 && petal.scrollWidth<=petal.clientWidth);
       })()`),`${label} 圆弧未就位、标签被裁剪或按钮被遮挡`);
     }
-    const loadGame=async(seed="C('JKn6a1FFf31{",resize=()=>size(960,720),beforeImport)=>{
+    const loadGame=async(seed="!~!1C('JKn6a1FFf31{",resize=()=>size(960,720),beforeImport)=>{
       await resize();
       await send('Page.navigate',{url:pathToFileURL(join(__dirname,'..','..','index.html')).href});
       await until(()=>page("document.readyState==='complete' && typeof document.getElementById('importPosition')?.onclick==='function'"),'游戏未启动');

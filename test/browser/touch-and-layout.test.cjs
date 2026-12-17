@@ -79,7 +79,7 @@ test("浏览器实测（1/12）：touch-and-layout",{skip,timeout:150000},t=>wit
   });
 
   await t.test('四个蓝笔共用符号，用加减号切层并按原层级撤销和恢复',async()=>{
-    await loadGame('>#ii',()=>size(390,780));
+    await loadGame('!~!&>#ii',()=>size(390,780));
     await page(`window.pen=s=>q('markFlower').querySelector('[data-ink="'+s+'"]');
       window.notesCell=i=>q('board').querySelector('[data-cell="'+i+'"]');
       window.glyph=e=>e.querySelector('.ink-glyph')?.innerHTML??null;

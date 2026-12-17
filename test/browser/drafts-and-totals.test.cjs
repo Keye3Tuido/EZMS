@@ -73,7 +73,7 @@ test("浏览器实测（8/12）：drafts-and-totals",{skip,timeout:150000},t=>wi
 
 
   await t.test('大幅数字草稿在可无猜的总雷数下通过验证并可载入游戏',async()=>{
-    const seed='n&>U-!%}*J+.+@,!,w-?.O.s/@/f0-0A0S0f0v1=1a242Y3j405!5b5t6V;+?V@:@LA.B&BKC[D!DLDrE9EME`ErF%FIFmG@GfHvI<J.JnK#KcP7TcUFUXV:W2WWXhY.YXY~~ZEZYZlZ~~[1[U[y]L]r_%_H`:`za/aofDkZ';
+    const seed='!~!o%n&>U-!%}*J+.+@,!,w-?.O.s/@/f0-0A0S0f0v1=1a242Y3j405!5b5t6V;+?V@:@LA.B&BKC[D!DLDrE9EME`ErF%FIFmG@GfHvI<J.JnK#KcP7TcUFUXV:W2WWXhY.YXY~~ZEZYZlZ~~[1[U[y]L]r_%_H`:`za/aofDkZ';
     await loadGame();
     await click('editMode');
     await page(`q('importPosition').click();q('positionSeedText').value=${JSON.stringify(seed)};q('confirmImport').click()`);
@@ -367,7 +367,7 @@ test("浏览器实测（8/12）：drafts-and-totals",{skip,timeout:150000},t=>wi
 
 
   await t.test('回到游戏后恢复后台最少线索核验，即使开局检查尚未完成',async()=>{
-    await loadGame(':%6Y%',undefined,()=>page(`(() => {
+    await loadGame('!~!\':%6Y%',undefined,()=>page(`(() => {
       const send=Worker.prototype.postMessage;
       window.inspections=[];
       window.minimumAttempts=0;
@@ -408,7 +408,7 @@ test("浏览器实测（8/12）：drafts-and-totals",{skip,timeout:150000},t=>wi
 
 
   await t.test('切回同一局面后先显示已核验的推导',async()=>{
-    await loadGame(':%6Y%',undefined,()=>page(`(() => {
+    await loadGame('!~!\':%6Y%',undefined,()=>page(`(() => {
       const send=Worker.prototype.postMessage;
       window.holdProofJobs=false;
       window.requestsAfterReturn=[];

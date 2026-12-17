@@ -185,7 +185,7 @@ function makeInferenceVerify(deps) {
     const side=Math.min(board.w??p.w,board.h??p.h);
     if(measureDifficulty && side>=16 && side<=30) {
       let zero=0;
-      for(let v=0;v<board.bombs.length;v++) zero+=Number(!board.bombs[v] && board.clues[v]===0 && !board.hidden?.has(v));
+      for(let v=0;v<board.bombs.length;v++) zero+=Number(!board.bombs[v] && board.clues[v]===0);
       report.zeroShare=zero/board.bombs.length;
     }
     let opened=visible.filter(v=>v>=0).length;
@@ -270,7 +270,7 @@ function makeInferenceVerify(deps) {
         }
         report.openingMinimum=m.openingMinimum??m.sources.length<=2;
         // 开局整个公开局面是否为二部结构（网络档要求），记在第一步的事实上。
-        if(options.certify && !options.visible) openingBipartite=bipartiteSources(visible.flatMap((c,v)=>c>=0?[v]:[]),visible,used,ns);
+        if(options.certify && !options.visible) openingBipartite=bipartiteSources(visible.flatMap((c,v)=>c>=0 && !board.hidden?.has(v)?[v]:[]),visible,used,ns);
         if(options.points && m.level>=2) openingPoint=checkpoint([...constraints(p,visible,marks,ns).frontier]);
       }
       const safe=m.safe??(m.value?[]:m.vs), mines=m.mines??(m.value?m.vs:[]);

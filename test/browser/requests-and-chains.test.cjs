@@ -29,7 +29,7 @@ test("浏览器实测（2/12）：requests-and-chains",{skip,timeout:150000},t=>
   });
 
   await t.test('自动求解接手当前已验证的推导时保留公式、焦点和高亮',async()=>{
-    await loadGame(':%6Y%');
+    await loadGame('!~!\':%6Y%');
     await page("q('reasonMenu').click();q('hint').click()");
     await until(()=>page(`q('proof').querySelector('.proof-caption')?.textContent.includes('已验证') &&
       !!q('proof').querySelector('.proof-top .targets.mine')`),'未显示完整的已验证推导');
@@ -83,7 +83,7 @@ test("浏览器实测（2/12）：requests-and-chains",{skip,timeout:150000},t=>
 
 
   await t.test('总雷数高亮留出文字边距且页头不抖动',async()=>{
-    await loadGame('J:eVyiz!}');
+    await loadGame('!~!+J:eVyiz!}');
     const geometry=`JSON.stringify(['totalMines','board','restart'].map(id=>{
       const {offsetLeft,offsetTop,offsetWidth,offsetHeight}=q(id);
       return [offsetLeft,offsetTop,offsetWidth,offsetHeight];
@@ -122,7 +122,7 @@ test("浏览器实测（2/12）：requests-and-chains",{skip,timeout:150000},t=>
 
 
   await t.test('F\'!.; 的选区和推导共用矩形减法，推导只高亮等价安全格',async()=>{
-    await loadGame("F'!.;");
+    await loadGame("!~!'F'!.;");
     const expected=Array.from({length:30},(_,cell)=>cell)
       .filter(cell=>![6,7,8,11,12,13,16,17,18].includes(cell));
     await page(`q('selectionMenu').click();q('selectionAdd').click();
@@ -144,7 +144,7 @@ test("浏览器实测（2/12）：requests-and-chains",{skip,timeout:150000},t=>
 
 
   await t.test('关闭推导后同一局面的候选和核验任务可以复用',async()=>{
-    await loadGame(':%6Y%');
+    await loadGame('!~!\':%6Y%');
     await page(`(() => {
       window.proofJobs=0;window.finishProof=[];
       const send=Worker.prototype.postMessage;
@@ -179,7 +179,7 @@ test("浏览器实测（2/12）：requests-and-chains",{skip,timeout:150000},t=>
 
 
   await t.test('补齐失败后重试期间反复开关仍显示已验证证明',async()=>{
-    await loadGame(':%6Y%');
+    await loadGame('!~!\':%6Y%');
     await page(`(() => {
       const send=Worker.prototype.postMessage;
       window.retryJobs=0;
@@ -211,7 +211,7 @@ test("浏览器实测（2/12）：requests-and-chains",{skip,timeout:150000},t=>
 
 
   await t.test('生成失败后保留原棋盘及其后台核验',async()=>{
-    await loadGame(':JY=N');
+    await loadGame('!~!\':JY=N');
     await page(`(() => {
       const send=Worker.prototype.postMessage, terminate=Worker.prototype.terminate;
       Worker.prototype.terminate=function() {
@@ -242,7 +242,7 @@ test("浏览器实测（2/12）：requests-and-chains",{skip,timeout:150000},t=>
 
   await t.test('求解一步在打开、关闭或未打开面板时都确认同一批格子',async()=>{
     for(const mode of ['open','closed','unopened']) {
-      await loadGame(':JY=N');
+      await loadGame('!~!\':JY=N');
       await page("q('reasonMenu').click()");
       if(mode!=='unopened') {
         await page("q('hint').click()");
@@ -261,7 +261,7 @@ test("浏览器实测（2/12）：requests-and-chains",{skip,timeout:150000},t=>
 
   await t.test('关窗后仍应用同一盘面最后展示的候选，即使后台已补齐',async()=>{
     for(const close of [false,true]) {
-      await loadGame(':%6Y%',undefined,()=>page(`(() => {
+      await loadGame('!~!\':%6Y%',undefined,()=>page(`(() => {
         const send=Worker.prototype.postMessage;
         Worker.prototype.postMessage=function(data,...rest) {
           if(data.kind==='hint' && data.preview) return;
@@ -297,7 +297,7 @@ test("浏览器实测（2/12）：requests-and-chains",{skip,timeout:150000},t=>
 
 
   await t.test('求解一步等待期间可直接应用新展示的候选',async()=>{
-    await loadGame(':%6Y%',undefined,()=>page(`(() => {
+    await loadGame('!~!\':%6Y%',undefined,()=>page(`(() => {
       const send=Worker.prototype.postMessage;
       Worker.prototype.postMessage=function(data,...rest) {
         const receive=this.onmessage;
@@ -330,7 +330,7 @@ test("浏览器实测（2/12）：requests-and-chains",{skip,timeout:150000},t=>
 
 
   await t.test('推导链在独立后台计算，等待时可继续查看核心证明和操作棋盘',async()=>{
-    await loadGame(':%6Y%');
+    await loadGame('!~!\':%6Y%');
     await page("q('reasonMenu').click();q('hint').click()");
     await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('已验证') && !q('proofProgress').textContent"),'最终证明未就绪');
     await page(`(() => {
@@ -374,7 +374,7 @@ test("浏览器实测（2/12）：requests-and-chains",{skip,timeout:150000},t=>
 
 
   await t.test('推导链线程无响应时自动恢复，迟到结果无效',async()=>{
-    await loadGame(':%6Y%');
+    await loadGame('!~!\':%6Y%');
     await page("q('reasonMenu').click();q('hint').click()");
     await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('已验证') && !q('proofProgress').textContent"),
       '最终证明未就绪');
@@ -405,7 +405,7 @@ test("浏览器实测（2/12）：requests-and-chains",{skip,timeout:150000},t=>
     const title=failures===1 ? '后台和本地都失败后自动重试共享域推导链' :
       '推导链持续失败时保留证明，重开后恢复';
     await t.test(title,async()=>{
-      await loadGame(':%6Y%');
+      await loadGame('!~!\':%6Y%');
       await page("q('reasonMenu').click();q('hint').click()");
       await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('已验证') && !q('proofProgress').textContent"),
         '最终证明未就绪');
@@ -453,7 +453,7 @@ test("浏览器实测（2/12）：requests-and-chains",{skip,timeout:150000},t=>
 
 
   await t.test('共享域传递未覆盖结论时仍显示有依据的线索式推导',async()=>{
-    await loadGame('B^,8zg&');
+    await loadGame('!~!)B^,8zg&');
     await page("q('reasonMenu').click();q('hint').click()");
     await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('已验证') && !q('proofProgress').textContent"),
       '最终证明未就绪');

@@ -14,6 +14,10 @@ files:
   depends_on:
   - target: scripts/check-architecture.cjs
     reason: 复用行数与依赖方向检查
+- name: editor-question-seeds.test.cjs
+  purpose: 问号种子保存、格式拒绝与载入游戏安全性
+- name: editor-question-tools.test.cjs
+  purpose: 编辑器问号工具、数字恢复与调整尺寸
 - name: game-feedback.test.cjs
   purpose: 核验音效默认状态、首次交互、静音偏好和快速连画调度
   depends_on:

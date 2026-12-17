@@ -5,7 +5,7 @@ const {skip,withBrowser,until}=require('./harness.cjs');
 test("浏览器实测（3/12）：chain-switching",{skip,timeout:150000},t=>withBrowser(t,async({t,send,page,size,click,waitForHits,loadGame,touch,tap})=>{
 
   await t.test('核心和推导链实时切换并保留正在验证的求解步骤',async()=>{
-    await loadGame(':%6Y%');
+    await loadGame('!~!\':%6Y%');
     await page(`(() => {
       const send=Worker.prototype.postMessage;
       window.proofJobs=0;
@@ -66,7 +66,7 @@ test("浏览器实测（3/12）：chain-switching",{skip,timeout:150000},t=>with
 
 
   await t.test('推导链在实盘中从公开式取整，保留结论与公式区域高亮',async()=>{
-    await loadGame('J:eVyiz!}');
+    await loadGame('!~!+J:eVyiz!}');
     await page("q('reasonMenu').click();q('hint').click()");
     await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短')"),'最短推导未就绪');
     const targets="[...q('proof').querySelectorAll('.proof-top .proof-cell')].map(chip=>chip.textContent)";
@@ -102,7 +102,7 @@ test("浏览器实测（3/12）：chain-switching",{skip,timeout:150000},t=>with
 
 
   await t.test('推导链重叠的黄色区域显示在完整的紫色轮廓内',async()=>{
-    await loadGame('Bjjh`=e');
+    await loadGame('!~!)Bjjh`=e');
     await page("q('reasonMenu').click();q('hint').click();q('proofChain').click()");
     await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('共享域推导链')"),'最短推导未就绪');
     const preview=await page(`(() => {
@@ -130,7 +130,7 @@ test("浏览器实测（3/12）：chain-switching",{skip,timeout:150000},t=>with
 
 
   await t.test('共享区回代保留数值代入，同到满格的区域只显示一条结论',async()=>{
-    await loadGame('G%)&7c0[T@4r&');
+    await loadGame('!~!/G%)&7c0[T@4r&');
     await page("q('reasonMenu').click();q('hint').click();q('proofChain').click()");
     await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('共享域推导链')"),'最短推导未就绪');
     const arithmetic=await page(`(() => {
@@ -164,7 +164,7 @@ test("浏览器实测（3/12）：chain-switching",{skip,timeout:150000},t=>with
 
 
   await t.test('不同系数的三个必雷格在核心和推导链中共用一条结论',async()=>{
-    await loadGame(':=t?[');
+    await loadGame('!~!\':=t?[');
     await page("q('reasonMenu').click();q('hint').click()");
     await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('最短结论')"),'核心未就绪');
     const inspect=()=>page(`(() => {
@@ -185,7 +185,7 @@ test("浏览器实测（3/12）：chain-switching",{skip,timeout:150000},t=>with
 
 
   await t.test('实盘按所用共享域逐步回代，同一等式只显示一次，核心输出一致',async()=>{
-    await loadGame(':9NN!');
+    await loadGame('!~!\':9NN!');
     await page("q('reasonMenu').click();q('hint').click()");
     await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('已验证') && !q('proofProgress').textContent"),'核心未就绪');
     const core=()=>page(`(() => ({caption:q('proof').querySelector('.proof-caption').textContent,
@@ -208,7 +208,7 @@ test("浏览器实测（3/12）：chain-switching",{skip,timeout:150000},t=>with
 
 
   await t.test('两条线索相减直接定格时只显示一条结论',async()=>{
-    await loadGame('B^,8zg&');
+    await loadGame('!~!)B^,8zg&');
     await page("q('reasonMenu').click();q('hint').click();q('proofChain').click()");
     await until(()=>page("q('proof').querySelector('.proof-caption')?.textContent.includes('共享域推导链')"),'推导链未就绪');
     const rows=await page(`Array.from(q('proof').querySelectorAll('.proof-steps .proof-line'), row=>({
@@ -219,7 +219,7 @@ test("浏览器实测（3/12）：chain-switching",{skip,timeout:150000},t=>with
 
 
   await t.test('长推导的首行、中间行和末行都能看到完整的圆圈序号',async()=>{
-    await loadGame("_%#/Xd/P8EPzjr&w'P8UtMAo9Fo=(Xs[`zKC~~g[9_gHEPtWphH/_$Xb|=X9xhZ/P//I,o:i7J)MO)ofQV1iwkj(-ev4f;CAq&J@e");
+    await loadGame("!~!Y$_%#/Xd/P8EPzjr&w'P8UtMAo9Fo=(Xs[`zKC~~g[9_gHEPtWphH/_$Xb|=X9xhZ/P//I,o:i7J)MO)ofQV1iwkj(-ev4f;CAq&J@e");
     await page("q('reasonMenu').click();q('hint').click()");
     for(const mode of ['core','chain']) {
       if(mode==='chain') await page("q('proofChain').click()");
@@ -257,7 +257,7 @@ test("浏览器实测（3/12）：chain-switching",{skip,timeout:150000},t=>with
 
   await t.test('直接差式在同组结论补齐前后与求解一步确认相同的格子',async()=>{
     for(const phase of ['before','pending','after','core']) {
-      await loadGame('B<PHKp1',undefined,()=>page(`(() => {
+      await loadGame('!~!)B<PHKp1',undefined,()=>page(`(() => {
         const send=Worker.prototype.postMessage;
         Worker.prototype.postMessage=function(data,...rest) {
           if(data.kind==='shortest') {
@@ -356,7 +356,7 @@ test("浏览器实测（3/12）：chain-switching",{skip,timeout:150000},t=>with
     {target:'整理式中的 B4:C4',operand:'B4:C4',cells:[16,17]},
     {target:'整理式中的 B1:D1',operand:'B1:D1',cells:[1,3]},
   ]) await t.test(`线索式合并为共享域差式后保留${target}的固定高亮`,async()=>{
-    await loadGame('B<PHKp1',undefined,()=>page(`(() => {
+    await loadGame('!~!)B<PHKp1',undefined,()=>page(`(() => {
       const send=Worker.prototype.postMessage;
       let firstChain=true;
       Worker.prototype.postMessage=function(data,...rest) {

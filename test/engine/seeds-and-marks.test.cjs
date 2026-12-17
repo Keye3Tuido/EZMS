@@ -12,7 +12,7 @@ test('position seed preserves mine positions, open clues, flags and red marks, b
   const weighted={...manual,weights:new Map([[4,-2],[0,3]])};
   assert.equal(positionSeeds.encode({...position,notes,manual:weighted}),seed);
   const restored=positionSeeds.decode(`  ${seed}\n`);
-  assert.match(seed,/^[\x21\x23-\x5b\x5d-\x7e]+$/);
+  assert.ok(seed.startsWith('!~!'));
   assert.deepEqual(restored.board,position.board);
   assert.deepEqual(restored.visible,[-1,2,-1,-1,-1,-1]);
   assert.deepEqual(restored.flags,[2,3]);
@@ -117,23 +117,23 @@ test('opening cells prunes all mark layers and both history stacks without losin
 test('Base92 folds the dimensions and position type into a short header', () => {
   const mine=positionSeeds.create(8,8,sampleBits);
   assert.equal(positionSeeds.encode(mine),sampleSeed);
-  assert.equal(sampleSeed.length,18);
+  assert.equal(sampleSeed.length,18+4);
   assert.deepEqual(positionSeeds.decode(sampleSeed),mine);
   const numeric=positionSeeds.numbers(3,2,1,'...1..',[0]);
   const text=positionSeeds.encode(numeric);
-  assert.equal(text.length,6);
+  assert.equal(text.length,6+4);
   assert.deepEqual(positionSeeds.decode(text),numeric);
-  assert.equal(positionSeeds.encode(positionSeeds.create(1,1)).length,1);
+  assert.equal(positionSeeds.encode(positionSeeds.create(1,1)).length,1+4);
 });
 
 
 test('position seeds only accept the new Base92 format', () => {
   for(const old of ['MS1.WzgsOCwiMTAwMDAwMDEwMjIxMTIyMDAyMjAwMjIwMTAwMDAwMDExMDEyMjEwMTEwMjIyMjAxMTAyMDAyMDExMDAxMTAwMSIsW10sW11d',
     'MS2.WzMsMiwxLCIuLi4xLi4iLFswXSxbXSxbXV0','MS3.m)""&!#ktdfIF_HvWqUJ','MS3.m)',
-    '8#Ve~!%~!!$*f','8#Ve~!~!!$*f']) {
+    '8#Ve~!%~!!$*f','8#Ve~!~!!$*f','MSQ.[1,"8#Ve",[]]']) {
     assert.throws(()=>positionSeeds.decode(old),/无效/);
   }
-  const current='8#Ve';
+  const current='!~!&8#Ve';
   assert.equal(positionSeeds.encode(positionSeeds.decode(current)),current);
 });
 
@@ -164,12 +164,12 @@ test('numeric Base92 seeds preserve public digits, flags and covered red notes, 
 
 
 test('Base92 import drops hidden red marks from open cells without losing covered marks or flags', () => {
-  const reported=positionSeeds.decode('F!#~~~!!');
+  const reported=positionSeeds.decode('!~!*F!#~~~!!');
   assert.deepEqual(reported.visible,[0,-1,1,-1,-1]);
   assert.deepEqual(reported.notes,[[],[]]);
   assert.equal(positionSeeds.encode(reported),positionSeeds.encode(positionSeeds.create(5,1,'20210')));
 
-  for(const seed of ["@!%o~!!')","A!#Ng~!!')"]) {
+  for(const seed of ["!~!+@!%o~!!')","!~!,A!#Ng~!!')"]) {
     const p=positionSeeds.decode(seed);
     assert.deepEqual(p.visible,[1,-1,-1,0]);
     assert.deepEqual(p.flags,[1]);
@@ -186,8 +186,10 @@ test('compact Base92 seeds reject malformed headers, cells and field separators'
   let adjCalls=0;
   const guarded=require('../../features/seed/codec')(()=>{adjCalls++;return [];});
   const large=positionSeeds.encode(positionSeeds.create(257,256));
+  assert.throws(()=>guarded.decode(large.slice(0,4)),/无效/);
+  assert.equal(adjCalls,0); // Truncated compact payloads are rejected before board construction.
   assert.throws(()=>guarded.decode(large.slice(0,-1)),/无效/);
-  assert.equal(adjCalls,0);
+  assert.equal(adjCalls,1); // The compact board is decoded before the truncated hidden mask is rejected.
 });
 
 
@@ -206,7 +208,7 @@ test('large and single-cell positions round trip both seed formats without an en
   for (const [w,h] of [[1,1],[28,25],[200,200],[257,256]]) {
     for (const draft of [positionSeeds.create(w,h),positionSeeds.numbers(w,h)]) {
       const text=positionSeeds.encode({...draft,flags:new Set(draft.flags),notes:undefined});
-      if(w<=200) assert.ok(text.length<=10,`Blank seed too long: ${text.length}`);
+      if(w<=200) assert.ok(text.length<=10+4,`Blank seed too long: ${text.length}`);
       assert.deepEqual(positionSeeds.decode(text),draft);
     }
   }

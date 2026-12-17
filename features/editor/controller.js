@@ -47,7 +47,7 @@ function makeEditorController({$,element,icon,editorModel,gameModel,view,seeds,g
     if(result.status==='flag') {render();return;}
     if(isProofVisible()) clearHint();
     if(tool==='mine') boardView.showSize(getGame());
-    if(tool==='number') resetDraftTotals();
+    if(tool==='number' || tool==='question') resetDraftTotals();
     discardOpenedMarks(getGame(),result.opened);
     scheduleVerification(); render(); say('');
   }
@@ -84,7 +84,7 @@ function makeEditorController({$,element,icon,editorModel,gameModel,view,seeds,g
         const task=job.worker=openWorker(totalsCode);
         task.onmessage=({data})=>receive(data);
         task.onerror=task.onmessageerror=()=>receive({status:'error'});
-        task.postMessage({p:{w,h},visible:g.visible});
+        task.postMessage({p:{w,h,hidden:g.board.hidden},visible:g.visible});
       } catch {receive({status:'error'});}
     },45);
   }
@@ -104,11 +104,11 @@ function makeEditorController({$,element,icon,editorModel,gameModel,view,seeds,g
       if(gameRequests.busy || (mode==='numbers')===getGame().numbers) return;
       const {w,h,mines}=getGame().board;
       if(mode==='numbers') {
-        const position=seeds.numbers(w,h,mines,getGame().visible.map(n=>n<0?'.':n).join(''),[...getGame().flags]);
+        const position=seeds.numbers(w,h,mines,getGame().visible.map((n,i)=>n<0?'.':getGame().board.hidden?.has(i)?'?':n).join(''),[...getGame().flags]);
         position.notes=gameModel.noteEntries(getGame());
         mountDraft(positionGame(position));
       } else if(getGame().witness) {
-        mountDraft(positionGame({...copyPosition(getGame()),board:getGame().witness,numbers:false}));
+        mountDraft(positionGame({...copyPosition(getGame()),board:{...getGame().witness,hidden:new Set(getGame().board.hidden)},numbers:false}));
       } else if(getGame().witness===null) {
         if(!confirm('当前数字无法构成可行雷图。切换为标雷并新建空白局面？')) return;
         mountDraft(positionGame(seeds.create(w,h)));
@@ -133,12 +133,12 @@ function makeEditorController({$,element,icon,editorModel,gameModel,view,seeds,g
   };
   function chooseDigit(value) {
     digit=value;
-    for(const button of $('digitPalette').children) button.setAttribute('aria-pressed',String(Number(button.dataset.digit)===digit));
+    for(const button of $('digitPalette').children) button.setAttribute('aria-pressed',String(button.dataset.digit===String(digit)));
   }
-  for(const value of [0,1,2,3,4,5,6,7,8,-1]) {
+  for(const value of [0,1,2,3,4,5,6,7,8,'?',-1]) {
     const button=element('button','digit-tool'); button.type='button'; button.dataset.digit=value;
     if(value<0) {button.innerHTML=icon('eraser');button.title='盖回格子';button.setAttribute('aria-label',button.title);}
-    else button.textContent=value;
+    else {button.textContent=value;if(value==='?'){button.title='问号：安全，数字未知（?）';button.setAttribute('aria-label',button.title);}}
     button.onclick=()=>chooseDigit(value);
     $('digitPalette').append(button);
   }

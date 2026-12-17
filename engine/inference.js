@@ -9,10 +9,10 @@ function makeMinesInference(board,model,shortest,makeTechniques=makeProofTechniq
   const deps={...board,...model,...makeTechniques({range,random,split,equivalentGroups}),shortest,...difficulty()};
   for(const make of [certificate,analysis,pieces,minimum,hint,verify,playable,hiding]) Object.assign(deps,make(deps));
   const {analyze,minimumProof,enumerateNoGuess,confirmationTargets,advance,verify:verifyBoard,verifyPlayable,hint:hintMove,
-    playableHint,shortestHint,inspect,expand,publicBoard,materialize,hideClues,elementary,overlapProof,minimizeMove,openingProof,batchMove,
+    playableHint,shortestHint,inspect,expand,publicBoard,materialize,hideClues,prepareQuestions,elementary,overlapProof,minimizeMove,openingProof,batchMove,
     summarizeSupports,compareDifficulty,certificateProof,certificateLayer,weightLayer}=deps;
   return {analyze,minimumProof,enumerateNoGuess,confirmationTargets,advance,verify:verifyBoard,verifyPlayable,hint:hintMove,
-    playableHint,shortestHint,inspect,expand,publicBoard,materialize,hideClues,
+    playableHint,shortestHint,inspect,expand,publicBoard,materialize,hideClues,prepareQuestions,
     elementary,overlapProof,minimizeMove,openingProof,batchMove,summarizeSupports,compareDifficulty,certificateProof,certificateLayer,weightLayer};
 }
 

@@ -30,7 +30,7 @@ function makeGenerationSession(deps) {
       if(openingMemos) {
         const key=board.mines+':'+board.opening.map(v=>`${v}=${board.clues[v]}`).join(',');
         // 零格可能按具体雷图展开。普通数字开局仅依赖数字位置、数值和总雷数。
-        if(board.opening.every(v=>board.clues[v]>0)) {
+        if(!board.hidden?.size && board.opening.every(v=>board.clues[v]>0)) {
           openingMemo=openingMemos.get(key);
           if(!openingMemo) openingMemos.set(key,openingMemo={hints:[]});
         }
@@ -40,9 +40,7 @@ function makeGenerationSession(deps) {
       if(report.status==='passed' && report.steps) {
         board.fixedLayout=true;
         passed++;
-        // 零格超过上限的候选不作续局起点，也不作最接近目标的候选。
-        const capped=!(target.peak<=9 && report.zeroShare>.25);
-        if(capped && report.openingMinimum && (leveled || report.clues>=target.peak) && !fits(report) &&
+        if(report.openingMinimum && (leveled || report.clues>=target.peak) && !fits(report) &&
           (!bestContinuation || (leveled ? !atLeast(bestContinuation.report,report) : progressScore(report)>progressScore(bestContinuation.report)))) {
           bestContinuation={board,report};
         }
@@ -53,7 +51,7 @@ function makeGenerationSession(deps) {
         }
         const sharedGrowth=extension?.steps??0;
         const entry={board,report,sharedGrowth};
-        if(capped && report.openingMinimum && !fits(report) && (!closest || compareCandidates(entry,closest)<0)) {
+        if(report.openingMinimum && !fits(report) && (!closest || compareCandidates(entry,closest)<0)) {
           closest={...entry,report:{...report,trace:[]}};
           closestMetrics={average:report.averageClues,multiPercent:report.advancedDensity*100,peak:report.clues};
           onCandidate?.(progress(tried));

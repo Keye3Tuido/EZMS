@@ -5,7 +5,7 @@ const {skip,withBrowser,until}=require('./harness.cjs');
 test("浏览器实测（5/12）：proof-timing",{skip,timeout:150000},t=>withBrowser(t,async({t,send,page,click,loadGame,touch})=>{
 
   await t.test('普通提示没有结论时等待面板候选并应用 D3',async()=>{
-    await loadGame("_#*)s|4.)u4J(l>zce.F'",undefined,()=>page(`(() => {
+    await loadGame("!~!7_#*)s|4.)u4J(l>zce.F'",undefined,()=>page(`(() => {
       const send=Worker.prototype.postMessage;
       Worker.prototype.postMessage=function(data,...rest) {
         const receive=this.onmessage;
@@ -38,7 +38,7 @@ test("浏览器实测（5/12）：proof-timing",{skip,timeout:150000},t=>withBro
 
   await t.test('停止自动求解立即解锁手动按钮，迟到核验不会应用旧请求',async()=>{
     for(const retry of [false,true]) {
-      await loadGame(':%6Y%',undefined,()=>page(`(() => {
+      await loadGame('!~!\':%6Y%',undefined,()=>page(`(() => {
         const send=Worker.prototype.postMessage;
         window.minimumRequests=0;
         Worker.prototype.postMessage=function(data,...rest) {
@@ -77,7 +77,7 @@ test("浏览器实测（5/12）：proof-timing",{skip,timeout:150000},t=>withBro
 
 
   await t.test('大盘准备核心公式时切到推导链，保留旧结论直到新链就绪',async()=>{
-    const seed="T&7+`[jEMZjxD|./!Vp]}9{YV),tvNy./='Sb@j%D;9ZTC~~:l+PrZzO>kBdZ.^n=VOK=xRdQ8]PIm,SfE^f?)&%*-m%j-G)R|28u0:7^_;y(CWuJTO*X;Ci_zo*udbwpmkZ";
+    const seed="!~!y$T&7+`[jEMZjxD|./!Vp]}9{YV),tvNy./='Sb@j%D;9ZTC~~:l+PrZzO>kBdZ.^n=VOK=xRdQ8]PIm,SfE^f?)&%*-m%j-G)R|28u0:7^_;y(CWuJTO*X;Ci_zo*udbwpmkZ";
     await loadGame(seed,undefined,()=>page(`(() => {
       const frame=requestAnimationFrame;
       window.requestAnimationFrame=callback=>{
@@ -123,7 +123,7 @@ test("浏览器实测（5/12）：proof-timing",{skip,timeout:150000},t=>withBro
 
 
   await t.test('较晚的盘面检查保留已核验的共享域公式和线索数',async()=>{
-    await loadGame('J:eVyiz!}',undefined,()=>page(`(() => {
+    await loadGame('!~!+J:eVyiz!}',undefined,()=>page(`(() => {
       const post=Worker.prototype.postMessage;
       Worker.prototype.postMessage=function(data,...rest) {
         const receive=this.onmessage;
@@ -167,7 +167,7 @@ test("浏览器实测（5/12）：proof-timing",{skip,timeout:150000},t=>withBro
 
 
   await t.test('无确定格的精确结论与摘要同时显示，无需等待盘面初查',async()=>{
-    await loadGame('6#$^',undefined,()=>page(`(() => {
+    await loadGame('!~!&6#$^',undefined,()=>page(`(() => {
       const post=Worker.prototype.postMessage;
       Worker.prototype.postMessage=function(data,...rest) {
         const receive=this.onmessage;
@@ -189,7 +189,7 @@ test("浏览器实测（5/12）：proof-timing",{skip,timeout:150000},t=>withBro
 
 
   await t.test('新结论的共享域链仍在后台计算时继续展示当前结论和推导',async()=>{
-    await loadGame('J:eVyiz!}',undefined,()=>page(`(() => {
+    await loadGame('!~!+J:eVyiz!}',undefined,()=>page(`(() => {
       const send=Worker.prototype.postMessage;
       Worker.prototype.postMessage=function(data,...rest) {
         if(data.kind==='shortest') {
@@ -234,7 +234,7 @@ test("浏览器实测（5/12）：proof-timing",{skip,timeout:150000},t=>withBro
 
 
   await t.test('大棋盘同步显示结论和目标高亮，关窗同帧清除',async()=>{
-    await loadGame('w%!!#!$',undefined,()=>page(`(() => {
+    await loadGame('!~!)w%!!#!$',undefined,()=>page(`(() => {
       const post=Worker.prototype.postMessage;
       Worker.prototype.postMessage=function(data,...rest) {
         if(data.kind==='hint' && data.preview) return;
@@ -269,7 +269,7 @@ test("浏览器实测（5/12）：proof-timing",{skip,timeout:150000},t=>withBro
 
 
   await t.test('最少线索摘要和对应的推导同时更新',async()=>{
-    await loadGame('J:eVyiz!}',undefined,()=>page(`(() => {
+    await loadGame('!~!+J:eVyiz!}',undefined,()=>page(`(() => {
       const post=Worker.prototype.postMessage;
       Worker.prototype.postMessage=function(data,...rest) {
         const receive=this.onmessage;
@@ -312,7 +312,7 @@ test("浏览器实测（5/12）：proof-timing",{skip,timeout:150000},t=>withBro
     const title=phase==='open' ? '核验同一候选时等共享域公式就绪再更新标题与摘要' :
       `关窗期间收到${phase==='primary'?'主证明':'完整证明'}后复用已生成的共享域链`;
     await t.test(title,async()=>{
-      await loadGame('B^,8zg&',undefined,()=>page(`(() => {
+      await loadGame('!~!)B^,8zg&',undefined,()=>page(`(() => {
         const post=Worker.prototype.postMessage;
         window.chainRequestsSeen=0;
         Worker.prototype.postMessage=function(data,...rest) {
@@ -377,7 +377,7 @@ test("浏览器实测（5/12）：proof-timing",{skip,timeout:150000},t=>withBro
 
 
   await t.test('手动求解一步在等待棋盘核对时采用已展示的最新结论',async()=>{
-    await loadGame('B<PHKp1',undefined,()=>page(`(() => {
+    await loadGame('!~!)B<PHKp1',undefined,()=>page(`(() => {
       const post=Worker.prototype.postMessage;
       Worker.prototype.postMessage=function(data,...rest) {
         const receive=this.onmessage;
@@ -413,7 +413,7 @@ test("浏览器实测（5/12）：proof-timing",{skip,timeout:150000},t=>withBro
 
 
   await t.test('首份推导尚未显示时启动自动求解，仍按随后显示的结论落标',async()=>{
-    await loadGame('B<PHKp1',undefined,()=>page(`(() => {
+    await loadGame('!~!)B<PHKp1',undefined,()=>page(`(() => {
       const post=Worker.prototype.postMessage;
       Worker.prototype.postMessage=function(data,...rest) {
         const receive=this.onmessage;
@@ -447,7 +447,7 @@ test("浏览器实测（5/12）：proof-timing",{skip,timeout:150000},t=>withBro
 
 
   await t.test('首份证明仍在等待时，自动求解显示并落标所用普通提示的结论',async()=>{
-    await loadGame('B<PHKp1',undefined,()=>page(`(() => {
+    await loadGame('!~!)B<PHKp1',undefined,()=>page(`(() => {
       const post=Worker.prototype.postMessage;
       let ordinaryHints=0;
       Worker.prototype.postMessage=function(data,...rest) {

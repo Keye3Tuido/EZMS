@@ -20,21 +20,24 @@ const editorMarkup = {
             <div id="mineTools" class="edit-tools">
               <button type="button" data-edit="mine" aria-pressed="true" title="悬停格子时按 M 切换雷位"><svg class="icon" aria-hidden="true"><use href="#mine"/></svg>雷位</button>
               <button type="button" data-edit="open" aria-pressed="false" title="悬停格子时按 O 开格或盖回"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg>开格</button>
+              <button type="button" data-edit="question" aria-pressed="false" title="悬停格子时按 ? 标为安全问号">?</button>
               <button type="button" data-edit="flag" aria-pressed="false" title="悬停格子时按 F 插旗或拔旗"><svg class="icon" aria-hidden="true"><use href="#flag"/></svg>旗标</button>
               <p class="editor-shortcuts">
                 <span>鼠标指向格子后按</span>
                 <span><kbd>M</kbd> 放雷或移除</span>
                 <span><kbd>O</kbd> 开格或盖回</span>
                 <span><kbd>F</kbd> 插旗或拔旗</span>
+                <span><kbd>?</kbd> 安全问号</span>
               </p>
             </div>
             <div id="numberTools" class="number-tools" hidden>
               <label>总雷数<select id="draftMines" aria-describedby="draftMineStatus" disabled></select></label>
               <span id="draftMineStatus" role="status"></span>
-              <div id="digitPalette" class="digit-palette" role="group" aria-label="填入数字" title="悬停格子时按 0–8 填入数字，按 Delete 盖回"></div>
+              <div id="digitPalette" class="digit-palette" role="group" aria-label="填入数字" title="悬停格子时按 0–8 填入数字，按 ? 标安全问号，按 Delete 盖回"></div>
               <p class="editor-shortcuts">
                 <span>鼠标指向格子后按</span>
                 <span><kbd>0–8</kbd> 填入数字</span>
+                <span><kbd>?</kbd> 安全问号</span>
                 <span><kbd>Delete</kbd> 或 <kbd>Backspace</kbd> 盖回格子</span>
               </p>
             </div>

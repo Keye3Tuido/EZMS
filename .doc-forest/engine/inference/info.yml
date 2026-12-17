@@ -6,15 +6,15 @@ files:
   purpose: 按技巧顺序寻找下一步推导，提供边界宽度与线索分量的基础判断
 - name: certificate.js
   purpose: 用证书线性规划直接求钉死目标的单个加权和推导，作为技巧推导找不到时的兜底
+- name: hiding.js
+  purpose: 通用问号准备与离线删线索，严格回放核验无猜、难度与推进过程
 - name: hint.js
   purpose: 把一步推导扩展为同组结论的批量确认，并按轮次给出下一步提示
 - name: minimum.js
   purpose: 在已找到的推导上求钉死目标所需的最少线索组，整数推导层的格以分情况穷举兜底；证不出时按两两不交的冲突集给出最少线索数下界
+- name: pieces.js
+  purpose: 线索分成互不相交的几片时取出一片构成子局面，其余各片固定为可行布局，供最少线索逐岛证明
 - name: playable.js
   purpose: 面向界面的提示、可玩性验证、公开局面还原与无猜枚举
 - name: verify.js
   purpose: 按轮次回放整局推导，统计难度并判定是否无猜
-- name: pieces.js
-  purpose: 线索分成互不相交的几片时取出一片构成子局面，其余各片固定为可行布局，供最少线索逐岛证明
-- name: hiding.js
-  purpose: 开局删线索：无猜前提下逐格试改问号，从受影响的轮次接着回放，同一棋盘得到同一组问号

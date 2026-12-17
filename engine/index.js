@@ -12,11 +12,11 @@ function makeMinesEngine(factories) {
   const difficulty=makeDifficulty();
   const {adj,candidate,opening,reveal,numberAction}=board;
   const {equivalentGroups,classify,transfer,possibleMineTotals,selectionTotals,gate}=model;
-  const {analyze,minimumProof,enumerateNoGuess,confirmationTargets,advance,verify,verifyPlayable,hint,playableHint,shortestHint,inspect,expand,publicBoard,materialize,hideClues}=inference;
+  const {analyze,minimumProof,enumerateNoGuess,confirmationTargets,advance,verify,verifyPlayable,hint,playableHint,shortestHint,inspect,expand,publicBoard,materialize,hideClues,prepareQuestions}=inference;
   const {growClues,difficultyDefaults,generationRanking,generationSchedule,generate}=generation;
   return {version:22,adj,candidate,opening,reveal,numberAction,analyze,equivalentGroups,minimumProof,classify,transfer,
     enumerateNoGuess,growClues,possibleMineTotals,selectionTotals,confirmationTargets,gate,advance,verify,verifyPlayable,hint,playableHint,shortestHint,inspect,expand,
-    publicBoard,materialize,hideClues,difficultyDefaults,generationRanking,generationSchedule,generate,
+    publicBoard,materialize,hideClues,prepareQuestions,difficultyDefaults,generationRanking,generationSchedule,generate,
     assessDifficulty:difficulty.assess,levelExponent:difficulty.levelExponent,levelLayer:difficulty.levelLayer,
     structureScore:difficulty.structureScore,levelContent:difficulty.levelContent,difficultyLevels:difficulty.levels};
 }

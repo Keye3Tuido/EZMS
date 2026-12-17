@@ -7,7 +7,7 @@ const positionSeeds = require('../../features/seed/codec')(engine.adj);
 const {manualStepAction,checkPositionMarks,restoreManualMarks,makeMarkHistory,makeManualBatch}=require('../../features/marking/model');
 const {inkTrails,inkPath}=require('../../features/marking/view');
 const sampleBits='1000000102211220022002201000000110122101102222011020020110011001';
-const sampleSeed='Z#&!#ktdfIF_HvWqUJ';
+const sampleSeed='!~!4Z#&!#ktdfIF_HvWqUJ';
 
 const reviewPosition=(w,h,bits)=>positionSeeds.create(w,h,bits);
 

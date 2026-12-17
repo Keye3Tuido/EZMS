@@ -17,11 +17,12 @@ function makeEditorModel({engine,seeds,gameModel}) {
       if(!blank) for(const [i,n] of game.visible.entries()) {
         const at=translate(i);
         if(at<0) continue;
-        if(n>=0) digits[at]=String(n);
+        if(n>=0) digits[at]=old.hidden?.has(i)?'?':String(n);
         else if(game.flags.has(i)) flags.push(at);
       }
       next=seeds.numbers(w,h,blank?0:Math.min(old.mines,w*h),digits.join(''),flags);
     } else next=seeds.create(w,h,bits.join(''));
+    if(!blank && old.hidden?.size) next.board.hidden=new Set([...old.hidden].map(translate).filter(v=>v>=0));
     if(!blank) next.notes=gameModel.noteEntries(game).map(layer=>layer.flatMap(([i,note])=>{
       const at=translate(i);
       return at>=0 ? [[at,note]] : [];
@@ -38,9 +39,18 @@ function makeEditorModel({engine,seeds,gameModel}) {
       if(!removed) g.flags.add(i);
       return {status:'flag',sound:removed?'erase':'flag'};
     }
+    const hidden=b.hidden??=new Set();
+    g.p.hidden=hidden;
     let sound;
-    if(tool==='number') {
-      if(n===value) return {status:'unchanged'};
+    if(tool==='question' || tool==='number' && value==='?') {
+      if(!g.numbers && b.bombs[i]) return {status:'blocked'};
+      if(hidden.has(i) && n>=0) return {status:'unchanged'};
+      hidden.add(i);g.flags.delete(i);
+      g.visible[i]=g.numbers?0:b.clues[i];
+      sound='ink';
+    } else if(tool==='number') {
+      if(n===value && !hidden.has(i)) return {status:'unchanged'};
+      hidden.delete(i);
       g.visible[i]=value;
       sound=value<0?'erase':'ink';
     } else if(tool==='mine') {
@@ -48,14 +58,14 @@ function makeEditorModel({engine,seeds,gameModel}) {
       sound=b.bombs[i]?'ink':'erase';
       const delta=b.bombs[i]?1:-1;
       b.mines+=delta; g.p.mines=b.mines;
-      if(b.bombs[i]) g.visible[i]=-1;
+      if(b.bombs[i]) {g.visible[i]=-1;hidden.delete(i);}
       for(const v of b.ns[i]) {
         b.clues[v]+=delta;
         if(g.visible[v]>=0) g.visible[v]=b.clues[v];
       }
     } else if(b.bombs[i]) return {status:'blocked'};
     else {
-      if(n>=0) g.visible[i]=-1;
+      if(n>=0) {g.visible[i]=-1;hidden.delete(i);}
       else engine.reveal(b,g.visible,i,g.flags);
       sound=n>=0?'erase':'open';
     }

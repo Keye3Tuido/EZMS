@@ -22,7 +22,7 @@ Status: maintained by cleararch. Sections 1-3 are regenerated from the code on e
 | DEP-10 | auto | pass | no framework base classes or annotations inside |
 | DEP-11 | semantic | review | judged per change; see section 4 |
 | CMP-01 | semantic | review | judged per change; see section 4 |
-| CMP-02 | measure | info | 30 of 200 frequently co-changing file pairs cross component boundaries |
+| CMP-02 | measure | info | 28 of 200 frequently co-changing file pairs cross component boundaries |
 | CMP-03 | measure | info | no interface has 8 or more methods |
 | CMP-04 | measure | warn | release metadata: none |
 | CMP-05 | measure | info | 17 components; changes often span components: consider grouping by change (CCP) |
@@ -48,8 +48,8 @@ Status: maintained by cleararch. Sections 1-3 are regenerated from the code on e
 | BND-04 | measure | warn | main holds 0 types and 64 branches |
 | BND-05 | measure | info | 0 partial boundaries (interface and its only implementations in one component) |
 | TST-01 | auto | pass | production code does not depend on tests |
-| TST-02 | measure | info | 13 test files exercise inner layers directly, 19 go through outer layers |
-| TST-03 | measure | warn | 0 test references to component internals, 2 tests coupled to 8 or more production files |
+| TST-02 | measure | info | 16 test files exercise inner layers directly, 22 go through outer layers |
+| TST-03 | measure | warn | 0 test references to component internals, 3 tests coupled to 8 or more production files |
 | TST-04 | auto | pass | no test-support code inside production components |
 | TST-05 | measure | info | 0 inner components have no tests; 0 platform ties in inner layers |
 | EMB-01 | auto | pass | hardware headers only in the platform layer |
@@ -83,33 +83,33 @@ inner layers depend on abstractions or entities
 
 ```json
 {
-  "cross_component_dependencies_from_inner_layers": 24,
+  "cross_component_dependencies_from_inner_layers": 25,
   "on_concrete_only": 0
 }
 ```
 
 ### CMP-02
 
-30 of 200 frequently co-changing file pairs cross component boundaries
+28 of 200 frequently co-changing file pairs cross component boundaries
 
 ```json
 {
   "co_changing_pairs": 200,
-  "pairs_across_components": 30,
-  "pairs_within_components": 170,
+  "pairs_across_components": 28,
+  "pairs_within_components": 172,
   "window_days": 90
 }
 ```
-- features/game/controller.js + index.html: 12 commits together (100%)
-- board/view.js + index.html: 10 commits together (91%)
+- features/game/controller.js + index.html: 13 commits together (100%)
+- board/view.js + index.html: 11 commits together (92%)
+- engine/index.js + index.html: 8 commits together (100%)
 - index.html + shell/feedback.js: 8 commits together (100%)
-- app.js + board/view.js: 6 commits together (55%)
-- app.js + features/game/pure.js: 6 commits together (86%)
-- engine/index.js + index.html: 6 commits together (100%)
-- features/game/pure.js + index.html: 6 commits together (86%)
+- engine/generation/ranking.js + index.html: 7 commits together (70%)
+- features/game/pure.js + index.html: 7 commits together (78%)
+- app.js + board/view.js: 6 commits together (50%)
+- app.js + features/game/pure.js: 6 commits together (67%)
+- engine/inference/verify.js + index.html: 6 commits together (100%)
 - features/generation/controller.js + index.html: 6 commits together (100%)
-- features/proof/formula-view.js + index.html: 6 commits together (67%)
-- README.md + features/proof/formula-view.js: 5 commits together (56%)
 
 ### CMP-03
 
@@ -144,7 +144,7 @@ release metadata: none
 {
   "co_changes": 200,
   "components": 17,
-  "cross_component_co_changes": 105,
+  "cross_component_co_changes": 106,
   "files_per_component": {
     "android": 9,
     "board": 8,
@@ -152,7 +152,7 @@ release metadata: none
     "engine-constraints": 5,
     "engine-cores": 13,
     "engine-generation": 11,
-    "engine-inference": 7,
+    "engine-inference": 8,
     "features-editor": 6,
     "features-game": 8,
     "features-generation": 6,
@@ -275,29 +275,30 @@ main holds 0 types and 64 branches
 
 ### TST-02
 
-13 test files exercise inner layers directly, 19 go through outer layers
+16 test files exercise inner layers directly, 22 go through outer layers
 
 ```json
 {
-  "test_files": 58,
-  "test_only_inner_layers": 13,
-  "tests_through_outer_layers": 19
+  "test_files": 64,
+  "test_only_inner_layers": 16,
+  "tests_through_outer_layers": 22
 }
 ```
 - To decide: Do business-rule tests call use cases directly, without UI, database or framework?
 
 ### TST-03
 
-0 test references to component internals, 2 tests coupled to 8 or more production files
+0 test references to component internals, 3 tests coupled to 8 or more production files
 
 ```json
 {
-  "tests_coupled_to_many_files": 2,
+  "tests_coupled_to_many_files": 3,
   "tests_using_internals": 0
 }
 ```
-- test/engine/difficulty.test.cjs: depends on 12 production files
 - test/proof-panel/helpers.cjs: depends on 13 production files
+- test/engine/difficulty.test.cjs: depends on 12 production files
+- test/engine/outward-growth.test.cjs: depends on 8 production files
 
 ### TST-05
 
@@ -376,20 +377,20 @@ change rate per component (boundaries belong between different rates)
 {
   "commits_per_component": {
     "android": 6,
-    "board": 16,
-    "engine": 13,
-    "engine-constraints": 3,
+    "board": 18,
+    "engine": 17,
+    "engine-constraints": 5,
     "engine-cores": 3,
-    "engine-generation": 10,
-    "engine-inference": 11,
+    "engine-generation": 12,
+    "engine-inference": 15,
     "features-editor": 2,
-    "features-game": 23,
-    "features-generation": 7,
+    "features-game": 26,
+    "features-generation": 9,
     "features-marking": 7,
     "features-proof": 14,
     "features-seed": 1,
-    "features-selection": 4,
-    "root": 119,
+    "features-selection": 5,
+    "root": 130,
     "shell": 8,
     "worker": 1
   },
@@ -450,3 +451,11 @@ decoupling mode: source-level (one deployable)
 - **CLS-01** (2026-12-16, agent): Piece construction lives in the new engine/inference/pieces.js; minimum.js and hint.js gained island branches that only run on wide multi-component frontiers, and constraints.js/inference.js/index.js only register or export the pieces. board/view.js was changed by someone else and is not part of this commit. Reason: 446 node tests pass; 12 end-to-end generation cases produce identical boards; new tiled four-island test proves the same first-step minimum as the single island.
 - **DEP-11** (2026-12-16, agent): No new type switch was added; hint.js:76 instanceof Set is pre-existing and board/zoom.js is untouched by this change. Reason: The hint.js line moved by one line because of added code above it.
 - **CLS-01** (2026-12-17, agent): Island completion lives in the new engine/generation/islands.js; the other engine edits only add the allowed-cell filter to growClues, register the module, record zeroShare in verify, apply the 25% zero cap in ranking/session, call island completions in search and cache per-island minima. board/view.js was changed by someone else and is not part of this commit. Reason: 466 node tests pass; 20×20 default seeds 1–4 produce qualifying island boards with 11–16% zero cells; 50×50 default test passes in about 13 s as before.
+- **CLS-01** (2026-12-17, agent): Component-wise classification lives in the new engine/constraints/components.js; the three edited files only register the module and call it first on wide frontiers. Reason: 600 multi-piece positions match whole-board tree classification cell for cell; 21 generation cases identical; 466 node tests pass.
+- **CLS-01** (2026-12-17, agent): 问号连接属于既有群岛生成策略，直接在 islands.js 修改；ranking.js 删除错误的问号数量排序；session.js 禁止复用完整数字开局缓存；verify.js 的二部结构排除无数字的问号。无需另加策略接口或复制引擎。 Reason: 保留岛内线索，连接仅使用原始缝隙，最终带 hidden 严格认证；聚焦11项测试通过，真实20×20 seed1在第2轮生成5岛3问号的达标局，zeroShare=0.1325。
+- **CLS-01** (2026-12-17, agent): 现有问号准备逻辑复用 hiding 模块并由组装入口导出；playable 只补齐物化雷图与无猜回放的 hidden 传递。生成策略、排序与认证缓存分别在其既有职责内修正，不引入替代引擎或技术接口。 Reason: 编辑器问号操作、种子保存恢复、真实浏览器载入游戏及引擎问号约束合并18项通过；问号始终作为已开安全但无线索，真实数字0不参与求解。
+- **CLS-01** (2026-12-17, agent): construct 的 simple 模式复用既有约束保持、环布雷与回溯，只改变外围证明成本及推进排序；search 在原补全入口接入并保留最终认证。其余问号、排序、缓存与物化修改均修正既有职责，组装入口仅导出能力。 Reason: 不复制另一套布雷引擎；原高难路径不被简单外扩抢占。固定首岛、雷数与数字一致性均有领域集成测试；种子仍使用既有Base92压缩器，不引入外部依赖。
+- **CLS-01** (2026-12-17, agent): construct 复用原固定邻域和回溯框架，在 simple 模式中修正外圈布雷与候选比较，避免偏好零格批量展开；search 将其提前尝试但保留原最终认证。既有问号、缓存和接口修改沿用各模块职责，无需复制生成引擎。 Reason: 固定种子12×12完成5/8、20×20完成6/8，11局均严格认证通过；原首岛、总雷数、可复现性有回归覆盖。没有新增外部依赖或UI/main业务逻辑；领域集成测试跨模块依赖用于验证真实组装。
+- **CLS-01** (2026-12-17, agent): 简单外扩仍在原construct内共享固定邻域与雷数可行性，只在原序列失败时增加确定性密度备选重试；其他现有模块修订保持原职责。无需复制构造器或新增依赖。 Reason: 20×20固定8种子全部外扩成功，30×30 seed3完成并严格认证552步；原路径成功样本保持。高难构造不使用重试分支，回归测试核验原开局和邻域不变。
+- **CLS-01** (2026-12-17, agent): construct 保留两条已验证生长序列，仅在失败时新增浅前瞻分支以减少预测分析预算；不改变固定首岛、雷数或最终认证。其余既有模块修改维持先前职责划分。 Reason: 50×50 seed3在新增分支完成，严格认证1519步，未增加开局格；12×12、20×20、30×30已成功样本保留。预算为固定分析/回溯次数，无墙钟终止或零格比例筛选。
+- **CLS-01** (2026-12-17, agent): islands内新增安全问号缝组合，单元独立无总雷数验证，search仅在超大普通低峰目标使用该组合循环并禁止角落堆雷回退；construct保留公开约束的外扩与末盘接合，其他修改沿用既有模块职责。 Reason: 实际50×50种子1/2/3/5/6均达标，未降低无猜和难度门槛；35×40也通过。新增回归验证局部总雷数不可偷用、问号缝不提供数字、组合不达标持续搜索而不回退。无新外部依赖，测试直接核验领域逻辑与真实页面。

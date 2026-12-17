@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const test=require('node:test');
 const {skip,withBrowser,until}=require('./harness.cjs');
 
-const seed="_#*)s|4.)u4J(l>zce.F'";
+const seed="!~!7_#*)s|4.)u4J(l>zce.F'";
 
 test('浏览器实测：求解等待与取消',{skip,timeout:45000},t=>withBrowser(t,async({t,loadGame,page})=>{
   const intercept=()=>page(`(() => {
@@ -144,7 +144,7 @@ test('浏览器实测：求解等待与取消',{skip,timeout:45000},t=>withBrows
   });
 
   await t.test('重开棋局后迟到的核验不落标，新点击仍可求解',async()=>{
-    await loadGame(':%6Y%',undefined,intercept);
+    await loadGame('!~!\':%6Y%',undefined,intercept);
     await page("q('reasonMenu').click();q('apply').click()");
     await until(()=>page("!!window.releaseMinimum && q('apply').disabled && !q('restart').disabled"),'未进入手动核验等待');
     await page("q('restart').click()");

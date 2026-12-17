@@ -134,7 +134,7 @@ test('面板等待首份证明时，求解一步采用同一份推导',async()=>
 
 
 test('两个方向的界真正参与回代时，共享域仍逐层展示',()=>{
-  const game=seeds.decode(':%6Y%');
+  const game=seeds.decode('!~!\':%6Y%');
   const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
   const chain=renderMove(game,move,[],'chain');
   const joint=chain.find(row=>row.formula==='C2:C4 = 2');
@@ -150,7 +150,7 @@ test('两个方向的界真正参与回代时，共享域仍逐层展示',()=>{
 
 
 test('直接相减已经定格时，推导链只显示一条有依据的结论',()=>{
-  const game=seeds.decode('B^,8zg&');
+  const game=seeds.decode('!~!)B^,8zg&');
   const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
   const chain=renderMove(game,move,[],'chain');
   const [result]=chain.slice(2);
@@ -164,8 +164,8 @@ test('直接相减已经定格时，推导链只显示一条有依据的结论',
 
 
 for(const [seed,formula,mines,safe] of [
-  ['B<PHKp1',['B1:D1 − B4:C4','C2 − C3','4 − 2','2'],[1,3],[16,17]],
-  [':/Ty{',['A3 − C1','A2 − B1','2 − 1','1'],[8],[2]],
+  ['!~!)B<PHKp1',['B1:D1 − B4:C4','C2 − C3','4 − 2','2'],[1,3],[16,17]],
+  ['!~!\':/Ty{',['A3 − C1','A2 − B1','2 − 1','1'],[8],[2]],
 ]) test(`局面 ${seed} 一次相减同时确认雷格和安全格`,()=>{
   const game=seeds.decode(seed);
   const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
@@ -182,7 +182,7 @@ for(const [seed,formula,mines,safe] of [
 
 
 test('54 条线索的实盘先在共享区合界，再回代确定两侧独占格',()=>{
-  const seed="_%#/Xd/P8EPzjr&w'P8UtMAo9Fo=(Xs[`zKC~~g[9_gHEPtWphH/_$Xb|=X9xhZ/P//I,o:i7J)MO)ofQV1iwkj(-ev4f;CAq&J@e";
+  const seed="!~!Y$_%#/Xd/P8EPzjr&w'P8UtMAo9Fo=(Xs[`zKC~~g[9_gHEPtWphH/_$Xb|=X9xhZ/P//I,o:i7J)MO)ofQV1iwkj(-ev4f;CAq&J@e";
   const game=seeds.decode(seed);
   const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
   assert.equal(move.shortest.rows.length,54);
@@ -253,7 +253,7 @@ test('54 条线索的实盘先在共享区合界，再回代确定两侧独占�
 
 
 test('合并四线索实盘的结论时保留共享区的闭合及两侧回代',()=>{
-  const game=seeds.decode('J/N/_[4n&o');
+  const game=seeds.decode('!~!,J/N/_[4n&o');
   const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
   const chain=renderMove(game,move,[],'chain');
   const relation=chain.findIndex(row=>row.note.includes('约束闭合'))+1;
@@ -271,7 +271,7 @@ test('合并四线索实盘的结论时保留共享区的闭合及两侧回代',
 
 
 test('合并安全结论引用两条共享域定值的回代',()=>{
-  const game=seeds.decode('B##qkH1T');
+  const game=seeds.decode('!~!*B##qkH1T');
   const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
   const chain=renderMove(game,move,[],'chain');
   const results=chain.filter(row=>row.safe);
@@ -295,7 +295,7 @@ test('合并安全结论引用两条共享域定值的回代',()=>{
 
 
 test('同一线索能回代共享域时直接得到一条合并连等式',()=>{
-  const game=seeds.decode('J%EHb{=wS9');
+  const game=seeds.decode('!~!,J%EHb{=wS9');
   const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);
   const chain=renderMove(game,move,[],'chain');
   const results=chain.filter(row=>row.safe);
@@ -314,8 +314,8 @@ test('同一线索能回代共享域时直接得到一条合并连等式',()=>{
 
 
 for(const {seed,value,formula,shared,cells} of [
-  {seed:'BF!*-%=',value:1,formula:'C5 + B3 = 2',shared:'C3:D3 = 1',cells:[11,22]},
-  {seed:"Z#'zJ1RwzA4{hZd]IP",value:0,formula:'G6 + H4:H6 = 0',shared:'E7:G7=F8 − E8≥3 − 1=2',cells:[31,39,46,47]},
+  {seed:'!~!)BF!*-%=',value:1,formula:'C5 + B3 = 2',shared:'C3:D3 = 1',cells:[11,22]},
+  {seed:"!~!4Z#'zJ1RwzA4{hZd]IP",value:0,formula:'G6 + H4:H6 = 0',shared:'E7:G7=F8 − E8≥3 − 1=2',cells:[31,39,46,47]},
 ]) test(`合并结论沿实际依赖保留跨线索的区域界 ${seed}`,()=>{
   const game=seeds.decode(seed);
   const {move}=engine.shortestHint(game.board,game.visible,[],game.flags);

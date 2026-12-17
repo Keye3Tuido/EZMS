@@ -223,7 +223,7 @@ test('浏览器实测：/pure 弹幕扫雷',{skip,timeout:300000},t=>withBrowser
       const target=await page(`(() => {
         const s=ezmsPure.state(), w=s.w, h=s.h;
         for(let i=0;i<s.visible.length;i++) {
-          const n=s.visible[i]; if(n<=0) continue;
+          const n=s.visible[i]; if(n<=0 || s.hidden.includes(i)) continue;
           const x=i%w, y=Math.floor(i/w), around=[];
           for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++) {
             const nx=x+dx, ny=y+dy; if((dx||dy) && nx>=0 && ny>=0 && nx<w && ny<h && s.visible[ny*w+nx]<0) around.push(ny*w+nx);

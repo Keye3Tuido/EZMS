@@ -1,0 +1,130 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const board=require('../../engine/board')();
+const model=require('../../engine/constraints')(board);
+const inference=require('../../engine/inference')(board,model,require('../../engine/shortest-proof')(model));
+const makeConstruct=require('../../engine/generation/construct');
+const makeSearch=require('../../engine/generation/search');
+const deps={...board,...model,...inference,...require('../../engine/clue-growth')(board)};
+Object.assign(deps,require('../../engine/generation/topology')(deps));
+Object.assign(deps,require('../../engine/generation/growth')(deps));
+
+function simpleAPI(overrides={}) {
+  const forbidden=()=>assert.fail('简单外扩不应做逐步最少线索认证');
+  return makeConstruct({...deps,minimizeMove:forbidden,openingProof:forbidden,batchMove:forbidden,...overrides});
+}
+
+for(const [w,seed] of [[8,4],[12,2],[20,3],[30,3],[50,3]]) test(`${w}×${w} 真实认证首岛向外完成，保留原开局与邻域`,{timeout:60000},()=>{
+  const p={w,h:w,mines:Math.round(w*w*.22)}, ns=board.adj(w,w);
+  const growth=deps.growLayout(p,ns,6,seed);
+  assert.ok(growth);
+  const [start]=deps.finishGrowth(p,ns,seed,p.mines,growth);
+  assert.ok(start,'首岛已通过 openingProof 的认证');
+  const original={map:start.map.slice(),view:start.view.slice(),givens:start.givens.slice()};
+  const api=simpleAPI(), result=api.construct(p,seed,ns,p.mines,start,undefined,null,{simple:true});
+  assert.ok(result,'有限单次外扩应完成');
+  assert.deepEqual(result,api.construct(p,seed,ns,p.mines,start,undefined,null,{simple:true}),'相同 seed 可复现');
+  assert.deepEqual(result.opening,original.givens,'不能通过扩大 opening 补格');
+  assert.deepEqual(start.map,original.map);
+  assert.deepEqual(start.view,original.view);
+  const {view,...withoutView}=start;
+  assert.deepEqual(api.construct(p,seed,ns,p.mines,withoutView,undefined,null,{simple:true}),result,
+    '没有 view 时只从原开局已固定邻域重建数字，不补开格');
+  const incomplete={...withoutView,map:start.map.slice()};
+  incomplete.map[ns[start.givens[0]][0]]=-1;
+  assert.equal(api.construct(p,seed,ns,p.mines,incomplete,undefined,null,{simple:true}),null,
+    '未固定开局邻域必须拒绝，不能凭空补数字');
+  assert.equal(result.mines,p.mines);
+  assert.equal(result.bombs.filter(Boolean).length,p.mines);
+  for(let v=0;v<ns.length;v++) {
+    if(original.map[v]>=0) assert.equal(result.bombs[v],original.map[v]===1,`固定邻域 ${v}`);
+    assert.equal(result.clues[v],ns[v].filter(u=>result.bombs[u]).length);
+  }
+  for(const v of original.givens) assert.equal(result.clues[v],original.view[v]);
+  const outside=ns.map((_,v)=>v).filter(v=>original.map[v]<0 && !result.bombs[v]);
+  assert.ok(outside.some(v=>result.clues[v]>0),'外扩产生数字，不只铺空白');
+  const zeros=outside.filter(v=>result.clues[v]===0);
+  const seen=new Set();
+  let largest=0;
+  for(const v of zeros) {
+    if(seen.has(v)) continue;
+    const queue=[v];seen.add(v);
+    for(const u of queue) for(const t of ns[u]) if(!result.bombs[t] && result.clues[t]===0 && !seen.has(t)) {
+      seen.add(t);queue.push(t);
+    }
+    largest=Math.max(largest,queue.length);
+  }
+  assert.ok(largest<outside.length,'外围并非整片空白；不引入人为面积或比例阈值');
+  const report=inference.verify(result,p,{certify:true});
+  assert.equal(report.status,'passed','由真实公开推理回放认证整局无猜与难度');
+  assert.ok(report.steps>0);
+});
+
+test('真实雷图不能替代公开推理；没有可证步骤则有界失败且不扩大开局',()=>{
+  const ns=board.adj(3,3), p={w:3,h:3,mines:2};
+  const start={givens:[4],map:Int8Array.from([1,0,0,0,0,0,0,0,1]),view:[-1,-1,-1,-1,2,-1,-1,-1,-1]};
+  let calls=0;
+  const api=simpleAPI({analyze:()=>{calls++;return {status:'stuck',move:null};}});
+  assert.equal(api.construct(p,1,ns,2,start,undefined,null,{simple:true}),null);
+  assert.equal(calls,3);
+  assert.deepEqual(start.givens,[4]);
+});
+
+test('原高难路径仍执行最少线索认证',()=>{
+  const ns=board.adj(2,2), start={givens:[0],map:Int8Array.from([0,0,0,1]),view:[1,-1,-1,-1]};
+  let checked=0;
+  const api=makeConstruct({...deps,analyze:()=>({move:{vs:[1],value:0,sources:[0]}}),
+    openingProof:()=>{checked++;return {positionMinimum:false};}});
+  assert.equal(api.construct({w:2,h:2},1,ns,1,start),null);
+  assert.equal(checked,1);
+});
+
+test('evaluateShaped 在角落补全前只尝试一次简单外扩并交 session.certify',()=>{
+  const calls=[], p={w:8,h:8,level:'network'}, start={givens:[0],map:[],view:[]};
+  const outward={opening:[0],bombs:[]}, corner={opening:[0],bombs:[]};
+  const target={peak:1,average:1,multiPercent:0};
+  const api=makeSearch({adj:board.adj,random:board.random,candidate:()=>null,
+    generationRanking:()=>({target,fits:()=>true}),standardDifficulty:()=>({minAverage:1,minMultiPercent:0,minPeakClues:1}),
+    difficultyDefaults:()=>({}),usesLargeTopology:()=>false,
+    startSession:()=>({constructed:0,passed:0,duplicate:()=>false,improveLaterRounds:()=>null,
+      certify:b=>{calls.push(b===outward?'certify outward':'certify corner');return {status:'passed',steps:1};}}),
+    beginGrowth:()=>({}),growClues:()=>({route:'network'}),finishGrowth:()=>[start],
+    islandCompletions:function*(){},
+    construct:(...args)=>{calls.push('simple');assert.equal(args[4],start);assert.deepEqual(args[7],{simple:true});return outward;},
+    shapedCompletions:function*(){calls.push('corner');yield corner;},
+  });
+  const result=api.generate(p,7).next().value;
+  assert.equal(result.board,outward);
+  assert.deepEqual(calls,['simple','certify outward']);
+});
+
+test('外扩不会再奖励零格批量展开：固定回归样本改善并仍严格无猜',()=>{
+  // 这是旧实现的固定失败样本，不是生成筛选阈值；生产代码不按面积淘汰棋盘。
+  for(const [w,seed,oldZeros] of [[12,2,18],[20,3,67]]) {
+    const p={w,h:w,mines:Math.round(w*w*.22)},ns=board.adj(w,w);
+    const growth=deps.growLayout(p,ns,6,seed);
+    const [start]=deps.finishGrowth(p,ns,seed,p.mines,growth);
+    const result=simpleAPI().construct(p,seed,ns,p.mines,start,undefined,null,{simple:true});
+    assert.ok(result);
+    assert.ok(result.clues.filter((c,v)=>!result.bombs[v] && c===0).length<oldZeros);
+    assert.deepEqual(result.opening,start.givens);
+    assert.equal(inference.verify(result,p,{certify:true}).status,'passed');
+  }
+});
+
+for(const seed of [1,2]) test(`50×50种子${seed}卡住接缝可由安全问号与必要数字桥接合，保留首岛且严格无猜`,{timeout:120000},()=>{
+  const w=50,p={w,h:w,mines:550},ns=board.adj(w,w);
+  const growth=deps.growLayout(p,ns,6,seed),[start]=deps.finishGrowth(p,ns,seed,p.mines,growth);
+  const result=simpleAPI().construct(p,seed,ns,p.mines,start,undefined,null,{simple:true});
+  assert.ok(result);
+  assert.deepEqual(result.opening.slice(0,start.givens.length),start.givens);
+  for(const v of start.givens) assert.equal(result.clues[v],start.view[v]);
+  for(let v=0;v<ns.length;v++) if(start.map[v]>=0) assert.equal(result.bombs[v],start.map[v]===1);
+  assert.ok(result.hidden.size>0);
+  for(const v of result.hidden) assert.equal(result.bombs[v],false);
+  assert.equal(result.bombs.filter(Boolean).length,p.mines);
+  const report=inference.verify(result,p,{certify:true});
+  assert.equal(report.status,'passed');
+  assert.ok(report.steps>0);
+});

@@ -4,23 +4,23 @@ const generationWorkerCode=`
 onmessage = async ({data:{p,seed,originalTarget}}) => {
   try {
     let updated = -Infinity, sentCandidate;
-    const engine=makeMinesEngine(), hiddenOf=new WeakMap();
-    // 候选也可能直接开局（首局拿到候选即开局、手动开局），交出前同样删好线索。
-    const withHidden=candidate=>{
+    const engine=makeMinesEngine(), prepared=new WeakMap();
+    const withQuestions=candidate=>{
       if(!candidate?.board) return candidate;
-      if(!hiddenOf.has(candidate.board)) hiddenOf.set(candidate.board,engine.hideClues(candidate.board,p));
-      return {...candidate,board:{...candidate.board,hidden:hiddenOf.get(candidate.board)}};
+      if(!prepared.has(candidate.board)) prepared.set(candidate.board,engine.prepareQuestions(candidate.board,p));
+      const question=prepared.get(candidate.board);
+      // 只能交出严格认证通过的局面；准备失败时保留生成器原有候选，不伪造新报告。
+      return question.report.status==='passed' ? {...candidate,...question} : candidate;
     };
     const sendProgress=({candidate,...progress})=>{
-      postMessage(candidate!==sentCandidate ? {progress,candidate:withHidden(candidate)} : {progress});
+      postMessage(candidate!==sentCandidate ? {progress,candidate:withQuestions(candidate)} : {progress});
       sentCandidate=candidate;
       updated=performance.now();
     };
     for (const result of engine.generate(p,seed,sendProgress,{originalTarget})) {
       if (result.board) {
-        // 开局删线索：在无猜前提下把尽量多的数字改成问号，只影响呈现与游玩。
-        const hidden=engine.hideClues(result.board,p);
-        postMessage({result:{...result,board:{...result.board,hidden}}});
+        // 任意尺寸、档位均在交出前优化问号，保留已有连接问号。
+        postMessage({result:withQuestions(result)});
         return;
       }
       if (performance.now() - updated >= 100) sendProgress(result);

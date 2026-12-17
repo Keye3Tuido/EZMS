@@ -120,7 +120,7 @@ function makeInferencePlayable(deps) {
 
   function verifyPlayable(board,p,options={}) {
     const visible=options.visible??opening(board), {ns,mines}=board;
-    p={...p,mines};
+    p={...p,mines,...(board.hidden?.size?{hidden:board.hidden}:{})};
     let usedCompact=false;
     // 统计只算一次，证不出最少线索时放大预算重试。
     const proof=verify(board,p,{...options,visible,certify:true,escalate:true},context=>{
@@ -165,7 +165,7 @@ function makeInferencePlayable(deps) {
     if(!result.bombs) return {status:result.status};
     const {bombs}=result, opening=visible.flatMap((x,i)=>x>=0?[i]:[]);
     const clues=ns.map(row=>row.reduce((s,v)=>s+Number(bombs[v]),0));
-    return {status:'complete',board:{w:p.w,h:p.h,mines:p.mines,ns,bombs,clues,opening,first:opening[0]??0,seed:0}};
+    return {status:'complete',board:{w:p.w,h:p.h,mines:p.mines,ns,bombs,clues,opening,first:opening[0]??0,seed:0,...(p.hidden?.size?{hidden:new Set(p.hidden)}:{})}};
   }
 
   function materialize(p,visible) {

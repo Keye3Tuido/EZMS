@@ -75,7 +75,7 @@ test('项数相同时线索邻域优先于矩形，正系数项统一排在前�
 
 test('全盘可以用一个矩形表示时，优先合并为一项',()=>{
   const engine=require('../engine/index'), format=require('../board/region-format');
-  const {visible,board:{w,h,ns}}=require('../features/seed/codec')(engine.adj).decode("C('JKn6a1FFf31{");
+  const {visible,board:{w,h,ns}}=require('../features/seed/codec')(engine.adj).decode("!~!1C('JKn6a1FFf31{");
   const known=selection.knownCells({visible,flags:[],proven:[],manual:[],red:[]});
   const weights=new Map(visible.flatMap((value,cell)=>value<0?[[cell,1]]:[]));
   const geometric=region=>selection.regionTerms(region,w,known,cells=>format.regions(cells,w,h,visible));

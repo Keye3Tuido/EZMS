@@ -5,7 +5,7 @@
 // 逐格试删，仍能无猜通关才保留；某格第 r 轮才打开时，删它不影响此前各轮，从第 r-1 轮的局面接着回放。
 // 试删顺序与次数只由棋盘决定，同一棋盘总得到同一组问号。
 function makeInferenceHiding(deps) {
-  const {random,opening,reveal,constraints,classifyRows}=deps;
+  const {random,opening,reveal,constraints,classifyRows,verify,assess,compareLevels,levelExponent,structureScore}=deps;
 
   function replay(board,p,hidden,start,budget) {
     const b={...board,hidden}, q={...p,mines:board.mines,hidden}, {ns}=board;
@@ -83,7 +83,42 @@ function makeInferenceHiding(deps) {
     return hidden;
   }
 
-  return {hideClues};
+  // 通用问号优化：不提前公开格、不改变雷位，不把问号数量当难度。
+  // 先用精确分类筛掉需猜的删法，再严格回放核验实际难度、推理步数与推进轮数。
+  function prepareQuestions(board,p,{checks=8,budget=400000}={}) {
+    const original=new Set(board.hidden), options={certify:true};
+    const baseline=verify(board,p,options);
+    if(baseline.status!=='passed' || !baseline.steps) return {board,report:baseline};
+    const rounds=r=>new Set((r.stepFacts??[]).map(f=>f.round)).size;
+    const floorSteps=baseline.steps, floorRounds=rounds(baseline);
+    const q=levelExponent(p), baseAssessment=assess(baseline.stepFacts), baseLevels=baseAssessment.levels(q);
+    const r=random((board.seed>>>0)^0x73ac), order=board.bombs.flatMap((mine,v)=>
+      !mine && board.clues[v]>0 && !original.has(v)?[v]:[]);
+    for(let i=order.length-1;i>0;i--) {const j=r(i+1);[order[i],order[j]]=[order[j],order[i]];}
+    // 保留自然零格连锁；非零数字遍布整盘，不限制尺寸、档位或群岛位置。
+    const hidden=new Set(original);
+    greedy(board,p,hidden,order,budget);
+    const proposed=order.filter(v=>hidden.has(v));
+    let result={board,report:baseline}, used=0;
+    function tryGroup(cells) {
+      if(!cells.length || used>=checks) return;
+      used++;
+      const hidden=new Set([...result.board.hidden??[],...cells]);
+      const changed={...board,hidden}, report=verify(changed,p,options);
+      const valid=report.status==='passed' && report.steps>=floorSteps && rounds(report)>=floorRounds &&
+        compareLevels(assess(report.stepFacts).levels(q),baseLevels)>=0 &&
+        (!p.level || structureScore(assess(report.stepFacts),p.level)>=structureScore(baseAssessment,p.level));
+      if(valid) {result={board:changed,report};return;}
+      if(cells.length===1) return;
+      const middle=Math.ceil(cells.length/2);
+      tryGroup(cells.slice(0,middle));tryGroup(cells.slice(middle));
+    }
+    tryGroup(proposed);
+    return result;
+  }
+
+  return {hideClues,prepareQuestions};
+
 }
 
 if(typeof module!=='undefined') module.exports=makeInferenceHiding;

@@ -14,6 +14,8 @@ files:
   purpose: 数字草稿的总雷数、验证与推导
 - name: editor-and-import.test.cjs
   purpose: 编辑器快捷键、草稿红标校验与导入导出
+- name: editor-questions.test.cjs
+  purpose: 浏览器核验两种问号工具、模式切换与载入游戏
 - name: harness.cjs
   purpose: 启动 Chromium、调试连接、点击触屏与载入棋局等辅助
 - name: highlight-restore.test.cjs

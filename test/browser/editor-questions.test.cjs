@@ -1,0 +1,25 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {pathToFileURL}=require('node:url');
+const {join}=require('node:path');
+const {skip,withBrowser,until}=require('./harness.cjs');
+test('编辑器两种模式均可画问号并恢复数字',{skip},async t=>withBrowser(t,async({send,page,size})=>{
+  await size(1200,900);
+  await send('Page.navigate',{url:pathToFileURL(join(__dirname,'../../index.html')).href});
+  await until(()=>page("typeof document.getElementById('editMode')?.onclick==='function'"),'页面未启动');
+  await page("document.getElementById('editMode').click()");
+  await page("document.querySelector('[data-edit=question]').click();document.querySelector('[data-cell=\"4\"]').click()");
+  assert.ok(await page("document.querySelector('[data-cell=\"4\"]').classList.contains('hidden-clue')"));
+  assert.match(await page("document.querySelector('[data-cell=\"4\"]').getAttribute('aria-label')"),/安全，数字未知/);
+  await page("document.querySelector('[data-draft=numbers]').click()");
+  await until(()=>page("!document.getElementById('numberTools').hidden"),'数字模式未显示');
+  assert.ok(await page("document.querySelector('[data-cell=\"4\"]').classList.contains('hidden-clue')"));
+  await page("document.querySelector('[data-digit=\"?\"]').click();document.querySelector('[data-cell=\"5\"]').click()");
+  assert.ok(await page("document.querySelector('[data-cell=\"5\"]').classList.contains('hidden-clue')"));
+  await page("document.querySelector('[data-digit=\"0\"]').click();document.querySelector('[data-cell=\"5\"]').click()");
+  assert.equal(await page("document.querySelector('[data-cell=\"5\"]').classList.contains('hidden-clue')"),false);
+  await until(()=>page("!document.getElementById('playPosition').disabled"),'问号草稿不能载入');
+  await page("document.getElementById('playPosition').click()");
+  await until(()=>page("document.getElementById('editorSettings').hidden"),'未载入游戏');
+  assert.ok(await page(`document.querySelector('[data-cell="4"]').classList.contains('hidden-clue')`));
+}));

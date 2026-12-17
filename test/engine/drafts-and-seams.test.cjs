@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const {engine,positionSeeds}=require('./helpers.cjs');
 
 test('大幅数字草稿区分整局无猜、局面卡住与计算超限', () => {
-  const {board,visible}=positionSeeds.decode('n&>U-!%}*J+.+@,!,w-?.O.s/@/f0-0A0S0f0v1=1a242Y3j405!5b5t6V;+?V@:@LA.B&BKC[D!DLDrE9EME`ErF%FIFmG@GfHvI<J.JnK#KcP7TcUFUXV:W2WWXhY.YXY~~ZEZYZlZ~~[1[U[y]L]r_%_H`:`za/aofDkZ');
+  const {board,visible}=positionSeeds.decode('!~!o%n&>U-!%}*J+.+@,!,w-?.O.s/@/f0-0A0S0f0v1=1a242Y3j405!5b5t6V;+?V@:@LA.B&BKC[D!DLDrE9EME`ErF%FIFmG@GfHvI<J.JnK#KcP7TcUFUXV:W2WWXhY.YXY~~ZEZYZlZ~~[1[U[y]L]r_%_H`:`za/aofDkZ');
   const totals=engine.possibleMineTotals(board,visible);
   assert.deepEqual(totals,{status:'complete',values:Array.from({length:364},(_,i)=>148+i)});
   const initial=engine.inspect(board,visible);

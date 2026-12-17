@@ -5,22 +5,22 @@ const {skip,withBrowser,until}=require('./harness.cjs');
 test("浏览器实测（4/12）：highlight-restore",{skip,timeout:150000},t=>withBrowser(t,async({t,send,page,click,loadGame,touch,tap})=>{
 
   for(const {name,seed,kind,initial,final,operand,nextOperand,cells,hoverCells,occurrences=1,restored=true,replaceRoles,holdShortest=false} of [
-    {name:'同一区域换写',seed:'B@5ob4c',kind:'proof-chain',initial:'B1 − A2:B2=-3+A3:B4≤-3 + 3=0',
+    {name:'同一区域换写',seed:'!~!)B@5ob4c',kind:'proof-chain',initial:'B1 − A2:B2=-3+A3:B4≤-3 + 3=0',
       final:'A3:B4 − (B1 − A2:B2)=A3 − B1=4 − 1=3',operand:'B1 − A2:B2',nextOperand:'(B1 − A2:B2)',
       cells:[0,2,7],hoverCells:[0,2,7]},
-    {name:'中间式并入更大的结论',seed:'J%EHb{=wS9',kind:'shortest',initial:'A4=(A4 + C5) − C5≤0 − 0=0',
+    {name:'中间式并入更大的结论',seed:'!~!,J%EHb{=wS9',kind:'shortest',initial:'A4=(A4 + C5) − C5≤0 − 0=0',
       final:'A4 + C5=B4 − C3:C4=1 − 1=0',cells:[18,26],hoverCells:[14,18,20,26]},
-    {name:'补齐新增同式',seed:':%6Y%',kind:'shortest',initial:'B3 − A3:B4=3 − 1=2',
+    {name:'补齐新增同式',seed:'!~!\':%6Y%',kind:'shortest',initial:'B3 − A3:B4=3 − 1=2',
       final:'B3 − A3:B4=3 − 1=2',cells:[5,6,8,10,13,14],hoverCells:[5,6,8,10,13,14],occurrences:2},
-    {name:'同一区域同时用于中间式和结论',seed:':=t?[',kind:'proof-chain',initial:'D3=4−A1−2·D4≥4 − 1 − 2=1',
+    {name:'同一区域同时用于中间式和结论',seed:'!~!\':=t?[',kind:'proof-chain',initial:'D3=4−A1−2·D4≥4 − 1 − 2=1',
       final:'D3 = 1',operand:'D3',nextOperand:'D3',cells:[11],hoverCells:[11],holdShortest:true},
-    {name:'补齐后原式消失且同一区域出现在多条新式',seed:'B4HRr?p',kind:'shortest',
+    {name:'补齐后原式消失且同一区域出现在多条新式',seed:'!~!)B4HRr?p',kind:'shortest',
       initial:'A3=A2 − A1:B2≤2 − 2=0',final:'A3 + C3:C5 = 0',operand:'A3',nextOperand:'A3',
       cells:[10],hoverCells:[10],restored:false},
-    {name:'补齐后同范围的定值式不继承减项',seed:':=t?[',kind:'shortest',
+    {name:'补齐后同范围的定值式不继承减项',seed:'!~!\':=t?[',kind:'shortest',
       initial:'B3:D3=C4 − D4≥3 − 1=2',final:'C4 = 3',
       cells:[9,10,11,15],hoverCells:[9,10,11,15],restored:false,replaceRoles:['positive']},
-    {name:'链生成后扩大范围的减法不继承减项格子的正色',seed:':UM=|',kind:'proof-chain',holdShortest:true,
+    {name:'链生成后扩大范围的减法不继承减项格子的正色',seed:'!~!\':UM=|',kind:'proof-chain',holdShortest:true,
       initial:'A2=1+(C2 − B1:C2)≥1 + 0=1',final:'A2 − (C2 − B1:C2)=B1 − C2=2 − 1=1',
       cells:[3,7,9],hoverCells:[3,4,7,9],restored:false,replaceRoles:['positive','negative']},
   ]) await t.test(replaceRoles?name:`${name}后保留原固定高亮`,async()=>{
@@ -232,7 +232,7 @@ test("浏览器实测（4/12）：highlight-restore",{skip,timeout:150000},t=>wi
 
 
   await t.test('刷新推理状态时保留提示按钮的命中节点',async()=>{
-    await loadGame(':%6Y%');
+    await loadGame('!~!\':%6Y%');
     await page(`window.reasonIconBefore=q('reasonMenu').querySelector('svg');
       q('reasonMenu').click();q('answers').click()`);
     await until(()=>page("q('answers').getAttribute('aria-pressed')==='true' && q('board').getAttribute('aria-busy')==='false'"),'答案未打开');
@@ -241,7 +241,7 @@ test("浏览器实测（4/12）：highlight-restore",{skip,timeout:150000},t=>wi
 
 
   await t.test('同一份推导核验完成时保留选中的公式和棋盘高亮',async()=>{
-    await loadGame(':%6Y%');
+    await loadGame('!~!\':%6Y%');
     await page(`(() => {
       const send=Worker.prototype.postMessage;
       Worker.prototype.postMessage=function(data,...rest) {
@@ -278,7 +278,7 @@ test("浏览器实测（4/12）：highlight-restore",{skip,timeout:150000},t=>wi
 
 
   await t.test('快速提示晚于精确核验时也实时显示候选和最短证明',async()=>{
-    await loadGame(':%6Y%',undefined,()=>page(`(() => {
+    await loadGame('!~!\':%6Y%',undefined,()=>page(`(() => {
       const send=Worker.prototype.postMessage;
       const terminate=Worker.prototype.terminate;
       let quickWorker;
@@ -328,7 +328,7 @@ test("浏览器实测（4/12）：highlight-restore",{skip,timeout:150000},t=>wi
     const name=minimumFirst ? '后台证明先返回时，求解一步无需等待普通提示' :
       '普通求解先返回且无结论时，等待面板证明再落标';
     await t.test(name,async()=>{
-      await loadGame(':%6Y%',undefined,()=>page(`(() => {
+      await loadGame('!~!\':%6Y%',undefined,()=>page(`(() => {
         const send=Worker.prototype.postMessage;
         Worker.prototype.postMessage=function(data,...rest) {
           const receive=this.onmessage;
@@ -374,7 +374,7 @@ test("浏览器实测（4/12）：highlight-restore",{skip,timeout:150000},t=>wi
   for(const exactFirst of [false,true]) {
     const name=exactFirst?'完整证明取代未显示的候选时同步发布摘要':'第一份候选公式与侧栏摘要同时显示';
     await t.test(name,async()=>{
-      const seed="T&7+`[jEMZjxD|./!Vp]}9{YV),tvNy./='Sb@j%D;9ZTC~~:l+PrZzO>kBdZ.^n=VOK=xRdQ8]PIm,SfE^f?)&%*-m%j-G)R|28u0:7^_;y(CWuJTO*X;Ci_zo*udbwpmkZ";
+      const seed="!~!y$T&7+`[jEMZjxD|./!Vp]}9{YV),tvNy./='Sb@j%D;9ZTC~~:l+PrZzO>kBdZ.^n=VOK=xRdQ8]PIm,SfE^f?)&%*-m%j-G)R|28u0:7^_;y(CWuJTO*X;Ci_zo*udbwpmkZ";
       await loadGame(seed,undefined,()=>page(`(() => {
         const frame=requestAnimationFrame;
         const post=Worker.prototype.postMessage;

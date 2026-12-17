@@ -248,7 +248,7 @@ test('20×20 默认难度成品包含多处交汇，并经常出现恰好三线�
 });
 
 
-test('50×50 默认难度单路搜索逐点生长出不同的连通开局并完整认证', () => {
+test('50×50 默认难度单路搜索生成不同的无猜结构并完整认证', () => {
   const p={w:50,h:50}, shapes=new Set();
   assert.equal(engine.generationSchedule(p,2).limit,1);
   for(const seed of [3,5,6]) {
@@ -257,10 +257,25 @@ test('50×50 默认难度单路搜索逐点生长出不同的连通开局并完�
     for(let i=0;i<12 && !result?.board;i++) result=search.next().value;
     assert.ok(result?.board,`种子 ${seed} 未在 12 轮内达到默认难度`);
     const {board,report}=result;
-    assert.ok(['connected-transfer','linked-rounds'].includes(result.route));
+    assert.ok(['connected-transfer','linked-rounds','question-seams'].includes(result.route));
     const givens=new Set(board.opening), grown=new Set([board.opening[0]]);
     assert.ok(givens.size>=engine.difficultyDefaults().minPeakClues);
-    for(const v of board.opening.slice(1)) {
+    if(result.route==='question-seams') {
+      assert.ok(board.islands>1 && board.hidden.size>0);
+      for(const v of board.hidden) {
+        assert.equal(board.bombs[v],false,'问号缝安全');
+        assert.ok(givens.has(v),'安全缝已公开，但不公开数字');
+      }
+      const view=engine.opening(board);
+      const constraints=require('../../engine/constraints')(require('../../engine/board')()).constraints;
+      const context=constraints({...p,mines:board.mines,hidden:board.hidden},view,new Set(),board.ns);
+      assert.ok(context.local.every(row=>!board.hidden.has(row.source)),'问号不能泄漏邻域数字');
+      for(const region of board.regions) {
+        const cells=new Set(Array.from({length:region.w*region.h},(_,v)=>(region.y+Math.floor(v/region.w))*p.w+region.x+v%region.w));
+        for(const row of context.local.filter(row=>cells.has(row.source))) assert.ok(row.vs.every(v=>cells.has(v)),
+          '单元数字不应跨越安全问号缝约束另一单元');
+      }
+    } else for(const v of board.opening.slice(1)) {
       assert.ok(board.ns[v].some(u=>!givens.has(u) && board.ns[u].some(w=>grown.has(w))),
         `线索 ${v} 与此前开局断开`);
       grown.add(v);

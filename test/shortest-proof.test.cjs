@@ -45,7 +45,7 @@ test('相同目标的不同最少线索组合仍会比较推导步数',()=>{
 });
 
 test('同一组最少线索列出全部新增结论，且每个结论有证书',()=>{
-  const {board,visible}=require('../features/seed/codec')(engine.adj).decode(':%6Y%');
+  const {board,visible}=require('../features/seed/codec')(engine.adj).decode('!~!\':%6Y%');
   const {move}=engine.shortestHint(board,visible,[],[]);
   assert.deepEqual(move.sources,[9,11,12]);
   assert.deepEqual(move.safe,[5]);
@@ -54,7 +54,7 @@ test('同一组最少线索列出全部新增结论，且每个结论有证书',
 });
 
 test('先发布主结论，最终结果补齐同组线索的其他结论',()=>{
-  const {board,visible}=require('../features/seed/codec')(engine.adj).decode(':%6Y%');
+  const {board,visible}=require('../features/seed/codec')(engine.adj).decode('!~!\':%6Y%');
   const progress=[];
   const result=engine.shortestHint(board,visible,[],[],{
     onCandidate:value=>progress.push(value),onVerified:value=>progress.push(value),
@@ -157,7 +157,7 @@ test('小棋盘最少线索与逐组穷举吻合，证书可逐行核对',()=>{
 
 
 test('148 雷大局面可证实最少 35 条线索且一步得到结论',()=>{
-  const seed='n&>U-!%}*J+.+@,!,w-?.O.s/@/f0-0A0S0f0v1=1a242Y3j405!5b5t6V;+?V@:@LA.B&BKC[D!DLDrE9EME`ErF%FIFmG@GfHvI<J.JnK#KcP7TcUFUXV:W2WWXhY.YXY~~ZEZYZlZ~~[1[U[y]L]r_%_H`:`za/aofDkZ';
+  const seed='!~!o%n&>U-!%}*J+.+@,!,w-?.O.s/@/f0-0A0S0f0v1=1a242Y3j405!5b5t6V;+?V@:@LA.B&BKC[D!DLDrE9EME`ErF%FIFmG@GfHvI<J.JnK#KcP7TcUFUXV:W2WWXhY.YXY~~ZEZYZlZ~~[1[U[y]L]r_%_H`:`za/aofDkZ';
   const {board,visible}=require('../features/seed/codec')(engine.adj).decode(seed);
   const candidates=[];
   const result=engine.shortestHint({w:board.w,h:board.h,mines:148},visible,[],[],{

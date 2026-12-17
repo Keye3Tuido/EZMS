@@ -328,7 +328,7 @@ test('随机生长的预算不会在第 72 个线索处耗尽', () => {
 
 
 test('可行的 7×7 数字草稿可在默认预算内生成完整雷图', () => {
-  const {board:config,visible,flags}=positionSeeds.decode('S#2!!o###6$3$F$W%V%h%{');
+  const {board:config,visible,flags}=positionSeeds.decode('!~!8S#2!!o###6$3$F$W%V%h%{');
   assert.equal(engine.inspect(config,visible,[],flags).status,'deducible');
   const {status,board}=engine.publicBoard(config,visible);
   assert.equal(status,'complete');
@@ -342,7 +342,7 @@ test('可行的 7×7 数字草稿可在默认预算内生成完整雷图', () =>
 
 
 test('7×7 数字草稿的最少线索验证能给出第一步并完成首轮确认', () => {
-  const {board:config,visible,flags}=positionSeeds.decode('S#2!!o###6$3$F$W%V%h%{');
+  const {board:config,visible,flags}=positionSeeds.decode('!~!8S#2!!o###6$3$F$W%V%h%{');
   for(const opening of [true,false]) {
     const {status,move}=engine.hint(config,visible,[],flags,{opening});
     assert.equal(status,'move');
@@ -359,7 +359,7 @@ test('7×7 数字草稿的最少线索验证能给出第一步并完成首轮确
 
 
 test('数字种子优先采用通过整局无猜验证的兼容雷图', () => {
-  const {board:config,visible}=positionSeeds.decode('S#2!!o###6$3$F$W%V%h%{');
+  const {board:config,visible}=positionSeeds.decode('!~!8S#2!!o###6$3$F$W%V%h%{');
   const initial=engine.publicBoard(config,visible);
   assert.equal(engine.verify(initial.board,config,{certify:true}).status,'stuck');
 
@@ -422,7 +422,7 @@ test('宽边界回合缩窄后恢复完整证明及整局难度统计', () => {
 
 
 test('宽边界局面通过精确回退后仍可补齐余局线索统计', () => {
-  const seed='_%zO1Wkf)*]QbfZk.nQjTzM>dS7A%QXP[JA3sK_$Q&*,8izGWcNx3(Pe@9jUb.o@2OuE+-jy6_q.TEwjq+bh7UR$oP>=k/KzFg(';
+  const seed='!~!W$_%zO1Wkf)*]QbfZk.nQjTzM>dS7A%QXP[JA3sK_$Q&*,8izGWcNx3(Pe@9jUb.o@2OuE+-jy6_q.TEwjq+bh7UR$oP>=k/KzFg(';
   const {board,visible,flags}=positionSeeds.decode(seed);
   const options={visible,marks:flags,flags,opening:true};
   const report=engine.verifyPlayable(board,board,options);
