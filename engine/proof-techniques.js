@@ -319,8 +319,9 @@ function makeProofTechniques({range,random,split,equivalentGroups}) {
     if(!total || !local.length) return null;
     const eq=(row,k)=>({kind:'equation',row,k,terms:row.vs.map(v=>[v,k]),rhs:k*row.rhs,sources:[row.source]});
     // 由总雷数的方向与各线索权重写出加权和；系数绝对值超过松弛量的格被钉死（定理 38）。
-    function emit(direction,weights,coeff,slack) {
-      if(!weights.some(Boolean) || slack<0 || !(target===undefined?coeff.some(c=>Math.abs(c)>slack):Math.abs(coeff[target])>slack)) return null;
+    // pinned 由调用方按系数绝对值计数给出时，不再逐格扫描系数。
+    function emit(direction,weights,coeff,slack,pinned) {
+      if(!weights.some(Boolean) || slack<0 || !(target===undefined?(pinned??coeff.some(c=>Math.abs(c)>slack)):Math.abs(coeff[target])>slack)) return null;
       const terms=total.vs.flatMap(v=>coeff[v]?[[v,coeff[v]]]:[]);
       let sum=eq(total,direction);
       for(const [j,k] of weights.entries()) if(k) {
@@ -346,6 +347,15 @@ function makeProofTechniques({range,random,split,equivalentGroups}) {
       for(const direction of [-1,1]) for(let trial=0;trial<10;trial++) {
         const coeff=new Int16Array(total.vs.at(-1)+1), weights=new Int8Array(local.length);
         for(const v of total.vs) coeff[v]=direction;
+        // magnitude[a] 为系数绝对值等于 a 的格数，用于判断是否有格的系数超过松弛量。
+        const magnitude=new Map([[1,total.vs.length]]);
+        const shift=(v,delta)=>{
+          const before=Math.abs(coeff[v]), after=Math.abs(coeff[v]+delta);
+          if(before) magnitude.set(before,magnitude.get(before)-1);
+          if(after) magnitude.set(after,(magnitude.get(after)??0)+1);
+          coeff[v]+=delta;
+        };
+        const above=slack=>{for(const [a,n] of magnitude) if(n>0 && a>slack) return true;return false;};
         let slack=direction*total.rhs-(direction<0?-total.vs.length:0);
         const order=range(local.length);
         for(let pass=0;pass<7;pass++) {
@@ -359,8 +369,8 @@ function makeProofTechniques({range,random,split,equivalentGroups}) {
               if(next<score || next===score && (trial===0?weight===0:r(2)===0)) {score=next;best=weight;}
             }
             slack=score; weights[i]=best;
-            for(const v of row.vs) coeff[v]+=best-old;
-            const move=emit(direction,weights,coeff,slack);
+            if(best!==old) for(const v of row.vs) shift(v,best-old);
+            const move=emit(direction,weights,coeff,slack,target===undefined ? above(slack) : undefined);
             if(move) return move;
           }
         }
