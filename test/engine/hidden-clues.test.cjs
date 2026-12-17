@@ -58,3 +58,14 @@ test('两局都达标时问号比例高的候选优先',()=>{
   assert.ok(compareCandidates(many,few)<0);
   assert.ok(compareCandidates(few,many)>0);
 });
+
+test('难度相近的未达标候选同样按问号比例择优',()=>{
+  let b;for(const r of engine.generate({w:8,h:8,level:'normal'},1)) if(r.board){b=r;break;}
+  // 门槛高到任何棋局都不达标，模拟"搜不到达标局"时候选之间的比较。
+  const rank=engine.generationRanking({w:8,h:8,minAverage:9,minMultiPercent:99,minPeakClues:99});
+  assert.equal(rank.fits(b.report),false);
+  const few={board:b.board,report:b.report,hidden:new Set([1])};
+  const many={board:b.board,report:b.report,hidden:new Set([1,2,3])};
+  assert.ok(rank.compareCandidates(many,few)<0);
+  assert.ok(rank.compareCandidates(few,many)>0);
+});

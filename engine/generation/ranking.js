@@ -89,8 +89,8 @@ function makeGenerationRanking(deps) {
       if(!intersectionCounts.has(board)) intersectionCounts.set(board,countSharedIntersections(board));
       return intersectionCounts.get(board);
     }
-    // 开局删线索后的问号比例（生成线程交出达标局时写入 board.hidden）。
-    const hiddenShare=board=>board?.hidden ? board.hidden.size/Math.max(1,board.bombs.length-board.mines) : undefined;
+    // 开局删线索后的问号比例：候选带 hidden（引擎比较前或生成线程交出前写入），达标局写在 board.hidden。
+    const hiddenShare=a=>{const set=a?.hidden??a?.board?.hidden, b=a?.board; return set&&b ? set.size/Math.max(1,b.bombs.length-b.mines) : undefined;};
     // 难度相近：分档时结构、会话目标、本档含量与次序完全相同，且首个汇总指数相差不超过 10%；
     // 未分档时峰值相差不超过 1、多线索占比不超过 1 个百分点、平均线索不超过 0.05。
     function close(a,b) {
@@ -103,9 +103,9 @@ function makeGenerationRanking(deps) {
         Math.abs(a.averageClues-b.averageClues)<=.05;
     }
     function compareCandidates(a,b) {
-      // 两局都达标且难度相近时，问号比例高的优先；难度差得多时仍按难度。
-      if(fits(a.report) && fits(b.report) && close(a.report,b.report)) {
-        const x=hiddenShare(a.board), y=hiddenShare(b.board);
+      // 难度相近时候选按问号比例高的优先，不要求达标：很多时候搜不到达标局；难度差得多时仍按难度。
+      if(close(a.report,b.report)) {
+        const x=hiddenShare(a), y=hiddenShare(b);
         if(x!==undefined && y!==undefined && Math.abs(y-x)>1e-9) return y-x;
       }
       const priority=comparePriority(a.report,b.report);
