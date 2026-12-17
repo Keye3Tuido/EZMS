@@ -36,3 +36,16 @@ test('问号格打开时不连锁，点它不联动',()=>{
   b.hidden=new Set();
   assert.equal(engine.opening(b).filter(v=>v>=0).length,9);
 });
+
+test('开局删线索后仍无猜，同一棋盘得到同一组问号，再删任一线索都会必须猜',()=>{
+  const p={w:8,h:8,level:'normal'};
+  let b;for(const r of engine.generate(p,1)) if(r.board) {b=r.board;break;}
+  const hidden=engine.hideClues(b,p);
+  assert.ok(hidden.size>0);
+  assert.deepEqual([...engine.hideClues(b,p)].sort((x,y)=>x-y),[...hidden].sort((x,y)=>x-y));
+  const passed=extra=>engine.verifyPlayable({...b,hidden:new Set([...hidden,...extra])},p,{measureDifficulty:false}).status==='passed';
+  assert.ok(passed([]));
+  const opened=new Set(), view=engine.opening({...b,hidden});
+  for(let v=0;v<view.length;v++) if(!b.bombs[v] && !hidden.has(v)) opened.add(v);
+  for(const v of opened) assert.equal(passed([v]),false,`格 ${v} 还能再删`);
+});

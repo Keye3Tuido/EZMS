@@ -12,11 +12,11 @@ function makeMinesEngine(factories) {
   const difficulty=makeDifficulty();
   const {adj,candidate,opening,reveal,numberAction}=board;
   const {equivalentGroups,classify,transfer,possibleMineTotals,selectionTotals,gate}=model;
-  const {analyze,minimumProof,enumerateNoGuess,confirmationTargets,advance,verify,verifyPlayable,hint,playableHint,shortestHint,inspect,expand,publicBoard,materialize}=inference;
+  const {analyze,minimumProof,enumerateNoGuess,confirmationTargets,advance,verify,verifyPlayable,hint,playableHint,shortestHint,inspect,expand,publicBoard,materialize,hideClues}=inference;
   const {growClues,difficultyDefaults,generationRanking,generationSchedule,generate}=generation;
   return {version:22,adj,candidate,opening,reveal,numberAction,analyze,equivalentGroups,minimumProof,classify,transfer,
     enumerateNoGuess,growClues,possibleMineTotals,selectionTotals,confirmationTargets,gate,advance,verify,verifyPlayable,hint,playableHint,shortestHint,inspect,expand,
-    publicBoard,materialize,difficultyDefaults,generationRanking,generationSchedule,generate,
+    publicBoard,materialize,hideClues,difficultyDefaults,generationRanking,generationSchedule,generate,
     assessDifficulty:difficulty.assess,levelExponent:difficulty.levelExponent,levelLayer:difficulty.levelLayer,
     structureScore:difficulty.structureScore,levelContent:difficulty.levelContent,difficultyLevels:difficulty.levels};
 }
@@ -24,7 +24,7 @@ function makeMinesEngine(factories) {
 function minesEngineWorkerSource() {
   // 直接打开 index.html 时，Blob Worker 也能获得与页面相同的模块。
   return [makeMinesBoard,makeSelectionTotals,makeConstraintRows,makeConstraintTransfer,makeConstraintTree,makeConstraintComponents,makeConstraintSearch,makeMinesConstraints,makeMinesShortestProof,makeProofTechniques,
-    makeInferenceCertificate,makeInferenceAnalysis,makeInferencePieces,makeInferenceMinimum,makeInferenceHint,makeInferenceVerify,makeInferencePlayable,makeMinesInference,
+    makeInferenceCertificate,makeInferenceAnalysis,makeInferencePieces,makeInferenceMinimum,makeInferenceHint,makeInferenceVerify,makeInferencePlayable,makeInferenceHiding,makeMinesInference,
     makeClueGrowth,makeCompactCancellation,makeMinesDifficulty,makeCoreLibrary,
     makeGenerationTopology,makeGenerationGrowth,makeGenerationConstruct,makeGenerationIslands,makeGenerationSeams,makeGenerationDense,makeGenerationSplice,makeGenerationContinuation,makeGenerationRanking,makeGenerationSession,makeGenerationSearch,makeMinesGeneration,makeMinesEngine].map(factory=>factory.toString()).join('\n')+
     `\nconst junctionTable=${JSON.stringify(typeof junctionTable!=='undefined'?junctionTable:[])};`+

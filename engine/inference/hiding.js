@@ -1,0 +1,65 @@
+'use strict';
+
+// 开局删线索：在无猜前提下把尽量多的数字格改成问号（docs/difficulty-model.md）。
+// 无猜按游戏的判定：每一轮公开局面的精确分类至少钉死一个安全格，直到打开全部安全格。
+// 逐格试删，仍能无猜通关才保留；某格第 r 轮才打开时，删它不影响此前各轮，从第 r-1 轮的局面接着回放。
+// 试删顺序与次数只由棋盘决定，同一棋盘总得到同一组问号。
+function makeInferenceHiding(deps) {
+  const {random,opening,reveal,constraints,classifyRows}=deps;
+
+  function replay(board,p,hidden,start,budget) {
+    const b={...board,hidden}, q={...p,mines:board.mines,hidden}, {ns}=board;
+    const n=ns.length, goal=n-board.mines;
+    const view=start ? start.view.slice() : opening(b), marks=new Set(start?.marks);
+    const snapshots=[], openedAt=new Map();
+    let round=start ? start.round : 0, opened=0;
+    for(let v=0;v<n;v++) if(view[v]>=0) {opened++;if(!start) openedAt.set(v,0);}
+    while(opened<goal) {
+      snapshots.push({round,view:view.slice(),marks:[...marks]});
+      const context=constraints(q,view,marks,ns);
+      if(context.invalid) return null;
+      const judged=classifyRows(view,context,budget,true);
+      if(judged.status!=='complete') return null;
+      const safe=context.unknown.filter(v=>judged.state[v]==='safe');
+      if(!safe.length) return null;
+      for(const v of context.unknown) if(judged.state[v]==='mine') marks.add(v);
+      round++;
+      for(const v of safe) if(view[v]<0) {
+        const before=view.slice();
+        opened+=reveal(b,view,v,marks);
+        for(let u=0;u<n;u++) if(before[u]<0 && view[u]>=0) openedAt.set(u,round);
+      }
+    }
+    return {snapshots,openedAt};
+  }
+
+  function hideClues(board,p,{tries=Infinity,budget=400000}={}) {
+    const hidden=new Set();
+    let state=replay(board,p,hidden,null,budget);
+    if(!state) return hidden;
+    const r=random((board.seed>>>0)^0x51de);
+    const order=board.bombs.flatMap((mine,v)=>mine?[]:[v]);
+    for(let i=order.length-1;i>0;i--) {const j=r(i+1);[order[i],order[j]]=[order[j],order[i]];}
+    let attempts=0;
+    for(const v of order) {
+      if(attempts>=tries) break;
+      attempts++;
+      const at=state.openedAt.get(v);
+      if(at===undefined) continue;
+      hidden.add(v);
+      // 第 at 轮之前的推导与 v 无关；at 为 0（开局给出）时从头回放。
+      const base=at>0 ? state.snapshots.find(s=>s.round===at-1) : null;
+      const next=replay(board,p,hidden,base,budget);
+      if(!next) {hidden.delete(v);continue;}
+      const kept=state.snapshots.filter(s=>s.round<(at>0?at-1:0));
+      const openedAt=new Map([...state.openedAt].filter(([,round])=>round<(at>0?at:0)));
+      for(const [u,round] of next.openedAt) openedAt.set(u,round);
+      state={snapshots:[...kept,...next.snapshots],openedAt};
+    }
+    return hidden;
+  }
+
+  return {hideClues};
+}
+
+if(typeof module!=='undefined') module.exports=makeInferenceHiding;
