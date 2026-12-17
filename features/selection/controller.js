@@ -120,7 +120,9 @@ function makeSelectionController({$,element,proofPreview,makeView,openWorker,tot
   function updateSelectionReadout() {
     const known=getGame() && selectionHistory.weights.size?selectionKnown():null;
     const {w,h,mines,ns}=getGame()?.board??{};
-    const visible=getGame()?.visible, {clueWeights,rectangleWeights}=selectionHistory;
+    // 问号格不当线索：传给线索拟合的局面里记为未开，已知格仍由 selectionKnown 按已开计入。
+    const hidden=getGame()?.board.hidden, visible=hidden?.size ? getGame().visible.map((n,i)=>hidden.has(i)?-1:n) : getGame()?.visible;
+    const {clueWeights,rectangleWeights}=selectionHistory;
     const key=known?JSON.stringify([w,h,mines,visible,[...known],
       [...selectionHistory.weights],[...clueWeights],[...rectangleWeights]]):null;
     if(key===selectionReadoutKey) return;
@@ -197,7 +199,8 @@ function makeSelectionController({$,element,proofPreview,makeView,openWorker,tot
   function selectBoardCell(i) {
     if(!selectionMode || !getGame() || isEditing() || getGame().state!=='playing') return false;
     if($('selectionMenu').disabled) return true;
-    const clue=getGame().visible[i]>=0?i:undefined;
+    // 问号格不是线索：点它只选它本身（已开，不进选区）。
+    const clue=getGame().visible[i]>=0 && !getGame().board.hidden?.has(i)?i:undefined;
     applySelection(clue===undefined?[i]:getGame().board.ns[clue],{clue,focus:i});
     return true;
   }

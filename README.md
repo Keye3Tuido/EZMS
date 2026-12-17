@@ -28,13 +28,13 @@
 | `rightClick(cell)` | 在格子上模拟右键点击，与手点完全相同：未开格确认必雷，已插旗的格拔旗，数字格在周围未开格数等于数字时自动插旗。 |
 | `hint()` | 高亮下一步用到的线索，返回 Promise。 |
 | `solveOne()` | 确认下一步结论中行优先编号最小的一格，返回 Promise。 |
-| `state()` | 返回当前局面：`w`、`h`、`mines`、`level`、`seed`、`status`、`visible`、`flags`、`confirmed`、`total`、`wrong`、`countdown`。 |
+| `state()` | 返回当前局面：`w`、`h`、`mines`、`level`、`seed`、`status`、`visible`、`hidden`、`flags`、`confirmed`、`total`、`wrong`、`countdown`。 |
 | `seed()` | 只读，返回本局开局种子字符串（与信息栏一致，可在游戏的「导入」中复现这一局）；首局开局前为 `null`。 |
 | `on(type, fn)` | 订阅事件，返回取消订阅的函数。 |
 
 `ezmsPure` 对象已冻结，不能替换或增删方法。`click`、`rightClick`、`hint`、`solveOne` 成功返回 `{ok: true}`，失败返回 `{ok: false, reason}`，不抛异常。`{ok: true}` 表示操作已被游戏接受，不代表点对了：点错仍会返回 `{ok: true}`，随后发出 `wrong` 事件，其 `kind` 是这次尝试的操作。`reason` 为 `loading`（首局尚未开局）、`busy`（开格、通关倒计时、上一个请求或核对进行中，本轮已标齐，对局不在进行中或页面暂不可操作，或没有可用的推导结果）、`invalid`（格子不存在）。
 
-`state()` 中，`status` 为 `loading`、`playing`、`committing`（标齐后停顿并开格）、`won`（通关后倒计时）之一；`visible` 是各格数字（未打开为负数）；`flags` 是已插旗的格子编号；`confirmed` 与 `total` 是本轮已确认格数与需确认总数；`wrong` 是本局错误点击次数；`seed` 是本局开局种子；`countdown` 是倒计时剩余秒数，没有倒计时时为 `null`。
+`state()` 中，`status` 为 `loading`、`playing`、`committing`（标齐后停顿并开格）、`won`（通关后倒计时）之一；`visible` 是各格数字（未打开为负数）；`hidden` 是问号格编号（已打开、安全，但数字不公开，`visible` 中对应的数字不应展示给观众）；`flags` 是已插旗的格子编号；`confirmed` 与 `total` 是本轮已确认格数与需确认总数；`wrong` 是本局错误点击次数；`seed` 是本局开局种子；`countdown` 是倒计时剩余秒数，没有倒计时时为 `null`。
 
 事件：
 

@@ -134,18 +134,21 @@ function makeBoardView({$,format,icon,element,feedback,overlays,inkGlyph,selectB
     let revealed=0;
     for (const [i,b] of buttons.entries()) {
       const n = visible[i], mine=editing && !game.numbers && board.bombs[i];
+      // 问号格：已开、安全，数字不公开。
+      const hiddenClue=n>=0 && board.hidden?.has(i);
       const marked = flags.has(i) || (!editing && state === 'won' && n < 0);
-      const label = mine ? (marked?'雷，有旗':'雷') : n >= 0 ? (n || '空白') : marked ? '旗' : '未开';
+      const label = mine ? (marked?'雷，有旗':'雷') : hiddenClue ? (marked?'问号，安全，数字未知，有旗':'问号，安全，数字未知') : n >= 0 ? (n || '空白') : marked ? '旗' : '未开';
       const marks = ['cell', n >= 0 ? 'open' : 'covered'];
       if (first.has(i)) marks.push('first');
-      if (n > 0) marks.push(`n${n}`);
+      if (hiddenClue) marks.push('hidden-clue');
+      else if (n > 0) marks.push(`n${n}`);
       if (marked) marks.push('flagged');
       if (mine) marks.push('edit-mine');
       if (clues.has(i)) marks.push('clue');
       const answer=game.answers && game.judgment?.state[i];
       if (safe.has(i) || answer==='safe') marks.push('target-safe');
       if (mines.has(i) || answer==='mine') marks.push('target-mine');
-      let body = mine ? icon('mine')+(marked?`<span class="edit-flag">${icon('flag')}</span>`:'') : marked ? icon('flag') : n > 0 || n===0 && editing && game.numbers ? `<span class="cell-number">${n}</span>` : '';
+      let body = mine ? icon('mine')+(marked?`<span class="edit-flag">${icon('flag')}</span>`:'') : marked ? icon('flag') : hiddenClue ? '<span class="cell-number">?</span>' : n > 0 || n===0 && editing && game.numbers ? `<span class="cell-number">${n}</span>` : '';
       const confirmed=game.manual?.marked.get(i);
       paintWeight(b,highlight?.weights?.get(i));
       const red=n<0?confirmedInk(game,i,editing):undefined;

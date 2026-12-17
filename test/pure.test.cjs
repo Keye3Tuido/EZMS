@@ -214,7 +214,7 @@ test('读取局面并订阅新局事件',async()=>{
   h.game().manual={marked:new Map([[1,'safe']]),total:3,done:false};
   const state=h.mode.api.state();
   assert.deepEqual({...state,visible:state.visible.length},
-    {w:8,h:6,mines:10,level:'network',seed:'seed-8x6',status:'playing',visible:48,flags:[4],confirmed:1,total:3,wrong:0,countdown:null});
+    {w:8,h:6,mines:10,level:'network',seed:'seed-8x6',status:'playing',visible:48,hidden:[],flags:[4],confirmed:1,total:3,wrong:0,countdown:null});
   off();
   h.mode.finished();
   await wait(5);

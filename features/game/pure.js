@@ -240,10 +240,10 @@ function makePureMode({prefetch,positionGame,verificationSummary,mount,getGame,r
     const g=getGame();
     const countdownLeft=deadline===null ? null : Math.max(0,Math.ceil((deadline-Date.now())/1000));
     if(phase==='loading' || !g)
-      return {w:0,h:0,mines:0,level:null,seed:null,status:'loading',visible:[],flags:[],confirmed:0,total:0,wrong:0,countdown:null};
+      return {w:0,h:0,mines:0,level:null,seed:null,status:'loading',visible:[],hidden:[],flags:[],confirmed:0,total:0,wrong:0,countdown:null};
     return {w:g.board.w,h:g.board.h,mines:g.board.mines,level:g.p?.level??null,seed:seedOf(g),
       status:phase==='playing' && g.state==='won' ? 'won' : phase,
-      visible:[...g.visible],flags:[...g.flags].sort((a,b)=>a-b),
+      visible:[...g.visible],hidden:[...g.board.hidden??[]].sort((a,b)=>a-b),flags:[...g.flags].sort((a,b)=>a-b),
       confirmed:g.manual?.marked?.size??0,total:g.manual?.total??0,wrong:g.wrongClicks??0,countdown:countdownLeft};
   }
 
