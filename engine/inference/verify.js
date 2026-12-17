@@ -172,6 +172,7 @@ function makeInferenceVerify(deps) {
       })};
   }
 
+  const hintCache=new Map();
   function verify(board,p,options={},compactForRound) {
     p={...p,mines:board.mines};
     const visible=options.visible?.slice()??opening(board), marks=new Set(options.marks), {ns}=board;
@@ -228,12 +229,21 @@ function makeInferenceVerify(deps) {
         if(confirmed.size && confirmed.size===targets.size) {commitRound();continue;}
       }
       let a=openingMemo?.hints[report.steps];
+      if(!a && options.certify) {
+        // 提示只依赖公开信息与选项；缝隙开格与搜索会话会多次重放同一段局面，按完整输入复用。
+        const proven=[...marks].filter(v=>flags.has(v)), opening=(options.opening??!options.visible) && opened===firstOpened;
+        const key=[p.w,p.h,p.mines,visible.join(','),proven.sort((x,y)=>x-y).join(','),[...flags].sort((x,y)=>x-y).join(','),
+          [...round.confirmed].map(([v,kind])=>v+kind).sort().join(','),opening,!!round.compactOnly,!!options.bounds,!!options.escalate,options.useTotal].join('|');
+        a=hintCache.get(key);
+        if(!a) {
+          a=hint(p,visible,proven,flags,{partialBatch:true,opening,useTotal:options.useTotal,compactOnly:round.compactOnly,
+            confirmed:round.confirmed,preview:options.bounds,escalate:options.escalate,ns});
+          if(hintCache.size>=4096) hintCache.delete(hintCache.keys().next().value);
+          hintCache.set(key,a);
+        }
+      }
       if(!a) {
-        a=options.certify ? hint(p,visible,[...marks].filter(v=>flags.has(v)),flags,{partialBatch:true,
-          opening:(options.opening??!options.visible) && opened===firstOpened,
-          useTotal:options.useTotal,
-          compactOnly:round.compactOnly,
-          confirmed:round.confirmed,preview:options.bounds,escalate:options.escalate,ns}) : analyze(p,visible,marks,{ns,useTotal:options.useTotal});
+        a=analyze(p,visible,marks,{ns,useTotal:options.useTotal});
         if(openingMemo) openingMemo.hints[report.steps]=a;
       }
       if(!a.move && options.bounds && a.status!=='invalid') {
