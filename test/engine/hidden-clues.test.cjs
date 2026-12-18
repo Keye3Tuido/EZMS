@@ -70,6 +70,7 @@ test('生成线程对候选和成品通用准备问号，保留连接问号且�
   let calls=0;
   const context={postMessage:data=>sent.push(data),performance:{now:()=>1000},setTimeout,
     makeMinesEngine:()=>({prepareQuestions(board){calls++;return {board,report:{status:'passed'}};},
+      dualSharedOpening(){return null;},generationRanking(){return {target:{}};},verify(){return {status:'stuck'};},
       *generate(p,seed,progress){progress({candidate,tried:1});yield result;}})};
   vm.createContext(context);
   vm.runInContext(code,context);

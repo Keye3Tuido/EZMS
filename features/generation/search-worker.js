@@ -6,7 +6,7 @@ onmessage = async ({data:{p,seed,originalTarget}}) => {
     let updated = -Infinity, sentCandidate, questionQueue=Promise.resolve(), jointBusy=false;
     const engine=makeMinesEngine(), prepared=new WeakMap();
     const launchJointLane=tried=>{
-      if(jointBusy || p.level || p.w*p.h<2500) return;
+      if(jointBusy || p.level || p.w*p.h<2500 || typeof engine.dualSharedOpening!=='function') return;
       jointBusy=true;
       setTimeout(async()=>{
         try {
