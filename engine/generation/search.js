@@ -56,8 +56,9 @@ function makeGenerationSearch(deps) {
     let downsizing=0, topologyDownsizing=2, widerTopologyDownsizing=2;
     const session=startSession({p,seed,onCandidate,ranking:{target,fits,compareClosest,compareCandidates,primary,atLeast:rankAtLeast},multi,linkRounds,denseDefault});
     const {duplicate,certify,progress,improveLaterRounds,improveSeamRounds,atLeast}=session;
+    // 同一搜索会话内，完全相同的正数开局只复用首轮公开证明；余局仍逐盘认证。
+    session.openingMemos=area>=100?new Map():undefined;
     for(let k=1;;k++) {
-      session.openingMemos=area>=100?new Map():undefined;
       const id=r(4294967296), natural=min+r(max-min+1);
       const freeSeed=randomTrials ? random(id^0x4c15) : null;
       for(let i=0;i<randomTrials;i++) {
