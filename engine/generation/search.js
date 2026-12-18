@@ -179,18 +179,6 @@ function makeGenerationSearch(deps) {
           }
         }
       }
-      // 网络档：纯二部随机生长（不开三线索交汇），线索数取面积的 5%～11%，补全后认证。
-      if(p.level==='network') for(let attempt=0;attempt<4;attempt++) {
-        const shapeId=id^Math.imul(attempt+1,0x2b1d);
-        const count=Math.max(3,Math.round(area*(.05+dense(7)/100)));
-        const growth=beginGrowth(ns);
-        const shape=growClues(p,ns,count,shapeId,0,{onPlace:growth.add});
-        if(!shape) continue;
-        const [start]=finishGrowth(p,ns,shapeId,p.mines??Math.round(area*(.18+dense(9)/100)),{...growth,route:shape.route});
-        if(!start) continue;
-        const networkResult=evaluateShaped(start,start.mines,2,undefined,0);
-        if(networkResult) {yield networkResult;return;}
-      }
       // 数推档定向构造整数推导零件（docs/difficulty-model.md §8）：零件之间不共有格，按封闭取值布雷，
       // 零件内的被钉死区域在其余区域已知时仍只能由整数推导得出。自由格雷密度 20%。
       // 权解档放置实测的加权线性零件（splice.js 的 weightedParts，核心取自核心库），同一条路径补全与认证。
@@ -203,6 +191,18 @@ function makeGenerationSearch(deps) {
         if(free<5) continue;
         const splicedResult=evaluateShaped(spliced,placed+Math.max(1,Math.round(free*.2)),2,undefined,0);
         if(splicedResult) {yield splicedResult;return;}
+      }
+      // 网络档：纯二部随机生长（不开三线索交汇），线索数取面积的 5%～11%，补全后认证。
+      if(p.level==='network') for(let attempt=0;attempt<4;attempt++) {
+        const shapeId=id^Math.imul(attempt+1,0x2b1d);
+        const count=Math.max(3,Math.round(area*(.05+dense(7)/100)));
+        const growth=beginGrowth(ns);
+        const shape=growClues(p,ns,count,shapeId,0,{onPlace:growth.add});
+        if(!shape) continue;
+        const [start]=finishGrowth(p,ns,shapeId,p.mines??Math.round(area*(.18+dense(9)/100)),{...growth,route:shape.route});
+        if(!start) continue;
+        const networkResult=evaluateShaped(start,start.mines,2,undefined,0);
+        if(networkResult) {yield networkResult;return;}
       }
       if(junctionPeak) {
         const placeTopology=largeTopology && k>1;
