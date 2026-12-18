@@ -195,7 +195,8 @@ function makeGenerationSearch(deps) {
       // 网络档：纯二部随机生长（不开三线索交汇），线索数取面积的 5%～11%，补全后认证。
       if(p.level==='network') for(let attempt=0;attempt<4;attempt++) {
         const shapeId=id^Math.imul(attempt+1,0x2b1d);
-        const count=Math.max(3,Math.round(area*(.05+dense(7)/100)));
+        const networkRate=area>=1600?.02:.05+dense(7)/100;
+        const count=Math.max(3,Math.round(area*networkRate));
         const growth=beginGrowth(ns);
         const shape=growClues(p,ns,count,shapeId,0,{onPlace:growth.add});
         if(!shape) continue;
