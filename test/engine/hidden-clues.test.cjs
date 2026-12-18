@@ -74,11 +74,14 @@ test('生成线程对候选和成品通用准备问号，保留连接问号且�
   vm.createContext(context);
   vm.runInContext(code,context);
   await context.onmessage({data:{p:{w:2,h:2},seed:1}});
-  assert.equal(sent.length,2);
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(sent.length,4);
   assert.equal(calls,1);
   assert.equal(sent[0].candidate.board,b);
   assert.equal(sent[1].result.board,b);
   assert.deepEqual([...sent[1].result.board.hidden],[3]);
+  assert.equal(sent[2].question.board,b);
+  assert.equal(sent[3].question.board,b);
 });
 
 

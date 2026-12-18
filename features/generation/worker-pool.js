@@ -61,6 +61,15 @@ function makeGenerationController({rank,scheduleFor,logicalCores,randomSeed,open
       lane.onmessage=({data})=>{
         if(activeSearch!==task || !task.active.has(lane)) return;
         if(data.error) {failed(lane,'search',data.error);return;}
+        if(data.question) {
+          const candidate=data.question;
+          if(!candidate?.board) return;
+          if(!closestCandidate || compareCandidates(candidate,closestCandidate)<=0) {
+            closestCandidate={...candidate,p};
+            onCandidate();
+          }
+          return;
+        }
         if(data.progress) {
           task.lanes.set(lane,data.progress);
           if(data.candidate && (!closestCandidate || compareCandidates(data.candidate,closestCandidate)<0)) {

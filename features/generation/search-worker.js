@@ -3,24 +3,29 @@
 const generationWorkerCode=`
 onmessage = async ({data:{p,seed,originalTarget}}) => {
   try {
-    let updated = -Infinity, sentCandidate;
+    let updated = -Infinity, sentCandidate, questionQueue=Promise.resolve();
     const engine=makeMinesEngine(), prepared=new WeakMap();
-    const withQuestions=candidate=>{
+    const withQuestions=async candidate=>{
       if(!candidate?.board) return candidate;
-      if(!prepared.has(candidate.board)) prepared.set(candidate.board,engine.prepareQuestions(candidate.board,p));
-      const question=prepared.get(candidate.board);
+      if(!prepared.has(candidate.board)) prepared.set(candidate.board,questionQueue=questionQueue.then(()=>engine.prepareQuestions(candidate.board,p)));
+      const question=await prepared.get(candidate.board);
       // 只能交出严格认证通过的局面；准备失败时保留生成器原有候选，不伪造新报告。
       return question.report.status==='passed' ? {...candidate,...question} : candidate;
     };
+    const sendQuestion=async candidate=>postMessage({question:await withQuestions(candidate)});
     const sendProgress=({candidate,...progress})=>{
-      postMessage(candidate!==sentCandidate ? {progress,candidate:withQuestions(candidate)} : {progress});
+      if(candidate!==sentCandidate) {
+        postMessage({progress,candidate});
+        sendQuestion(candidate).catch(error=>postMessage({error:error.message}));
+      } else postMessage({progress});
       sentCandidate=candidate;
       updated=performance.now();
     };
     for (const result of engine.generate(p,seed,sendProgress,{originalTarget})) {
       if (result.board) {
         // 任意尺寸、档位均在交出前优化问号，保留已有连接问号。
-        postMessage({result:withQuestions(result)});
+        postMessage({result});
+        sendQuestion(result).catch(error=>postMessage({error:error.message}));
         return;
       }
       if (performance.now() - updated >= 100) sendProgress(result);
