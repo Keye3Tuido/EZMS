@@ -3,8 +3,23 @@
 const generationWorkerCode=`
 onmessage = async ({data:{p,seed,originalTarget}}) => {
   try {
-    let updated = -Infinity, sentCandidate, questionQueue=Promise.resolve();
+    let updated = -Infinity, sentCandidate, questionQueue=Promise.resolve(), jointBusy=false;
     const engine=makeMinesEngine(), prepared=new WeakMap();
+    const launchJointLane=tried=>{
+      if(jointBusy || p.level || p.w*p.h<2500) return;
+      jointBusy=true;
+      setTimeout(async()=>{
+        try {
+          const ns=engine.adj(p.w,p.h), mines=p.mines??Math.round(p.w*p.h*.18);
+          const board=engine.dualSharedOpening(p,ns,16,(seed^Math.imul(tried+1,0x45d9f3b))>>>0,mines);
+          if(!board) return;
+          const report=engine.verify(board,{...p,mines},{certify:true,traceFacts:true});
+          const multi=(report.stepFacts??[]).filter(f=>f.clues>=3).length;
+          if(report.status==='passed' && report.clues>=6 && multi>=2)
+            sendQuestion({board,report,target:engine.generationRanking(p).target,tried,passed:0,constructed:1,route:'dual-shared'}).catch(error=>postMessage({error:error.message}));
+        } finally { jointBusy=false; }
+      },0);
+    };
     const withQuestions=async candidate=>{
       if(!candidate?.board) return candidate;
       if(!prepared.has(candidate.board)) prepared.set(candidate.board,questionQueue=questionQueue.then(()=>engine.prepareQuestions(candidate.board,p)));
@@ -28,7 +43,7 @@ onmessage = async ({data:{p,seed,originalTarget}}) => {
         sendQuestion(result,true).catch(error=>postMessage({error:error.message}));
         return;
       }
-      if (performance.now() - updated >= 100) sendProgress(result);
+      if (performance.now() - updated >= 100) { sendProgress(result); launchJointLane(result.tried??0); }
       // 原目标线程在轮次之间让出事件循环。
       if(originalTarget) await new Promise(resolve=>setTimeout(resolve,0));
     }
