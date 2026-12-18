@@ -68,6 +68,12 @@ function makeGenerationController({rank,scheduleFor,logicalCores,randomSeed,open
             closestCandidate={...candidate,p};
             onCandidate();
           }
+          if(data.final) {
+            const {tried}=progress();
+            task.lanes.set(lane,{...task.lanes.get(lane),tried:Math.max(task.lanes.get(lane)?.tried??0,tried)});
+            stop();
+            onResult(candidate,p,tried);
+          }
           return;
         }
         if(data.progress) {
@@ -102,9 +108,9 @@ function makeGenerationController({rank,scheduleFor,logicalCores,randomSeed,open
           return;
         }
         task.lanes.set(lane,result);
-        const {tried}=progress();
-        stop();
-        onResult(result,p,tried);
+        task.finalResult={lane,result};
+        // 等待 Worker 完成最终问号准备；question(final) 到达后再终止并开局。
+        return;
       };
       lane.onerror=()=>failed(lane,'worker');
       try { lane.postMessage({p,seed,originalTarget}); }

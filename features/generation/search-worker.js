@@ -12,7 +12,7 @@ onmessage = async ({data:{p,seed,originalTarget}}) => {
       // 只能交出严格认证通过的局面；准备失败时保留生成器原有候选，不伪造新报告。
       return question.report.status==='passed' ? {...candidate,...question} : candidate;
     };
-    const sendQuestion=async candidate=>postMessage({question:await withQuestions(candidate)});
+    const sendQuestion=async(candidate,final=false)=>postMessage({question:await withQuestions(candidate),final});
     const sendProgress=({candidate,...progress})=>{
       if(candidate!==sentCandidate) {
         postMessage({progress,candidate});
@@ -25,7 +25,7 @@ onmessage = async ({data:{p,seed,originalTarget}}) => {
       if (result.board) {
         // 任意尺寸、档位均在交出前优化问号，保留已有连接问号。
         postMessage({result});
-        sendQuestion(result).catch(error=>postMessage({error:error.message}));
+        sendQuestion(result,true).catch(error=>postMessage({error:error.message}));
         return;
       }
       if (performance.now() - updated >= 100) sendProgress(result);
