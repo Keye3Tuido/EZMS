@@ -9,7 +9,7 @@ function makeGenerationConstruct(deps) {
     const observe=state=>{if(!furthest || state.opened>furthest.opened) furthest=state;};
     if(options.simple) options={...options,observe};
     const result=grow(p,seed,ns,mines,openingSeed,continuation,hard,options);
-    if(result || !options.simple) return result;
+    if(result || !options.simple || options.fastSimple) return result;
     // 保留原生长序列；只在失败后以密度备选重新接合，不增加开局格。
     const density=grow(p,seed,ns,mines,openingSeed,continuation,hard,{...options,densityBranches:true});
     if(density) return density;
@@ -415,9 +415,11 @@ function makeGenerationConstruct(deps) {
   }
 
   function* shapedCompletions(p,ns,mines,start,seed,limit=8) {
-    for(let attempt=0;attempt<Math.min(limit,2);attempt++) {
+    // 大棋盘每轮换用新的首岛；同一首岛只保留一次简单补全，避免把失败回溯重复两遍。
+    const attempts=Math.min(limit,p.level&&p.w*p.h>=2500?1:2);
+    for(let attempt=0;attempt<attempts;attempt++) {
       const branch=(seed^Math.imul(attempt,0x9e3779b9))>>>0;
-      const board=construct(p,branch,ns,mines,start,undefined,null,{simple:true});
+      const board=construct(p,branch,ns,mines,start,undefined,null,{simple:true,fastSimple:p.level&&p.w*p.h>=2500});
       if(board) yield board;
       // 网络档优先使用公开推理外扩；扰动会对大盘重复完整回放，交给后续搜索轮处理。
       if(p.level==='network') continue;
