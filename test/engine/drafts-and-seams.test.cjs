@@ -177,6 +177,18 @@ test('几何双共享联合布雷可产生多个公开认证轮次', () => {
   assert.ok(found.clues>=3);
 });
 
+test('联合开局几何统一求雷可形成多个认证轮次',()=>{
+  const engine=require('../../engine/index'),ns=engine.adj(8,8),p={w:8,h:8,mines:16};
+  let found;
+  for(let seed=0;seed<40&&!found;seed++) {
+    const board=engine.dualSharedOpening(p,ns,8,seed,16);
+    if(!board) continue;
+    const report=engine.verify(board,p,{certify:true,traceFacts:true});
+    if(report.status==='passed' && new Set((report.stepFacts??[]).map(f=>f.round)).size>=2) found=report;
+  }
+  assert.ok(found);assert.ok(found.steps>0);
+});
+
 test('普通逐点生长从已有共同盖格直接延伸，形成三线索交汇', () => {
   const p={w:20,h:20}, ns=engine.adj(p.w,p.h);
   let direct=0, extendedJunction=0;
