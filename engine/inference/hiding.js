@@ -33,22 +33,26 @@ function makeInferenceHiding(deps) {
   }
 
   // 贪心：按 order 逐格试删，从受影响的轮次接着回放。返回保留的问号集合。
-  function greedy(board,p,hidden,order,budget) {
+  function greedy(board,p,hidden,order,budget,{maxPasses=3}={}) {
     let state=replay(board,p,hidden,null,budget);
     if(!state) return false;
-    for(const v of order) {
-      if(hidden.has(v)) continue;
-      const at=state.openedAt.get(v);
-      if(at===undefined) continue;
-      hidden.add(v);
-      // 第 at 轮之前的推导与 v 无关；at 为 0（开局给出）时从头回放。
-      const base=at>0 ? state.snapshots.find(s=>s.round===at-1) : null;
-      const next=replay(board,p,hidden,base,budget);
-      if(!next) {hidden.delete(v);continue;}
-      const kept=state.snapshots.filter(s=>s.round<(at>0?at-1:0));
-      const openedAt=new Map([...state.openedAt].filter(([,round])=>round<(at>0?at:0)));
-      for(const [u,round] of next.openedAt) openedAt.set(u,round);
-      state={snapshots:[...kept,...next.snapshots],openedAt};
+    for(let pass=0;pass<maxPasses;pass++) {
+      const before=hidden.size;
+      for(const v of order) {
+        if(hidden.has(v)) continue;
+        const at=state.openedAt.get(v);
+        if(at===undefined) continue;
+        hidden.add(v);
+        // 第 at 轮之前的推导与 v 无关；at 为 0（开局给出）时从头回放。
+        const base=at>0 ? state.snapshots.find(s=>s.round===at-1) : null;
+        const next=replay(board,p,hidden,base,budget);
+        if(!next) {hidden.delete(v);continue;}
+        const kept=state.snapshots.filter(s=>s.round<(at>0?at-1:0));
+        const openedAt=new Map([...state.openedAt].filter(([,round])=>round<(at>0?at:0)));
+        for(const [u,round] of next.openedAt) openedAt.set(u,round);
+        state={snapshots:[...kept,...next.snapshots],openedAt};
+      }
+      if(hidden.size===before) break;
     }
     return true;
   }
@@ -96,7 +100,7 @@ function makeInferenceHiding(deps) {
     for(let i=order.length-1;i>0;i--) {const j=r(i+1);[order[i],order[j]]=[order[j],order[i]];}
     // 保留自然零格连锁；非零数字遍布整盘，不限制尺寸、档位或群岛位置。
     const hidden=new Set(original);
-    greedy(board,p,hidden,order,budget);
+    greedy(board,p,hidden,order,budget,{maxPasses:3});
     const proposed=order.filter(v=>hidden.has(v));
     let result={board,report:baseline}, used=0;
     function tryGroup(cells) {

@@ -3,9 +3,9 @@
 // 最少线索：在已找到的推导上求钉死目标所需的最少线索组。
 function makeInferenceMinimum(deps) {
   const {range,adj,equivalentGroups,constraints,classify,transfer,transferRows,transferCounts,pieceContext,pieceOf,pieceKey,smallSupportMinimum,classifyRows,elementary,escalatedBudget,targetProof,hasIndependentFrontier,clueComponents,isWideFrontier}=deps;
+  const componentTotalsCache=new Map();
+  const totalsKey=(visible,local,cells)=>visible.join(',')+'|'+local.map(row=>row.source+':'+row.rhs+':'+row.vs.join('.')).sort().join(';')+'|'+cells.join('.');
 
-  // Verify the support of an already established conclusion. An opposing
-  // witness must violate at least one clue in every possible proof of it.
   function minimumProof(p,visible,marks,move,{ns=adj(p.w,p.h),budget=120000,
     target=move.vs[0],value=move.value,alternative=false,knownSafe,context}={}) {
     const {rows,unknown,frontier}=context??constraints(p,visible,marks,ns,knownSafe);
@@ -55,9 +55,15 @@ function makeInferenceMinimum(deps) {
         const key=pieceKey(local);
         let set=pieceTotals.get(key);
         if(set===undefined) {
-          const totals=transferCounts(visible,{rows:local,local,unknown:cells},left,'totals');
-          if(totals.status==='budget' || !spend(1)) {left=-1;return null;}
-          set=totals.status==='complete' ? countBits(totals.values) : 0n;
+          const cacheKey=totalsKey(visible,local,cells);
+          set=componentTotalsCache.get(cacheKey);
+          if(set===undefined) {
+            const totals=transferCounts(visible,{rows:local,local,unknown:cells},left,'totals');
+            if(totals.status==='budget' || !spend(1)) {left=-1;return null;}
+            if(totals.status!=='complete') return false;
+            set=countBits(totals.values);
+            componentTotalsCache.set(cacheKey,set);
+          }
           pieceTotals.set(key,set);
         }
         if(!set) return false;
@@ -288,8 +294,6 @@ function makeInferenceMinimum(deps) {
     return left>=0 ? {...move,minimum:true} : {...move,minimum:false,lowerBound:lowerBound(reached)};
   }
 
-  // 线索缺失时，沿两块共用的交集交替传递 ±1，直到缺口。若每个交集都能向两侧
-  // 调整，所有私有格都需要完整线索图。全盘总雷数最多需在图外调整一格。
   function transferMinimum({rows,local,unknown,frontier},move) {
     const {sources,inequality}=move;
     if(sources.length<3 || sources.length!==local.length || move.kind!=='linear' ||
@@ -347,7 +351,6 @@ function makeInferenceMinimum(deps) {
     return transferRows(ids.map(()=>-1),{rows:abstractRows,local:active,unknown:ids},16000).status==='complete';
   }
 
-  // 去掉任意一个数字后仍保留总雷数。若每个未开格仍可取两值，所有更小的线索子集也成立。
   function sharedTransferMinimum(visible,context,move,budget) {
     const {local,rows,unknown}=context;
     const {sources,kind,slack}=move;
@@ -393,10 +396,6 @@ function makeInferenceMinimum(deps) {
     return minimizeWithin(p,visible,marks,move,ns,judgment,{...options,minimumBudget:escalatedBudget});
   }
 
-  // 逐岛求最少线索：线索分成几片时，每片在自己的子局面（pieceOf）里求最少线索，整盘取各片最小值。
-  // 子局面里的反例都能补成全盘反例，所以各片的下界对全盘成立；只接受不含子局面总雷数行的推导，
-  // 这样的推导只用真实线索，在全盘同样钉死目标。任何一片不能证完时返回 undefined，由全盘搜索接手。
-  // 子局面的最少线索只取决于该片线索、所含格和子局面总雷数，回放中未改动的岛可直接复用。
   const islandCache=new Map();
   function islandMinimum(p,visible,marks,move,ns,judgment,context,options) {
     if(!transferCounts || context.frontier.size<=64) return;
@@ -489,10 +488,10 @@ function makeInferenceMinimum(deps) {
     return {...best,positionMinimum,lowerBound:!positionMinimum && checkedAll && Number.isFinite(lower) ? lower : undefined};
   }
 
-  function openingProof(p,visible,move,ns,judgment=classify(p,visible,{nodeBudget:120000}),options) {
+  const openingProof=(p,visible,move,ns,judgment=classify(p,visible,{nodeBudget:120000}),options)=>{
     const best=minimizeMove(p,visible,new Set(),move,ns,judgment,options);
     return {...best,openingMinimum:best.positionMinimum};
-  }
+  };
 
   return {minimumProof,transferMinimum,sharedTransferMinimum,componentMinimum,minimizeMove,minimizeWithin,openingProof};
 }

@@ -382,7 +382,7 @@ change rate per component (boundaries belong between different rates)
     "engine-constraints": 5,
     "engine-cores": 3,
     "engine-generation": 13,
-    "engine-inference": 16,
+    "engine-inference": 17,
     "features-editor": 2,
     "features-game": 26,
     "features-generation": 9,
