@@ -48,7 +48,7 @@ Status: maintained by cleararch. Sections 1-3 are regenerated from the code on e
 | BND-04 | measure | warn | main holds 0 types and 64 branches |
 | BND-05 | measure | info | 0 partial boundaries (interface and its only implementations in one component) |
 | TST-01 | auto | pass | production code does not depend on tests |
-| TST-02 | measure | info | 16 test files exercise inner layers directly, 22 go through outer layers |
+| TST-02 | measure | info | 17 test files exercise inner layers directly, 22 go through outer layers |
 | TST-03 | measure | warn | 0 test references to component internals, 3 tests coupled to 8 or more production files |
 | TST-04 | auto | pass | no test-support code inside production components |
 | TST-05 | measure | info | 0 inner components have no tests; 0 platform ties in inner layers |
@@ -275,12 +275,12 @@ main holds 0 types and 64 branches
 
 ### TST-02
 
-16 test files exercise inner layers directly, 22 go through outer layers
+17 test files exercise inner layers directly, 22 go through outer layers
 
 ```json
 {
-  "test_files": 64,
-  "test_only_inner_layers": 16,
+  "test_files": 66,
+  "test_only_inner_layers": 17,
   "tests_through_outer_layers": 22
 }
 ```
@@ -297,8 +297,8 @@ main holds 0 types and 64 branches
 }
 ```
 - test/proof-panel/helpers.cjs: depends on 13 production files
-- test/engine/difficulty.test.cjs: depends on 12 production files
 - test/engine/outward-growth.test.cjs: depends on 8 production files
+- test/engine/difficulty.test.cjs: depends on 12 production files
 
 ### TST-05
 
@@ -459,3 +459,9 @@ decoupling mode: source-level (one deployable)
 - **CLS-01** (2026-12-17, agent): 简单外扩仍在原construct内共享固定邻域与雷数可行性，只在原序列失败时增加确定性密度备选重试；其他现有模块修订保持原职责。无需复制构造器或新增依赖。 Reason: 20×20固定8种子全部外扩成功，30×30 seed3完成并严格认证552步；原路径成功样本保持。高难构造不使用重试分支，回归测试核验原开局和邻域不变。
 - **CLS-01** (2026-12-17, agent): construct 保留两条已验证生长序列，仅在失败时新增浅前瞻分支以减少预测分析预算；不改变固定首岛、雷数或最终认证。其余既有模块修改维持先前职责划分。 Reason: 50×50 seed3在新增分支完成，严格认证1519步，未增加开局格；12×12、20×20、30×30已成功样本保留。预算为固定分析/回溯次数，无墙钟终止或零格比例筛选。
 - **CLS-01** (2026-12-17, agent): islands内新增安全问号缝组合，单元独立无总雷数验证，search仅在超大普通低峰目标使用该组合循环并禁止角落堆雷回退；construct保留公开约束的外扩与末盘接合，其他修改沿用既有模块职责。 Reason: 实际50×50种子1/2/3/5/6均达标，未降低无猜和难度门槛；35×40也通过。新增回归验证局部总雷数不可偷用、问号缝不提供数字、组合不达标持续搜索而不回退。无新外部依赖，测试直接核验领域逻辑与真实页面。
+- **CLS-01** (2026-12-17, agent): 超大普通低峰生成在既有群岛模块组合独立认证的局部结构，按边界真实雷约束择优，保持原雷数预算，搜索模块禁止角落堆雷回退。局部无总雷数可解及整盘原难度认证均保留，其余模块职责不变。 Reason: 最终506项Node测试通过，23项浏览器测试通过；实际50×50多种子在平均>=1.5、多线索>=8%、峰值>=5及原雷数范围内达标，真实零格与连通区域单独统计，不扣问号。无新增外部依赖，复用现有构造/认证接口。
+- **CLS-01** (2026-12-17, agent): 直接优化 construct.js 内既有局部组合搜索的去重键与预算前置检查，不增加新接口或替代实现。32条以内采用精确三进制整数，较大输入保留字符串路径。 Reason: 54个局部输入与提交版本输出相同，三组50×50整盘与完整报告哈希一致，506项Node回归通过。没有新依赖、主入口业务逻辑或视图修改。
+- **DEP-11** (2026-12-18, agent): 本轮没有新增平台或类型分支；hint.js 的 Set 兼容判断属于原有输入规范化，不复制到生成模块。 Reason: 候选身份修复仅将已存在的 hidden 安全条件纳入排序稳定的去重键。
+- **CLS-01** (2026-12-18, agent): construct/islands/search 修改现有布雷策略以移除被否定的角落堆雷和预分块；continuation/session 在原有候选认证与续局扩展点补入布局改进及问号身份。hiding/hint/verify 修正原有难度不降低约束、精确结论状态与诊断说明，插件无法修复原入口的错误。 Reason: 候选语义包括雷图、开局和隐藏数字条件，必须统一会话去重；公开认证不依赖真实雷图替代证明。整体生成质量尚未验收。
+- **CLS-01** (2026-12-18, agent): 现有构造、群岛和搜索入口移除被否定策略；续局与会话修正已存在的候选身份及改进入口；hiding/hint/verify 修正旧约束和状态。minimum 在原最小性判定处调用 pieces 的小支持集补证，复用既有依赖顺序，不增加插件或第二套认证入口。 Reason: pieces 承载公开子局面证据，新增后备仅穷尽三元公开条件，包括总雷数；全部分类完整且无固定格才补证。原四线索推导仍是有效上界，固定规模和共享节点预算限制成本。
+- **CLS-01** (2026-12-18, agent): 保留现有生成/认证入口并修复其内部语义：构造移除否定的布局策略并跳过公开首岛未变的重复预算失败；群岛/搜索/续局/会话统一现行补全与问号身份；hiding/hint/verify 维持严格条件及准确状态；minimum 调用 pieces 的小支持集精确下界后备。 Reason: 首岛外交换不改变初始数字与总雷数，初始分类未完成时重复计算无收益；回归257降至1且不交付未认证盘。小支持集后备仅全部完整分类后成立，保持原最少线索和难度标准。

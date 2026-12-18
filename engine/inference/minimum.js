@@ -2,7 +2,7 @@
 
 // 最少线索：在已找到的推导上求钉死目标所需的最少线索组。
 function makeInferenceMinimum(deps) {
-  const {range,adj,equivalentGroups,constraints,classify,transfer,transferRows,transferCounts,pieceContext,pieceOf,pieceKey,classifyRows,elementary,escalatedBudget,targetProof,hasIndependentFrontier,clueComponents,isWideFrontier}=deps;
+  const {range,adj,equivalentGroups,constraints,classify,transfer,transferRows,transferCounts,pieceContext,pieceOf,pieceKey,smallSupportMinimum,classifyRows,elementary,escalatedBudget,targetProof,hasIndependentFrontier,clueComponents,isWideFrontier}=deps;
 
   // Verify the support of an already established conclusion. An opposing
   // witness must violate at least one clue in every possible proof of it.
@@ -485,7 +485,7 @@ function makeInferenceMinimum(deps) {
       lower=lower===undefined || boundOf(check)===undefined ? undefined : Math.min(lower,boundOf(check));
       if(check.sources.length<best.sources.length) best=check;
     }
-    const positionMinimum=minimum || best.sources.length<=2;
+    const positionMinimum=minimum || best.sources.length<=2 || smallSupportMinimum?.(visible,context,best.sources.length,minimumBudget,skip);
     return {...best,positionMinimum,lowerBound:!positionMinimum && checkedAll && Number.isFinite(lower) ? lower : undefined};
   }
 

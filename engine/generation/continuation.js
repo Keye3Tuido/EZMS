@@ -2,7 +2,7 @@
 
 // 续局：保留开局，重放并交换后续轮次以改善剩余难度。
 function makeGenerationContinuation(deps) {
-  const {candidate,random,reveal,verify,summarizeSupports}=deps;
+  const {candidate,random,reveal,verify,summarizeSupports,assess,structureScore}=deps;
 
   function continuationReplay(p,board,previous,point) {
     const rounds=[], prefix=[];
@@ -158,7 +158,54 @@ function makeGenerationContinuation(deps) {
     }
   }
 
-  return {continuationReplay,continuationSwaps,extendContinuations};
+  // 完整认证驱动的布局改进。中间态可跨越局部最优，但交出的最佳状态始终
+  // 保持原开局、总雷数、本档结构及原有推理工作量，不用“已打开更多”替代难度。
+  function* refineLayouts(p,board,seed,target) {
+    const r=random(seed), baseline=verify(board,p,{certify:true,trace:true});
+    if(baseline.status!=='passed' || !baseline.steps) return;
+    const rounds=report=>new Set(report.stepFacts.map(f=>f.round)).size;
+    const frozen=new Set(board.opening.flatMap(v=>[v,...board.ns[v]]));
+    const free=board.bombs.flatMap((_,v)=>!frozen.has(v) && !board.hidden?.has(v)?[v]:[]);
+    if(!free.length) return;
+    const structure=report=>p.level?structureScore(assess(report.stepFacts),p.level):0;
+    const baseStructure=structure(baseline), baseRounds=rounds(baseline);
+    const score=report=>Math.min(1,report.averageClues/target.average)+
+      (target.multiPercent?Math.min(1,report.advancedDensity/(target.multiPercent/100)):1);
+    let best={board,report:baseline},current=best;
+    const seen=new Set();
+    for(let trial=0;trial<2048;trial++) {
+      const easy=current.report.trace.filter(m=>(m.sources?.length??0)<=2)
+        .flatMap(m=>[...m.safe??[],...m.mines??[]]);
+      const near=new Set(easy.flatMap(v=>board.ns[v])), pool=free.filter(v=>near.has(v) && !current.board.hidden?.has(v));
+      const available=pool.length?pool:free.filter(v=>!current.board.hidden?.has(v));
+      if(!available.length) return;
+      const a=available[r(available.length)];
+      const opposite=free.filter(v=>!current.board.hidden?.has(v) && current.board.bombs[v]!==current.board.bombs[a]);
+      if(!opposite.length) return;
+      const b=opposite[r(opposite.length)], bombs=current.board.bombs.slice();
+      [bombs[a],bombs[b]]=[bombs[b],bombs[a]];
+      let candidate={...current.board,bombs,clues:board.ns.map(row=>row.reduce((sum,v)=>sum+Number(bombs[v]),0))};
+      if(trial%4===3) {
+        const hidden=new Set(current.board.hidden), choices=current.board.clues.flatMap((n,v)=>
+          !current.board.bombs[v] && n>0 && !hidden.has(v)?[v]:[]);
+        if(choices.length) {hidden.add(choices[r(choices.length)]);candidate={...current.board,hidden};}
+      }
+      const key=candidate.bombs.map(Number).join('')+':'+[...candidate.hidden??[]].sort((a,b)=>a-b).join(',');
+      if(seen.has(key)) {yield;continue;}
+      seen.add(key);
+      const report=verify(candidate,p,{certify:true,trace:true});
+      if(report.status!=='passed' || structure(report)<baseStructure || report.steps<baseline.steps ||
+        rounds(report)<baseRounds || report.clues<baseline.clues) {yield;continue;}
+      const delta=score(report)-score(current.report);
+      if(delta>=0 || r(1000000)/1000000<Math.exp(delta/.025)) current={board:candidate,report};
+      const preserves=report.averageClues>=baseline.averageClues && report.advancedDensity>=baseline.advancedDensity;
+      if(preserves && score(report)>score(best.report)) {best={board:candidate,report};yield best;}
+      else yield;
+      if(trial%200===199) current=best;
+    }
+  }
+
+  return {continuationReplay,continuationSwaps,extendContinuations,refineLayouts};
 }
 
 if(typeof module!=='undefined') module.exports=makeGenerationContinuation;

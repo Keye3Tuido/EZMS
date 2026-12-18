@@ -33,7 +33,8 @@ function makeGenerationConstruct(deps) {
     const clues=ns.map(row=>row.reduce((sum,v)=>sum+Number(bombs[v]),0));
     const hidden=new Set(), givens=start.givens.slice();
     const board={w:p.w,h:p.h,ns,mines,seed,first:givens[0],opening:givens,bombs,clues,hidden};
-    const view=opening(board), marks=new Set(), q={...p,mines,hidden};
+    // partial.view/marks 来自公开推理，不是读取真实雷图；固定 map 保证这些数字在接合后不变。
+    const view=partial.view.slice(), marks=new Set(partial.marks), q={...p,mines,hidden};
     while(view.some((v,i)=>v<0 && !bombs[i])) {
       const context=constraints(q,view,marks,ns), judged=classifyRows(view,context,120000,true);
       if(judged.status!=='complete') return null;
@@ -45,9 +46,9 @@ function makeGenerationConstruct(deps) {
       let best, score=-1;
       for(const v of sites) {
         const test=view.slice();test[v]=clues[v];hidden.add(v);
-        const move=analyze(q,test,marks,{ns}).move;
-        const after=move ? null : classifyRows(test,constraints(q,test,marks,ns),24000,true);
-        const fixed=move ? move.vs.filter(u=>u!==v && !marks.has(u)).length : after?.status==='complete' ? context.unknown.filter(u=>u!==v && !marks.has(u) && (after.state[u]==='safe'||after.state[u]==='mine')).length : 0;
+        // 接缝选择只需公共可行域的固定格，不必先搜索加权/消元技巧。
+        const after=classifyRows(test,constraints(q,test,marks,ns),24000,true);
+        const fixed=after.status==='complete' ? context.unknown.filter(u=>u!==v && !marks.has(u) && (after.state[u]==='safe'||after.state[u]==='mine')).length : 0;
         hidden.delete(v);
         if(fixed>0 && fixed>score) {best=v;score=fixed;}
       }
@@ -76,6 +77,15 @@ function makeGenerationConstruct(deps) {
         for(let i=chosen.length-1;i>=0;i--) {const trial=chosen.filter((_,j)=>j!==i);if(unlock(trial)) chosen.splice(i,1);}
         for(const v of chosen) {hidden.add(v);givens.push(v);view[v]=clues[v];}
       } else {hidden.add(best);givens.push(best);view[best]=clues[best];}
+    }
+    if(start.route && start.view) {
+      // 安全问号也会减少未知变量；固定雷图并不足以保留首岛必要性。
+      const initial=opening(board), context=constraints(q,initial,new Set(),ns);
+      for(const source of start.givens) {
+        const rows=context.rows.filter(row=>row.source!==source), local=rows.filter(row=>row.source!==-1);
+        const without=classifyRows(initial,{...context,rows,local,frontier:new Set(local.flatMap(row=>row.vs))},120000,true);
+        if(without.status!=='complete' || context.unknown.some(v=>without.state[v]==='safe' || without.state[v]==='mine')) return null;
+      }
     }
     return board;
   }
@@ -108,9 +118,9 @@ function makeGenerationConstruct(deps) {
       return analyses.get(key);
     }
 
-    function commitRing(state,ring,scale,spread=false) {
-      let free=0, remaining=mines;
-      for(const v of state) {free+=Number(v<0);remaining-=Number(v===1);}
+    function commitRing(state,ring,scale,spread=false,counts) {
+      let [free,remaining]=counts??[0,mines];
+      if(!counts) for(const v of state) {free+=Number(v<0);remaining-=Number(v===1);}
       if(remaining<0||remaining>free) return false;
       const max=Math.min(remaining,ring.length), min=Math.max(0,remaining-free+ring.length);
       // 简单外扩一次至多引入一个新雷，必要时由全局剩余雷数强制更多。
@@ -119,7 +129,8 @@ function makeGenerationConstruct(deps) {
       if(simple) {
         // 新数字外圈联合布雷：先让尚无邻雷的安全前沿得到约束，
         // 不再因随机抽样漏雷而主动制造零格。仅操作未固定的 ring。
-        const fresh=range(n).filter(v=>state[v]===0 && ns[v].some(u=>ring.includes(u)) && !ns[v].some(u=>state[u]===1));
+        const fresh=[...new Set(ring.flatMap(v=>ns[v]))].sort((a,b)=>a-b)
+          .filter(v=>state[v]===0 && !ns[v].some(u=>state[u]===1));
         for(let k=0;k<count;k++) {
           const scores=ring.map(v=>fresh.reduce((sum,u)=>sum+Number(ns[u].includes(v) && !ns[u].some(x=>state[x]===1)),0));
           const best=Math.max(...scores), choices=range(ring.length).filter(j=>scores[j]===best);
@@ -145,10 +156,13 @@ function makeGenerationConstruct(deps) {
       const options=new Map(), seen=new Set();
       let budget=hard?900:300;
       const maxSize=hard?6:4;
+      // 至多 32 条线索的三进制权重向量精确落在安全整数内；同一组合与遍历顺序无关，免去排序和字符串分配。
+      const codes=rows.length<=32 ? new Map(rows.map((row,i)=>[row,3**i])) : null;
       // Search clue combinations, then force only the free cells required to reach their bound.
-      function expand(group,weights) {
-        const key=group.map((row,i)=>[row.v,weights[i]]).sort(([a],[b])=>a-b).join(';');
-        if(!budget || seen.has(key)) return;
+      function expand(group,weights,code=0) {
+        if(!budget) return;
+        const key=codes ? code : group.map((row,i)=>[row.v,weights[i]]).sort(([a],[b])=>a-b).join(';');
+        if(seen.has(key)) return;
         seen.add(key);
         budget--;
         if(group.length>=3) {
@@ -169,12 +183,12 @@ function makeGenerationConstruct(deps) {
         const next=new Set(group.flatMap(row=>row.links));
         for(const row of next) if(!group.includes(row)) {
           if(!budget) break;
-          for(const sign of [1,-1]) expand([...group,row],[...weights,sign]);
+          for(const sign of [1,-1]) expand([...group,row],[...weights,sign],code+(codes?.get(row)??0)*(sign>0?1:2));
         }
       }
       const starts=rows.filter(row=>fresh.has(row.v));
       if(hard) starts.sort((a,b)=>b.vs.filter(v=>free.has(v)).length-a.vs.filter(v=>free.has(v)).length);
-      for(const row of starts) for(const sign of [1,-1]) expand([row],[sign]);
+      for(const row of starts) for(const sign of [1,-1]) expand([row],[sign],(codes?.get(row)??0)*(sign>0?1:2));
       return [...options.values()].sort((a,b)=>b.rank-a.rank).slice(0,hard?16:8).map(o=>o.force);
     }
 
@@ -216,6 +230,7 @@ function makeGenerationConstruct(deps) {
       const patterns=directed && (edge.length || swaps.size)?directedRings(fixed,view,known,targets,edge,swaps):[];
       const samples=edge.length || swaps.size?limit:1;
       const trials=samples+patterns.length;
+      const counts=simple ? [fixed.reduce((sum,v)=>sum+Number(v<0),0),mines-fixed.reduce((sum,v)=>sum+Number(v===1),0)] : undefined;
       for(let i=0;i<trials;i++) {
         const state=fixed.slice(), next=view.slice();
         const force=patterns[i-samples]??[];
@@ -226,7 +241,7 @@ function makeGenerationConstruct(deps) {
           [state[a],state[b]]=[state[b],state[a]];
         }
         const scale=i===0 ? 1 : !simple && i===limit-1 ? 0 : .4+r(161)/100;
-        if(!commitRing(state,edge.filter(v=>state[v]<0),scale,simple && densityBranches && i%3===2)) continue;
+        if(!commitRing(state,edge.filter(v=>state[v]<0),scale,simple && densityBranches && i%3===2,counts)) continue;
         for(const v of targets) next[v]=number(state,v);
         const key=state.join(',');
         if(seen.has(key)) continue;
@@ -276,7 +291,7 @@ function makeGenerationConstruct(deps) {
     // its verified proof are shared by every continuation.
     let planned;
     for(let step=0;step<n*3;step++) {
-      if(simple && options.observe) options.observe({opened:amountOpen(visible),map:map.slice()});
+      if(simple && options.observe) options.observe({opened:amountOpen(visible),map:map.slice(),view:visible.slice(),marks:[...marks]});
       if(analysisBudget<0) return null;
       if(amountOpen(visible)===n-mines) {
         // Every remaining cell must be a mine by the public total.
@@ -298,7 +313,7 @@ function makeGenerationConstruct(deps) {
       if(move) {
         for(const v of move.mines) marks.add(v);
         if(!move.safe.length) continue;
-        const candidates=propose(map,visible,marks,move.safe,simple?12:hard?10:7,!simple);
+        const candidates=propose(map,visible,marks,move.safe,simple?12:hard?10:7,!simple)??[];
         // A simple continuation needs a next deduction, not a minimum-clue proof.
         const ranked=simple ? candidates.map(c=>({...c,score:preview(c,marks,options.shallow?1:2)})) : hard ? candidates.sort((a,b)=>(b.move?.sources.length??2)-(a.move?.sources.length??2))
           .slice(0,7).map(c=>({...c,...rateOption(c,marks)})) :
@@ -319,89 +334,93 @@ function makeGenerationConstruct(deps) {
     return null;
   }
 
-  // 完整矩形的边界可成批推理，避免余区的锯齿边缘稀释开局难度。
-  function* rectangularCompletions(p,ns,mines,{map,givens},seed) {
-    if(p.mines!=null) return;
-    const {w,h}=p, n=ns.length;
-    const local=map.reduce((sum,v)=>sum+Number(v===1),0);
-    const wanted=mines-local;
-    const min=Math.round(n*.16), max=Math.round(n*.31);
-    const xs=givens.map(v=>v%w), ys=givens.map(v=>Math.floor(v/w));
-    const horizontal=[Math.min(...xs),w-1-Math.max(...xs)];
-    const vertical=[Math.min(...ys),h-1-Math.max(...ys)];
-    const options=[];
-    for(const transpose of [false,true]) for(const reverse of [false,true]) {
-      const room=(transpose?horizontal:vertical)[Number(reverse)]-2;
-      const breadth=transpose?h:w;
-      for(let depth=1;depth<=room;depth++) {
-        const length=Math.min(breadth,Math.round(wanted/depth));
-        const total=local+length*depth;
-        if(length>1 && total>=min && total<=max) options.push({transpose,reverse,depth,length,ratio:Math.abs(total-mines)+.25*(breadth-length)});
-      }
-    }
-    const draw=random(seed^0x47b1);
-    for(const option of options) option.ratio+=draw(5);
-    options.sort((a,b)=>a.ratio-b.ratio);
-    const tried=new Set();
-    for(const {transpose,reverse,depth,length} of options) {
-      const key=Number(transpose)+2*Number(reverse);
-      if(tried.has(key)) continue;
-      tried.add(key);
-      const breadth=transpose?h:w, height=transpose?w:h;
-      const offset=draw(2)?0:breadth-length;
-      const bombs=Array.from(map,v=>v===1);
-      for(let d=0;d<depth;d++) for(let b=offset;b<offset+length;b++) {
-        const row=reverse?height-1-d:d;
-        bombs[transpose?row+b*w:b+row*w]=true;
-      }
+  // 从原开局反复求解；卡点附近只调整首岛尚未固定的雷位，每次从头重验。
+  function perturbCompletion(p,ns,mines,start,seed) {
+    const r=random(seed^0x6dc), free=range(ns.length).filter(v=>start.map[v]<0);
+    const left=mines-start.map.reduce((sum,v)=>sum+Number(v===1),0);
+    if(left<0 || left>free.length) return null;
+    for(let i=free.length-1;i>0;i--) {const j=r(i+1);[free[i],free[j]]=[free[j],free[i]];}
+    const bombs=Array.from(start.map,v=>v===1);
+    for(const v of free.slice(0,left)) bombs[v]=true;
+    const evaluate=bombs=>{
       const clues=ns.map(row=>row.reduce((sum,v)=>sum+Number(bombs[v]),0));
-      yield {w,h,ns,mines:local+depth*length,seed,bombs,clues,opening:givens,first:givens[0]};
-      if(tried.size===2) return;
+      const board={w:p.w,h:p.h,ns,mines,seed,bombs,clues,opening:start.givens.slice(),first:start.givens[0]};
+      const view=opening(board), marks=new Set(), config={...p,mines};
+      let initialBudget=false;
+      while(view.some((v,i)=>v<0 && !bombs[i])) {
+        const context=constraints(config,view,marks,ns), judged=classifyRows(view,context,24000,true);
+        if(judged.status!=='complete') {initialBudget=view.every((v,i)=>v<0 || start.givens.includes(i)) && !marks.size;break;}
+        const safe=context.unknown.filter(v=>judged.state[v]==='safe');
+        for(const v of context.unknown) if(judged.state[v]==='mine') marks.add(v);
+        if(!safe.length) break;
+        for(const v of safe) reveal(board,view,v,marks);
+      }
+      const opened=amount=>amount.reduce((sum,v)=>sum+Number(v>=0),0);
+      return {board,view,marks,initialBudget,score:opened(view),done:opened(view)===ns.length-mines};
+    };
+    // 相交数字的差集给出布雷候选；不把局部调整当作推理依据，仍完整重放。
+    const difference=(best)=>{
+      const rows=constraints({...p,mines},best.view,best.marks,ns).local;
+      const mutable=new Set(free.filter(v=>best.view[v]<0 && !best.marks.has(v)));
+      const boundary=new Set(rows.flatMap(row=>row.vs)), plans=[];
+      for(let i=0;i<rows.length;i++) for(let j=i+1;j<rows.length;j++) {
+        const A=rows[i],B=rows[j],a=new Set(A.vs),b=new Set(B.vs);
+        if(!A.vs.some(v=>b.has(v))) continue;
+        for(const side of [A.vs.filter(v=>!b.has(v)),B.vs.filter(v=>!a.has(v))]) for(const value of [0,1]) {
+          const changes=side.filter(v=>Number(best.board.bombs[v])!==value);
+          if(changes.length && changes.every(v=>mutable.has(v))) plans.push({changes,value});
+        }
+      }
+      while(plans.length) {
+        const {changes,value}=plans.splice(r(plans.length),1)[0], changed=best.board.bombs.slice();
+        const delta=changes.reduce((sum,v)=>sum+value-Number(changed[v]),0);
+        const reservoir=[...mutable].filter(v=>!boundary.has(v) && Number(changed[v])===Number(delta>0));
+        if(reservoir.length<Math.abs(delta)) continue;
+        for(const v of changes) changed[v]=!!value;
+        for(let k=0;k<Math.abs(delta);k++) changed[reservoir.splice(r(reservoir.length),1)[0]]=delta<0;
+        if(rows.some(row=>{
+          const before=row.vs.reduce((sum,v)=>sum+Number(best.board.bombs[v]),0);
+          const after=row.vs.reduce((sum,v)=>sum+Number(changed[v]),0);
+          return before>0 && before<row.vs.length && (after===0 || after===row.vs.length);
+        })) continue;
+        return changed;
+      }
+    };
+    let best=evaluate(bombs);
+    // 首岛外交换不改变原开局数字或总雷数，无法消除同一公开问题的分类预算失败。
+    if(best.initialBudget) return null;
+    for(let round=0;round<32 && !best.done && free.length;round++) {
+      const near=new Set(range(ns.length).filter(v=>best.view[v]>=0).flatMap(v=>ns[v]));
+      const edge=free.filter(v=>near.has(v)), pool=edge.length?edge:free;
+      let next;
+      for(let trial=0;trial<8;trial++) {
+        const a=pool[r(pool.length)], opposite=free.filter(v=>best.board.bombs[v]!==best.board.bombs[a]);
+        if(!opposite.length) break;
+        const b=opposite[r(opposite.length)];
+        const pair=trial%2 ? difference(best) : null, changed=pair??best.board.bombs.slice();
+        if(!pair) [changed[a],changed[b]]=[changed[b],changed[a]];
+        const tested=evaluate(changed);
+        if(!next || tested.score>next.score) next=tested;
+        if(tested.done) break;
+      }
+      if(!next || next.score<best.score) break;
+      best=next;
     }
+    return best.board;
   }
 
-  // 在线索图外尝试可通过零格连片展开的续局。已有线索的邻域保持原样。
-  function* shapedCompletions(p,ns,mines,{map,givens,dense},seed,limit=8) {
-    const {w,h}=p;
-    const free=range(ns.length).filter(v=>map[v]<0);
-    const remaining=mines-map.reduce((sum,v)=>sum+Number(v===1),0);
-    if(remaining<=0 || remaining>=free.length) return;
-    const r=random(seed^0x6dc);
-    const corners=[0,w-1,(h-1)*w,ns.length-1], first=r(corners.length);
-    const seen=new Set();
-    const order=range(corners.length).map(i=>corners[(i+first)%corners.length]);
-    if(dense) {
-      const gx=givens[0]%w, gy=Math.floor(givens[0]/w);
-      const distance=v=>Math.abs(v%w-gx)+Math.abs(Math.floor(v/w)-gy);
-      order.sort((a,b)=>distance(a)-distance(b));
-    }
-    // 连续铺满边带通常只有一处不平整边界，减少外围的重复基础推理。
-    const bands=dense ? order.slice(0,2).flatMap(corner=>[[corner,'rows'],[corner,'columns']]) : [];
-    const cornersFirst=[false,true].flatMap(rectangular=>order.map(corner=>[corner,rectangular?'square':'diagonal']));
-    const variants=dense ? [...cornersFirst,...bands] : cornersFirst;
-    for(const [corner,kind] of variants.slice(0,limit)) {
-      const x=corner%w, y=Math.floor(corner/w), buckets=new Map();
-      for(const v of free) {
-        const dx=Math.abs(v%w-x),dy=Math.abs(Math.floor(v/w)-y);
-        const distance=kind==='rows'?dy*w+dx:kind==='columns'?dx*h+dy:
-          kind==='square'?Math.max(dx,dy)*(w+h)+dx+dy:dx+dy;
-        if(!buckets.has(distance)) buckets.set(distance,[]);
-        buckets.get(distance).push(v);
-      }
-      // 同一距离内保留格子编号顺序，只排序距离档位。
-      const extra=[];
-      for(const distance of [...buckets.keys()].sort((a,b)=>a-b)) {
-        const cells=buckets.get(distance);
-        extra.push(...cells.slice(0,remaining-extra.length));
-        if(extra.length===remaining) break;
-      }
-      const key=extra.slice().sort((a,b)=>a-b).join(',');
-      if(seen.has(key)) continue;
-      seen.add(key);
-      const bombs=Array.from(map,v=>v===1);
-      for(const v of extra) bombs[v]=true;
-      const clues=ns.map(row=>row.reduce((sum,v)=>sum+Number(bombs[v]),0));
-      yield {w,h,ns,mines,seed,bombs,clues,opening:givens,first:givens[0]};
+  // 共同入口不再返回角落雷堆；外围失败时用求解器指导未固定区扰动。
+  function* rectangularCompletions(p,ns,mines,start,seed) {
+    yield* shapedCompletions(p,ns,mines,start,seed,2);
+  }
+
+  function* shapedCompletions(p,ns,mines,start,seed,limit=8) {
+    for(let attempt=0;attempt<Math.min(limit,2);attempt++) {
+      const branch=(seed^Math.imul(attempt,0x9e3779b9))>>>0;
+      const board=construct(p,branch,ns,mines,start,undefined,null,{simple:true});
+      if(board) yield board;
+      const trial=perturbCompletion(p,ns,mines,start,branch);
+      if(trial) yield trial;
     }
   }
 

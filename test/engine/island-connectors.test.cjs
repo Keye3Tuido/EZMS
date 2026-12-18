@@ -127,36 +127,6 @@ test('初始 minimum-unavailable 不是需猜，不据此补开；短边上限�
   assert.deepEqual([...api.islandCompletions({w:31,h:31},adj(31,31),20,{map:[],givens:[]},7)],[]);
 });
 
-test('问号缝单元必须能在没有局部总雷数时解完，不能把局部雷数当作全盘事实',()=>{
-  let generated=0;
-  const api=makeIslands({random,adj,
-    opening:board=>board.clues.map((c,v)=>board.opening.includes(v)?c:-1),
-    constraints:()=>({unknown:[1],rows:[]}),
-    classifyRows:()=>({status:'complete',state:['open','either']}),
-    reveal:()=>assert.fail('未证明安全不得开格'),
-    generate:function*(){generated++;yield {board:{w:8,h:8,ns:adj(8,8),opening:[0],bombs:Array(64).fill(false),clues:Array(64).fill(0)}};},
-    verify:()=>assert.fail('局部无猜未通过不应计难度'),
-  });
-  assert.deepEqual([...api.tiledCompletions({w:50,h:50},1)],[]);
-  assert.equal(generated,16);
-});
-
-test('超大低峰目标只继续结构组合，不回退角落补全且不放宽门槛',()=>{
-  const makeSearch=require('../../engine/generation/search');
-  const attempted=[], board={opening:[0]}, report={status:'passed',steps:1,openingMinimum:true};
-  const api=makeSearch({adj,random,
-    generationRanking:()=>({target:{peak:5,average:1.5,multiPercent:8},fits:()=>false}),
-    standardDifficulty:()=>({minAverage:1.2,minMultiPercent:5,minPeakClues:2}),
-    difficultyDefaults:()=>({minAverage:1.5,minMultiPercent:8,minPeakClues:5}),
-    usesLargeTopology:()=>false,
-    startSession:()=>({constructed:0,passed:0,certify:()=>report,progress:k=>({tried:k})}),
-    tiledCompletions:function*(p,seed){attempted.push(seed);yield board;},
-    shapedCompletions:()=>assert.fail('不得回退角落堆雷'),
-  });
-  const run=api.generate({w:50,h:50},1);
-  assert.equal(run.next().value.tried,1);
-  assert.equal(run.next().value.tried,2);
-  assert.equal(attempted.length,2);
-  assert.notEqual(attempted[0],attempted[1]);
-  run.return();
+test('不提供预分块再生成的拼接入口',()=>{
+  assert.equal(makeIslands({}).tiledCompletions,undefined);
 });

@@ -2,7 +2,7 @@
 
 // 搜索会话：记录已试过的布局，认证候选，保留最接近目标的棋局，并管理续局改进。
 function makeGenerationSession(deps) {
-  const {exactSharedRegions,extendContinuations,usesAllClues,verify}=deps;
+  const {exactSharedRegions,extendContinuations,usesAllClues,verify,refineLayouts}=deps;
 
   function startSession({p,seed,onCandidate,ranking:{target,fits,compareClosest,compareCandidates,primary,atLeast:rankAtLeast},multi,linkRounds,denseDefault}) {
     const seen=new Set(), leveled=!!p.level;
@@ -14,8 +14,9 @@ function makeGenerationSession(deps) {
       .008*Math.min(depth,5)+.006*Math.min(linkedRounds,5);
     let passed=0, constructed=0, closest, closestMetrics;
     let continuation, continuationAnchor, bestContinuation, exhaustedAnchor;
-    let seamAnchor, seamContinuation;
-    const layoutKey=board=>board.opening.slice().sort((a,b)=>a-b)+':'+board.bombs.map(Number).join('');
+    let seamAnchor, seamContinuation, layoutAnchor, layoutRefinement, layoutExhausted=false;
+    const layoutKey=board=>board.opening.slice().sort((a,b)=>a-b)+':'+board.bombs.map(Number).join('')+
+      ':'+[...(board.hidden??[])].sort((a,b)=>a-b).join(',');
     function duplicate(board) {
       const key=layoutKey(board);
       if(seen.has(key)) return true;
@@ -40,6 +41,7 @@ function makeGenerationSession(deps) {
       if(report.status==='passed' && report.steps) {
         board.fixedLayout=true;
         passed++;
+        if(!layoutRefinement && (!layoutAnchor || compareCandidates({board,report},layoutAnchor)<0)) layoutAnchor={board,report};
         if(report.openingMinimum && (leveled || report.clues>=target.peak) && !fits(report) &&
           (!bestContinuation || (leveled ? !atLeast(bestContinuation.report,report) : progressScore(report)>progressScore(bestContinuation.report)))) {
           bestContinuation={board,report};
@@ -60,6 +62,19 @@ function makeGenerationSession(deps) {
       return report;
     }
     function improveLaterRounds(tried) {
+      if(p.level && layoutAnchor && refineLayouts && !layoutExhausted) {
+        layoutRefinement??=refineLayouts(p,layoutAnchor.board,seed^0x51a7,target);
+        for(let i=0;i<8;i++) {
+          const next=layoutRefinement.next();
+          if(next.done) {layoutExhausted=true;break;}
+          if(!next.value || duplicate(next.value.board)) continue;
+          const {board}=next.value;
+          constructed++;
+          const report=certify(board,tried);
+          if(report?.status==='passed' && report.steps && fits(report))
+            return {board,report,target,tried,passed,constructed,route:'refined-layout'};
+        }
+      }
       if(!(linkRounds || denseDefault) || !bestContinuation) return;
       if(!continuation && exhaustedAnchor===bestContinuation.board) return;
       if(!continuation || continuationAnchor.mines!==bestContinuation.board.mines ||
@@ -109,6 +124,7 @@ function makeGenerationSession(deps) {
     }
     return {duplicate,certify,progress,improveLaterRounds,improveSeamRounds,atLeast,
       get passed() {return passed;}, get constructed() {return constructed;}, set constructed(value) {constructed=value;},
+      get refining() {return !!layoutRefinement && !layoutExhausted;},
       get closest() {return closest;}, set openingMemos(value) {openingMemos=value;}};
   }
 

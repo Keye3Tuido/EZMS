@@ -2,7 +2,7 @@
 
 // 持续搜索：按轮次尝试各条构造路径，交给搜索会话认证，直到找到达标棋局。
 function makeGenerationSearch(deps) {
-  const {adj,islandCompletions,tiledCompletions,beginGrowth,growClues,branchedOpenings,candidate,compactCancellation,compactOverlap,compareGrowthOptions,construct,countSharedIntersections,denseOpeningSearch,difficultyDefaults,finishGrowth,generationRanking,growLayout,growTopologyLayout,growWithin,growthOptions,growthSafeCells,nearbyClues,opening,projectDenseOpening,pruneTopology,random,rectangularCompletions,reduceTopology,refine,seamPlacements,seedCompact,seedLargeOpening,seedOpening,shapedCompletions,spliceParts,weightedParts,standardDifficulty,startSession,topologyOf,topologyTrials,topologyVariants,usesLargeTopology,verify}=deps;
+  const {adj,islandCompletions,beginGrowth,growClues,branchedOpenings,candidate,compactCancellation,compactOverlap,compareGrowthOptions,construct,countSharedIntersections,denseOpeningSearch,difficultyDefaults,finishGrowth,generationRanking,growLayout,growTopologyLayout,growWithin,growthOptions,growthSafeCells,nearbyClues,opening,projectDenseOpening,pruneTopology,random,rectangularCompletions,reduceTopology,refine,seamPlacements,seedCompact,seedLargeOpening,seedOpening,shapedCompletions,spliceParts,weightedParts,standardDifficulty,startSession,topologyOf,topologyTrials,topologyVariants,usesLargeTopology,verify}=deps;
 
   function* generate(p,seed,onCandidate,options={}) {
     const {originalTarget=false}=options;
@@ -56,20 +56,6 @@ function makeGenerationSearch(deps) {
     let downsizing=0, topologyDownsizing=2, widerTopologyDownsizing=2;
     const session=startSession({p,seed,onCandidate,ranking:{target,fits,compareClosest,compareCandidates,primary,atLeast:rankAtLeast},multi,linkRounds,denseDefault});
     const {duplicate,certify,progress,improveLaterRounds,improveSeamRounds,atLeast}=session;
-    if(tiledCompletions && minSide>30 && p.mines==null && target.peak<=9 && (!p.level || p.level==='normal')) {
-      // 结构组合不达标就继续搜索，不回退角落堆雷制造大片空白。
-      for(let k=1;;k++) {
-        for(const board of tiledCompletions(p,(seed^Math.imul(k-1,0x9e3779b9))>>>0)) {
-          session.constructed++;
-          const report=certify(board,k);
-          if(report?.status==='passed' && report.openingMinimum && report.steps && fits(report)) {
-            yield {board,report,target,tried:k,passed:session.passed,constructed:session.constructed,route:'question-seams'};
-            return;
-          }
-        }
-        yield progress(k);
-      }
-    }
     for(let k=1;;k++) {
       session.openingMemos=area>=100?new Map():undefined;
       const id=r(4294967296), natural=min+r(max-min+1);
@@ -139,8 +125,6 @@ function makeGenerationSearch(deps) {
         function* completions() {
           // 大棋盘先试群岛：零格少，各岛可分别认证。
           // 岛只有 6～9 条线索，峰值目标更高时不用群岛。
-          const outward=(!hard || target.peak<=9) && construct(p,id,ns,mineCount,start,undefined,null,{simple:true});
-          if(outward) yield outward;
           if(target.peak<=9) yield* islandCompletions(p,ns,mineCount,start,id);
           if(start.dense && (!denseDefault || k%2) && Math.min(p.w,p.h)>=16) yield* rectangularCompletions(p,ns,mineCount,start,id);
           yield* shapedCompletions(p,ns,mineCount,start,id,limit);

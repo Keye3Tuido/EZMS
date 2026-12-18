@@ -80,9 +80,9 @@ test('原高难路径仍执行最少线索认证',()=>{
   assert.equal(checked,1);
 });
 
-test('evaluateShaped 在角落补全前只尝试一次简单外扩并交 session.certify',()=>{
+test('evaluateShaped 经统一补全入口并交 session.certify',()=>{
   const calls=[], p={w:8,h:8,level:'network'}, start={givens:[0],map:[],view:[]};
-  const outward={opening:[0],bombs:[]}, corner={opening:[0],bombs:[]};
+  const outward={opening:[0],bombs:[]};
   const target={peak:1,average:1,multiPercent:0};
   const api=makeSearch({adj:board.adj,random:board.random,candidate:()=>null,
     generationRanking:()=>({target,fits:()=>true}),standardDifficulty:()=>({minAverage:1,minMultiPercent:0,minPeakClues:1}),
@@ -91,12 +91,12 @@ test('evaluateShaped 在角落补全前只尝试一次简单外扩并交 session
       certify:b=>{calls.push(b===outward?'certify outward':'certify corner');return {status:'passed',steps:1};}}),
     beginGrowth:()=>({}),growClues:()=>({route:'network'}),finishGrowth:()=>[start],
     islandCompletions:function*(){},
-    construct:(...args)=>{calls.push('simple');assert.equal(args[4],start);assert.deepEqual(args[7],{simple:true});return outward;},
-    shapedCompletions:function*(){calls.push('corner');yield corner;},
+    construct:()=>assert.fail('搜索入口不再重复外扩'),
+    shapedCompletions:function*(...args){calls.push('completion');assert.equal(args[3],start);yield outward;},
   });
   const result=api.generate(p,7).next().value;
   assert.equal(result.board,outward);
-  assert.deepEqual(calls,['simple','certify outward']);
+  assert.deepEqual(calls,['completion','certify outward']);
 });
 
 test('外扩不会再奖励零格批量展开：固定回归样本改善并仍严格无猜',()=>{
@@ -127,4 +127,31 @@ for(const seed of [1,2]) test(`50×50种子${seed}卡住接缝可由安全问号
   const report=inference.verify(result,p,{certify:true});
   assert.equal(report.status,'passed');
   assert.ok(report.steps>0);
+});
+
+test('首岛公开条件未变且精确分类预算耗尽，不重复扰动同一分类问题',()=>{
+  const p={w:5,h:5,mines:5},ns=board.adj(5,5),map=Array(25).fill(-1);
+  map[12]=0;for(const v of ns[12])map[v]=Number(v===6);
+  let classified=0;
+  const api=makeConstruct({...deps,analyze:()=>({move:null}),classifyRows:()=>{
+    classified++;return {status:'budget',state:Array(25).fill('unknown')};
+  }});
+  [...api.shapedCompletions(p,ns,5,{map,givens:[12]},1,1)];
+  assert.equal(classified,1);
+});
+
+test('共同补全保持原数字邻域和雷数，不再按角落或矩形堆雷',()=>{
+  const p={w:12,h:12,mines:32}, ns=board.adj(12,12);
+  const growth=deps.growLayout(p,ns,6,2),[start]=deps.finishGrowth(p,ns,2,p.mines,growth);
+  const api=simpleAPI(), before=start.map.slice();
+  for(const method of ['shapedCompletions','rectangularCompletions']) {
+    const first=[...api[method](p,ns,p.mines,start,2,1)];
+    assert.ok(first.length);
+    const result=first[0];
+    assert.equal(result.bombs.filter(Boolean).length,p.mines);
+    for(let v=0;v<ns.length;v++) if(before[v]>=0) assert.equal(result.bombs[v],before[v]===1);
+    for(const v of start.givens) assert.equal(result.clues[v],start.view[v]);
+    assert.deepEqual([...api[method](p,ns,p.mines,start,2,1)][0],result);
+  }
+  assert.deepEqual(start.map,before);
 });

@@ -3,7 +3,7 @@
 // 群岛子局面：线索分成互不相交的几片时，取出其中一片，其余各片固定为一组可行布局，
 // 只留不受任何线索约束的格吸收总雷数。供最少线索搜索逐岛证明。
 function makeInferencePieces(deps) {
-  const {transferCounts,clueComponents,isWideFrontier}=deps;
+  const {transferCounts,clueComponents,isWideFrontier,classifyRows}=deps;
 
   // 线索分成几片（群岛）时，把推导所在的一片单独取出：其余各片固定为一组可行布局，
   // 只留不受任何线索约束的格吸收总雷数。子局面里每个反例都能补上其余各片的布局，成为全盘反例，
@@ -48,7 +48,24 @@ function makeInferencePieces(deps) {
       '|'+piece.unknown.length+'|'+total+'|'+target+'|'+[...skip??[]].filter(v=>part.cells.includes(v)).join('.');
   }
 
-  return {pieceContext,pieceOf,pieceKey};
+  // 若所有三线索子集都没有固定格，则更小子集也没有，已知四线索证明即为局面最小。
+  // 包含总雷数行；只使用公开条件，任何未完成分类或预算耗尽均放弃补证。
+  function smallSupportMinimum(visible,context,count,budget,skip) {
+    const {rows,unknown}=context;
+    if(count!==4 || rows.length<4 || rows.length>30 || !classifyRows) return false;
+    for(let i=0;i<rows.length;i++) for(let j=i+1;j<rows.length;j++) for(let k=j+1;k<rows.length;k++) {
+      if(budget<=0) return false;
+      const subset=[rows[i],rows[j],rows[k]], local=subset.filter(row=>row.source!==-1);
+      const frontier=new Set(local.flatMap(row=>row.vs));
+      const judged=classifyRows(visible,{...context,rows:subset,local,frontier},Math.min(budget,4000),true);
+      budget-=Math.max(1,judged.nodes??1);
+      if(judged.status!=='complete' || unknown.some(v=>!skip?.has(v) &&
+        (judged.state[v]==='safe' || judged.state[v]==='mine'))) return false;
+    }
+    return budget>=0;
+  }
+
+  return {pieceContext,pieceOf,pieceKey,smallSupportMinimum};
 }
 
 if(typeof module!=='undefined') module.exports=makeInferencePieces;

@@ -11,7 +11,7 @@ files:
 - name: growth.js
   purpose: 把线索布局补成可认证的开局，给出继续扩张与紧凑开局的候选
 - name: islands.js
-  purpose: 群岛与安全问号缝组合，局部约束独立认证后交全盘难度与无猜验证
+  purpose: 在已有首岛外生长独立线索岛并处理缝隙，最终带问号局面严格认证
 - name: ranking.js
   purpose: 五档难度的目标、候选比较与持续搜索的线程计划
 - name: seams.js

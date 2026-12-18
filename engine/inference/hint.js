@@ -137,7 +137,7 @@ function makeInferenceHint(deps) {
         }
         // 格已被精确分类钉死但现有技巧都写不出线性推导时，它属于整数推导层
         // （docs/junction-theory.md 定理 22、38）。以全部公开条件的分情况穷举作为推导，再由 minimizeMove 求最少线索。
-        // 宽边界局面不走这条路：它们由 playableHint 与 verifyPlayable 的精确分类整轮推进。
+        // 宽边界同样不得把已钉死的格报告为 stuck；最小性未证完时仍返回 minimum-unavailable。
         // 宽边界分成几片（群岛）时，某片线索单独钉死目标，就以该片全部线索的穷举作为推导，再由 minimizeMove 求最少线索。
         if(!a.move && fixed.length && judgment.status==='complete' && isWideFrontier(context.frontier.size)) {
           const parts=clueComponents(context.local);
@@ -151,7 +151,7 @@ function makeInferenceHint(deps) {
             break;
           }
         }
-        if(!a.move && fixed.length && judgment.status==='complete' && !isWideFrontier(context.frontier.size)) {
+        if(!a.move && fixed.length && judgment.status==='complete') {
           const target=fixed[0];
           a.move={vs:[target],value:Number(judgment.state[target]==='mine'),level:4,kind:'enumeration',exact:true,depth:2,
             sources:context.rows.map(row=>row.source)};

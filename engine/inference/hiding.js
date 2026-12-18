@@ -106,6 +106,7 @@ function makeInferenceHiding(deps) {
       const hidden=new Set([...result.board.hidden??[],...cells]);
       const changed={...board,hidden}, report=verify(changed,p,options);
       const valid=report.status==='passed' && report.steps>=floorSteps && rounds(report)>=floorRounds &&
+        report.averageClues>=baseline.averageClues && report.advancedDensity>=baseline.advancedDensity && report.clues>=baseline.clues &&
         compareLevels(assess(report.stepFacts).levels(q),baseLevels)>=0 &&
         (!p.level || structureScore(assess(report.stepFacts),p.level)>=structureScore(baseAssessment,p.level));
       if(valid) {result={board:changed,report};return;}

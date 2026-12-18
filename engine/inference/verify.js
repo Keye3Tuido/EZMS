@@ -181,7 +181,7 @@ function makeInferenceVerify(deps) {
     const measureDifficulty=options.measureDifficulty!==false;
     if(measureDifficulty) Object.assign(report,{openingClues:0,openingDepth:0,clues:0,
       averageClues:0,advancedDensity:0,multiSteps:0,multiSets:0,longestShallowRun:0,sections:[],stepFacts:[]});
-    // 短边 16～30 时记下零格占比，生成筛选用它限制大片空白（docs/difficulty-model.md）。
+    // 短边 16～30 时记下真实零格占比供诊断，不扣除问号，不以占比阈值筛局。
     const side=Math.min(board.w??p.w,board.h??p.h);
     if(measureDifficulty && side>=16 && side<=30) {
       let zero=0;

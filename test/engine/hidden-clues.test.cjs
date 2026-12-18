@@ -107,3 +107,16 @@ test('隐藏零格不能改变真实零格统计，也不按零格比例拒绝�
   const rank=engine.generationRanking({w:16,h:16,minAverage:1,minMultiPercent:0,minPeakClues:1});
   assert.ok(rank.fits({averageClues:1,advancedDensity:0,clues:1,zeroShare:1}));
 });
+
+test('问号准备不能以分层汇总上升抵消平均线索或多线索占比下降',()=>{
+  const make=require('../../engine/inference/hiding');
+  const b={w:2,h:1,ns:[[1],[0]],bombs:[false,false],clues:[1,1],mines:0,opening:[0],seed:1};
+  const base={status:'passed',steps:2,averageClues:2,advancedDensity:.5,clues:3,stepFacts:[{round:0}]};
+  for(const changed of [{averageClues:1.9},{advancedDensity:.4},{clues:2}]) {
+    const api=make({random:()=>()=>0,opening:()=>[1,-1],reveal:(b,v,i)=>{v[i]=1;return 1;},
+      constraints:()=>({unknown:[1]}),classifyRows:()=>({status:'complete',state:['open','safe']}),
+      verify:board=>({...base,...(board.hidden?.size?changed:{})}),
+      assess:()=>({levels:()=>[1,0,0]}),compareLevels:()=>1,levelExponent:()=>1});
+    assert.equal(api.prepareQuestions(b,{}).board,b);
+  }
+});
