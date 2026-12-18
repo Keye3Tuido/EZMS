@@ -419,6 +419,8 @@ function makeGenerationConstruct(deps) {
       const branch=(seed^Math.imul(attempt,0x9e3779b9))>>>0;
       const board=construct(p,branch,ns,mines,start,undefined,null,{simple:true});
       if(board) yield board;
+      // 网络档优先使用公开推理外扩；扰动会对大盘重复完整回放，交给后续搜索轮处理。
+      if(p.level==='network') continue;
       const trial=perturbCompletion(p,ns,mines,start,branch);
       if(trial) yield trial;
     }
