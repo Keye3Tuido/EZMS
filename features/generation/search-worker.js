@@ -11,7 +11,7 @@ onmessage = async ({data:{p,seed,originalTarget}}) => {
       setTimeout(async()=>{
         try {
           const ns=engine.adj(p.w,p.h), mines=p.mines??Math.round(p.w*p.h*.18);
-          const board=engine.dualSharedOpening(p,ns,16,(seed^Math.imul(tried+1,0x45d9f3b))>>>0,mines);
+          const count=16+(tried%3)*2, board=engine.dualSharedOpening(p,ns,count,(seed^Math.imul(tried+1,0x45d9f3b))>>>0,mines);
           if(!board) return;
           const report=engine.verify(board,{...p,mines},{certify:true,traceFacts:true});
           const multi=(report.stepFacts??[]).filter(f=>f.clues>=3).length;
@@ -45,7 +45,7 @@ onmessage = async ({data:{p,seed,originalTarget}}) => {
       }
       if (performance.now() - updated >= 100) { sendProgress(result); launchJointLane(result.tried??0); }
       // 原目标线程在轮次之间让出事件循环。
-      if(originalTarget) await new Promise(resolve=>setTimeout(resolve,0));
+      if(originalTarget || (!p.level && p.w*p.h>=2500)) await new Promise(resolve=>setTimeout(resolve,0));
     }
   }
   catch (error) { postMessage({error:error.message}); }
