@@ -15,7 +15,7 @@ onmessage = async ({data:{p,seed,originalTarget}}) => {
           if(!board) return;
           const report=engine.verify(board,{...p,mines},{certify:true,traceFacts:true});
           const multi=(report.stepFacts??[]).filter(f=>f.clues>=3).length;
-          if(report.status==='passed' && report.clues>=6 && multi>=2)
+          if(report.status==='passed' && report.clues>=6 && report.averageClues>=1.3 && multi>=2)
             sendQuestion({board,report,target:engine.generationRanking(p).target,tried,passed:0,constructed:1,route:'dual-shared'}).catch(error=>postMessage({error:error.message}));
         } finally { jointBusy=false; }
       },0);
