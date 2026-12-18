@@ -22,7 +22,7 @@ Status: maintained by cleararch. Sections 1-3 are regenerated from the code on e
 | DEP-10 | auto | pass | no framework base classes or annotations inside |
 | DEP-11 | semantic | review | judged per change; see section 4 |
 | CMP-01 | semantic | review | judged per change; see section 4 |
-| CMP-02 | measure | info | 28 of 200 frequently co-changing file pairs cross component boundaries |
+| CMP-02 | measure | info | 27 of 200 frequently co-changing file pairs cross component boundaries |
 | CMP-03 | measure | info | no interface has 8 or more methods |
 | CMP-04 | measure | warn | release metadata: none |
 | CMP-05 | measure | info | 17 components; changes often span components: consider grouping by change (CCP) |
@@ -90,13 +90,13 @@ inner layers depend on abstractions or entities
 
 ### CMP-02
 
-28 of 200 frequently co-changing file pairs cross component boundaries
+27 of 200 frequently co-changing file pairs cross component boundaries
 
 ```json
 {
   "co_changing_pairs": 200,
-  "pairs_across_components": 28,
-  "pairs_within_components": 172,
+  "pairs_across_components": 27,
+  "pairs_within_components": 173,
   "window_days": 90
 }
 ```
@@ -105,11 +105,11 @@ inner layers depend on abstractions or entities
 - engine/index.js + index.html: 8 commits together (100%)
 - index.html + shell/feedback.js: 8 commits together (100%)
 - engine/generation/ranking.js + index.html: 7 commits together (70%)
+- engine/inference/verify.js + index.html: 7 commits together (100%)
 - features/game/pure.js + index.html: 7 commits together (78%)
 - app.js + board/view.js: 6 commits together (50%)
 - app.js + features/game/pure.js: 6 commits together (67%)
-- engine/inference/verify.js + index.html: 6 commits together (100%)
-- features/generation/controller.js + index.html: 6 commits together (100%)
+- engine/generation/search.js + index.html: 6 commits together (75%)
 
 ### CMP-03
 
@@ -381,8 +381,8 @@ change rate per component (boundaries belong between different rates)
     "engine": 17,
     "engine-constraints": 5,
     "engine-cores": 3,
-    "engine-generation": 12,
-    "engine-inference": 15,
+    "engine-generation": 13,
+    "engine-inference": 16,
     "features-editor": 2,
     "features-game": 26,
     "features-generation": 9,
@@ -390,7 +390,7 @@ change rate per component (boundaries belong between different rates)
     "features-proof": 14,
     "features-seed": 1,
     "features-selection": 5,
-    "root": 130,
+    "root": 131,
     "shell": 8,
     "worker": 1
   },

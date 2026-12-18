@@ -108,6 +108,20 @@ test('隐藏零格不能改变真实零格统计，也不按零格比例拒绝�
   assert.ok(rank.fits({averageClues:1,advancedDensity:0,clues:1,zeroShare:1}));
 });
 
+test('删线索回放同轮批量开格只复制一次轮前状态',()=>{
+  const make=require('../../engine/inference/hiding'),n=100;
+  const visible=Array(n).fill(-1);visible[0]=1;
+  let copies=0;
+  visible.slice=function(...args){copies++;return Array.prototype.slice.apply(this,args);};
+  const api=make({opening:()=>visible,random:()=>()=>0,
+    constraints:()=>({unknown:Array.from({length:n-1},(_,i)=>i+1)}),
+    classifyRows:()=>({status:'complete',state:Array(n).fill('safe')}),
+    reveal:(board,view,v)=>{view[v]=1;return 1;}});
+  const hidden=api.hideClues({ns:Array(n).fill([]),bombs:Array(n).fill(false),mines:0,seed:1},{},{order:[]});
+  assert.equal(hidden.size,0);
+  assert.equal(copies,2,'每轮仅一份快照和一份开格前视图，不按安全格数复制整盘');
+});
+
 test('问号准备不能以分层汇总上升抵消平均线索或多线索占比下降',()=>{
   const make=require('../../engine/inference/hiding');
   const b={w:2,h:1,ns:[[1],[0]],bombs:[false,false],clues:[1,1],mines:0,opening:[0],seed:1};

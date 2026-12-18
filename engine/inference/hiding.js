@@ -24,11 +24,10 @@ function makeInferenceHiding(deps) {
       if(!safe.length) return null;
       for(const v of context.unknown) if(judged.state[v]==='mine') marks.add(v);
       round++;
-      for(const v of safe) if(view[v]<0) {
-        const before=view.slice();
-        opened+=reveal(b,view,v,marks);
-        for(let u=0;u<n;u++) if(before[u]<0 && view[u]>=0) openedAt.set(u,round);
-      }
+      // 同轮所有新增格共享轮号；开格顺序不变，整盘差异只需在本轮结束时扫描一次。
+      const before=view.slice();
+      for(const v of safe) if(view[v]<0) opened+=reveal(b,view,v,marks);
+      for(let u=0;u<n;u++) if(before[u]<0 && view[u]>=0) openedAt.set(u,round);
     }
     return {snapshots,openedAt};
   }
