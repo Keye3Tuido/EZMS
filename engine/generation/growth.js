@@ -2,7 +2,28 @@
 
 // 开局生长：把线索布局补成可认证的开局，并给出继续扩张与紧凑开局的候选。
 function makeGenerationGrowth(deps) {
-  const {range,random,opening,constraints,transferRows,classifyRows,elementary,analyze,openingProof,growWithin,pickGrowthNode,sharedGrowthRegions,usesAllClues,beginGrowth,growClues,growLayout,topologyOf,branchedTopology}=deps;
+  const {range,random,candidate,opening,constraints,transferRows,classifyRows,elementary,analyze,openingProof,growWithin,pickGrowthNode,sharedGrowthRegions,usesAllClues,beginGrowth,growClues,growLayout,topologyOf,branchedTopology}=deps;
+
+  function dualSharedGeometry(p,ns,count,seed,mines,makeBoard=(cells,seed,trial)=>{
+    const board=candidate({...p,mines,start:'random'},seed^Math.imul(trial+1,0x45d9f3b),ns);
+    if(!board || cells.some(v=>board.bombs[v])) return;
+    board.opening=cells;
+    return board;
+  }) {
+    const shapes=[];
+    for(let i=0;i<48;i++) {
+      const shape=sharedOpening(p,ns,count,seed^Math.imul(i+1,0x9e3779b9),mines);
+      if(shape) shapes.push(shape.givens);
+    }
+    for(let i=0;i<shapes.length;i++) for(let j=i+1;j<shapes.length;j++) {
+      const opening=[...new Set([...shapes[i],...shapes[j]])];
+      if(opening.length<count+4) continue;
+      for(let trial=0;trial<64;trial++) {
+        const board=makeBoard(opening,seed^Math.imul(i+1,trial+1),trial);
+        if(board) return board;
+      }
+    }
+  }
 
   function sharedOpening(p,ns,count,seed,mines) {
     const growth=beginGrowth(ns), shape=growClues(p,ns,count,seed,3,{onPlace:growth.add});
@@ -291,7 +312,7 @@ function makeGenerationGrowth(deps) {
     return hard ? starts.sort((a,b)=>b.clues-a.clues || b.judgment.depth-a.judgment.depth).slice(0,3) : starts;
   }
 
-  return {sharedOpening,finishGrowth,growthSafeCells,hasShortGrowthProof,growthDirections,sharedGrowthDirections,branchedOpenings,growthOptions,compareGrowthOptions,seedOpening,seedCompact,compactOverlap};
+  return {dualSharedGeometry,sharedOpening,finishGrowth,growthSafeCells,hasShortGrowthProof,growthDirections,sharedGrowthDirections,branchedOpenings,growthOptions,compareGrowthOptions,seedOpening,seedCompact,compactOverlap};
 }
 
 if(typeof module!=='undefined') module.exports=makeGenerationGrowth;

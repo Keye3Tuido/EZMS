@@ -164,6 +164,19 @@ test('独立三线索共享起步只返回严格可认证的公开雷图', () =>
   assert.ok(produced>0,'至少应生成一个严格可认证的三线索共享起步');
 });
 
+test('几何双共享联合布雷可产生多个公开认证轮次', () => {
+  const engine=require('../../engine/index'), ns=engine.adj(8,8), p={w:8,h:8,mines:16};
+  let found;
+  for(let seed=0;seed<120&&!found;seed++) {
+    const board=engine.dualSharedGeometry(p,ns,8,seed,16);
+    if(!board) continue;
+    const report=engine.verify(board,p,{certify:true,trace:true,traceFacts:true});
+    if(report.status==='passed' && new Set(report.stepFacts.map(f=>f.round)).size>=2) found=report;
+  }
+  assert.ok(found,'双共享联合布雷应产生至少两个认证轮次');
+  assert.ok(found.clues>=3);
+});
+
 test('普通逐点生长从已有共同盖格直接延伸，形成三线索交汇', () => {
   const p={w:20,h:20}, ns=engine.adj(p.w,p.h);
   let direct=0, extendedJunction=0;
