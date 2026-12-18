@@ -2,7 +2,14 @@
 
 // 开局生长：把线索布局补成可认证的开局，并给出继续扩张与紧凑开局的候选。
 function makeGenerationGrowth(deps) {
-  const {range,random,opening,constraints,transferRows,classifyRows,elementary,analyze,openingProof,growWithin,pickGrowthNode,sharedGrowthRegions,usesAllClues,growLayout,topologyOf,branchedTopology}=deps;
+  const {range,random,opening,constraints,transferRows,classifyRows,elementary,analyze,openingProof,growWithin,pickGrowthNode,sharedGrowthRegions,usesAllClues,beginGrowth,growClues,growLayout,topologyOf,branchedTopology}=deps;
+
+  function sharedOpening(p,ns,count,seed,mines) {
+    const growth=beginGrowth(ns), shape=growClues(p,ns,count,seed,3,{onPlace:growth.add});
+    if(!shape) return;
+    const [start]=finishGrowth(p,ns,seed,mines,{...growth,route:shape.route});
+    return start;
+  }
 
   function finishGrowth(p,ns,seed,preferredMines,{givens,frontier,map:partial,route},flexible=false) {
     if(!preferredMines || givens.length>=ns.length-preferredMines) return [];
@@ -284,7 +291,7 @@ function makeGenerationGrowth(deps) {
     return hard ? starts.sort((a,b)=>b.clues-a.clues || b.judgment.depth-a.judgment.depth).slice(0,3) : starts;
   }
 
-  return {finishGrowth,growthSafeCells,hasShortGrowthProof,growthDirections,sharedGrowthDirections,branchedOpenings,growthOptions,compareGrowthOptions,seedOpening,seedCompact,compactOverlap};
+  return {sharedOpening,finishGrowth,growthSafeCells,hasShortGrowthProof,growthDirections,sharedGrowthDirections,branchedOpenings,growthOptions,compareGrowthOptions,seedOpening,seedCompact,compactOverlap};
 }
 
 if(typeof module!=='undefined') module.exports=makeGenerationGrowth;

@@ -146,6 +146,24 @@ test('已形成的多格三线索交汇可以作为节点向外侧继续生长',
 });
 
 
+test('独立三线索共享起步只返回严格可认证的公开雷图', () => {
+  const engine=require('../../engine/index');
+  let produced=0;
+  for(const seed of Array.from({length:120},(_,i)=>i)) {
+    const start=engine.sharedOpening({w:8,h:8},engine.adj(8,8),8,seed,16);
+    if(!start) continue;
+    produced++;
+    assert.equal(start.judgment.status,'complete');
+    const regions=new Map();
+    for(const cell of start.frontier.keys()) {
+      const owners=start.frontier.get(cell).owners;
+      if(owners.length===3) regions.set(owners.join(','),(regions.get(owners.join(','))??0)+1);
+    }
+    assert.ok([...regions.values()].some(size=>size>=2));
+  }
+  assert.ok(produced>0,'至少应生成一个严格可认证的三线索共享起步');
+});
+
 test('普通逐点生长从已有共同盖格直接延伸，形成三线索交汇', () => {
   const p={w:20,h:20}, ns=engine.adj(p.w,p.h);
   let direct=0, extendedJunction=0;
