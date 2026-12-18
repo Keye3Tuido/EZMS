@@ -15,6 +15,22 @@ function makeGenerationContinuation(deps) {
       trace:report.trace.slice(),traceFacts:(report.traceFacts??[]).slice(),rounds,report};
   }
 
+  function publicAnchorExtension(board,p) {
+    const report=verify(board,p,{certify:true,trace:true,traceFacts:true});
+    if(report.status!=='passed') return;
+    const first=report.trace.find(move=>move.commit);
+    if(!first) return;
+    const visible=board.opening.flatMap(v=>[v]), adjacent=new Set(first.commit.safe.flatMap(v=>board.ns[v]));
+    for(const v of adjacent) {
+      if(visible.includes(v) || first.commit.mines.includes(v)) continue;
+      const candidate={...board,opening:[...visible,v]};
+      let next;
+      try { next=verify(candidate,p,{certify:true,trace:true,traceFacts:true}); }
+      catch(error) { continue; }
+      if(next.status==='passed' && next.clues>report.clues) return {board:candidate,report,next,anchor:v};
+    }
+  }
+
   function continuationReplay(p,board,previous,point) {
     const rounds=[], prefix=[];
     let start;
@@ -218,7 +234,7 @@ function makeGenerationContinuation(deps) {
     }
   }
 
-  return {verifiedCheckpoint,continuationReplay,continuationSwaps,extendContinuations,refineLayouts};
+  return {verifiedCheckpoint,publicAnchorExtension,continuationReplay,continuationSwaps,extendContinuations,refineLayouts};
 }
 
 if(typeof module!=='undefined') module.exports=makeGenerationContinuation;

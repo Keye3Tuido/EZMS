@@ -60,6 +60,18 @@ test('正式checkpoint只复制verify公开状态，不读取隐藏雷位',()=>{
   assert.equal(point.trace.length,1);assert.equal(point.traceFacts.length,1);
 });
 
+test('公开锚点外扩只使用首轮公开提交并重新认证',()=>{
+  const engine=require('../../engine/index'),ns=engine.adj(8,8),p={w:8,h:8,mines:16};
+  let found;
+  for(let seed=0;seed<120&&!found;seed++) {
+    const board=engine.dualSharedGeometry(p,ns,8,seed,16);
+    if(board) found=engine.publicAnchorExtension(board,p);
+  }
+  assert.ok(found);
+  assert.ok(found.report.clues<found.next.clues);
+  assert.equal(found.report.status,'passed');assert.equal(found.next.status,'passed');
+});
+
 test('候选去重区分问号条件，同一问号集合不受插入顺序影响',()=>{
   const {startSession}=makeSession({});
   const session=startSession({p:{},seed:1,ranking:{target:{},primary:()=>0},multi:0});
