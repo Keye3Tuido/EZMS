@@ -21,14 +21,16 @@ function makeGenerationContinuation(deps) {
     const first=report.trace.find(move=>move.commit);
     if(!first) return;
     const visible=board.opening.flatMap(v=>[v]), adjacent=new Set(first.commit.safe.flatMap(v=>board.ns[v]));
+    let best;
     for(const v of adjacent) {
       if(visible.includes(v) || first.commit.mines.includes(v)) continue;
       const candidate={...board,opening:[...visible,v]};
       let next;
       try { next=verify(candidate,p,{certify:true,trace:true,traceFacts:true}); }
       catch(error) { continue; }
-      if(next.status==='passed' && next.clues>report.clues) return {board:candidate,report,next,anchor:v};
+      if(next.status==='passed' && next.clues>report.clues && (!best || next.clues>best.next.clues || next.averageClues>best.next.averageClues)) best={board:candidate,report,next,anchor:v};
     }
+    return best;
   }
 
   function continuationReplay(p,board,previous,point) {
