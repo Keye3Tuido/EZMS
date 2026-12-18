@@ -189,6 +189,18 @@ test('联合开局几何统一求雷可形成多个认证轮次',()=>{
   assert.ok(found);assert.ok(found.steps>0);
 });
 
+test('固定双共享开局联合求雷可提高余区平均线索',()=>{
+  const engine=require('../../engine/index'),ns=engine.adj(8,8),p={w:8,h:8,mines:16};
+  let found;
+  for(let seed=0;seed<120&&!found;seed++) {
+    const base=engine.dualSharedOpening(p,ns,8,seed,16);
+    if(!base) continue;
+    const board=engine.constrainedDualSharedOpening(p,ns,8,seed,16,base.opening);
+    if(board) found=engine.verify(board,p,{certify:true,traceFacts:true});
+  }
+  assert.ok(found);assert.ok(found.averageClues>=1.3);
+});
+
 test('普通逐点生长从已有共同盖格直接延伸，形成三线索交汇', () => {
   const p={w:20,h:20}, ns=engine.adj(p.w,p.h);
   let direct=0, extendedJunction=0;
