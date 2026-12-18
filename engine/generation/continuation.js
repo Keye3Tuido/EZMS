@@ -4,6 +4,16 @@
 function makeGenerationContinuation(deps) {
   const {candidate,random,reveal,verify,summarizeSupports,assess,structureScore}=deps;
 
+  function verifiedCheckpoint(board,p,options={}) {
+    const rounds=[];
+    const report=verify(board,p,{certify:true,trace:true,traceFacts:true,measureDifficulty:false,
+      observeRound:(visible,flags,state)=>rounds.push({visible:visible.slice(),flags:new Set(flags),state:state.slice()})});
+    if(report.status!=='passed' || !rounds.length) return;
+    const point=rounds.at(-1);
+    return {visible:point.visible.slice(),flags:new Set(point.flags),marks:new Set(point.flags),state:point.state.slice(),
+      trace:report.trace.slice(),traceFacts:(report.traceFacts??[]).slice(),rounds,report};
+  }
+
   function continuationReplay(p,board,previous,point) {
     const rounds=[], prefix=[];
     let start;
@@ -205,7 +215,7 @@ function makeGenerationContinuation(deps) {
     }
   }
 
-  return {continuationReplay,continuationSwaps,extendContinuations,refineLayouts};
+  return {verifiedCheckpoint,continuationReplay,continuationSwaps,extendContinuations,refineLayouts};
 }
 
 if(typeof module!=='undefined') module.exports=makeGenerationContinuation;

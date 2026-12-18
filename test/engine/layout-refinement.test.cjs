@@ -45,6 +45,21 @@ test('真实增长盘四线索补证后完整认证，后续峰值高于开局',
   assert.equal(report.openingClues,14);assert.equal(report.clues,15);assert.equal(report.steps,120);
 });
 
+test('正式checkpoint只复制verify公开状态，不读取隐藏雷位',()=>{
+  const board={w:2,h:1,bombs:[false,true],opening:[0],clues:[1,0],mines:1};
+  const api=make({verify:(value,p,options)=>{
+    assert.equal(value,board);assert.equal(options.certify,true);
+    options.observeRound?.([-1,1],new Set([1]),['safe','mine']);
+    return {status:'passed',trace:[{sources:[0],safe:[1],mines:[]}],traceFacts:[{round:0}]};
+  }});
+  const point=api.verifiedCheckpoint(board,{w:2,h:1,mines:1});
+  assert.deepEqual(point.visible,[-1,1]);
+  assert.deepEqual([...point.flags],[1]);
+  assert.deepEqual([...point.marks],[1]);
+  assert.deepEqual(point.state,['safe','mine']);
+  assert.equal(point.trace.length,1);assert.equal(point.traceFacts.length,1);
+});
+
 test('候选去重区分问号条件，同一问号集合不受插入顺序影响',()=>{
   const {startSession}=makeSession({});
   const session=startSession({p:{},seed:1,ranking:{target:{},primary:()=>0},multi:0});
