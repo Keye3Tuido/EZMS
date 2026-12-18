@@ -87,7 +87,7 @@ function makeGenerationSession(deps) {
       }
       if(!continuation) return;
       // 续局先改善剩余难度差距，再用与新棋局相同的完整验证放行。
-      const budget=denseDefault ? (progressScore(bestContinuation.report)>1.88?36:8) : 40;
+      const budget=denseDefault ? (p.w*p.h>=2500?240:(progressScore(bestContinuation.report)>1.88?36:8)) : 40;
       for(let i=0;i<budget;i++) {
         const {value,done}=continuation.next();
         if(done) {exhaustedAnchor=bestContinuation.board;continuation=undefined;break;}

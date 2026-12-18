@@ -6,7 +6,8 @@ function makeGenerationContinuation(deps) {
 
   function verifiedCheckpoint(board,p,options={}) {
     const rounds=[];
-    const report=verify(board,p,{certify:true,trace:true,traceFacts:true,measureDifficulty:false,
+    const report=verify(board,p,{certify:true,trace:true,traceFacts:true,
+      measureDifficulty:options.measureDifficulty??false,
       observeRound:(visible,flags,state)=>rounds.push({visible:visible.slice(),flags:new Set(flags),state:state.slice()})});
     if(report.status!=='passed' || !rounds.length) return;
     const point=rounds.at(-1);
@@ -131,7 +132,9 @@ function makeGenerationContinuation(deps) {
 
   // keep(report) 为续局下限：不满足的续局不作为当前布局。
   function* extendContinuations(p,board,seed,keep,known,scoreByDifficulty) {
-    const r=random(seed), base=continuationReplay(p,board);
+    const r=random(seed), checkpoint=verifiedCheckpoint(board,p,{measureDifficulty:true});
+    if(!checkpoint) return;
+    const base=continuationReplay(p,board,{report:checkpoint.report,rounds:checkpoint.rounds},undefined);
     if(!base) return;
     const score=scoreByDifficulty??(({report,depth,linkedRounds})=>5*report.advancedDensity+report.averageClues/2+
       .26*Math.max(0,depth-1)+.08*Math.min(linkedRounds,6));
@@ -143,7 +146,7 @@ function makeGenerationContinuation(deps) {
       const rounds=current.rounds.filter(round=>round.start<=current.report.steps*.65 && round.commit?.safe.length);
       if(!rounds.length) return;
       const count=trial%5===0?rounds.length:Math.min(rounds.length,6);
-      const point=rounds[trial%4===0?0:r(count)];
+      const point=rounds[trial%5===0?Math.min(rounds.length-1,Math.floor(trial/5)%Math.max(1,rounds.length)):r(count)];
       if(!swaps.has(point)) swaps.set(point,continuationSwaps(current.board,point));
       const swap=swaps.get(point)(r);
       if(!swap) {yield;continue;}
