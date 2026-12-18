@@ -102,17 +102,18 @@ function makeInferenceHiding(deps) {
     const hidden=new Set(original);
     greedy(board,p,hidden,order,budget,{maxPasses:3});
     const proposed=order.filter(v=>hidden.has(v));
-    let result={board,report:baseline}, used=0;
+    const seedResult={board,report:baseline};
+    let result=seedResult, used=0;
     function tryGroup(cells) {
       if(!cells.length || used>=checks) return;
       used++;
-      const hidden=new Set([...result.board.hidden??[],...cells]);
+      const hidden=new Set([...seedResult.board.hidden??[],...cells]);
       const changed={...board,hidden}, report=verify(changed,p,options);
       const valid=report.status==='passed' && report.steps>=floorSteps && rounds(report)>=floorRounds &&
         report.averageClues>=baseline.averageClues && report.advancedDensity>=baseline.advancedDensity && report.clues>=baseline.clues &&
         compareLevels(assess(report.stepFacts).levels(q),baseLevels)>=0 &&
         (!p.level || structureScore(assess(report.stepFacts),p.level)>=structureScore(baseAssessment,p.level));
-      if(valid) {result={board:changed,report};return;}
+      if(valid && hidden.size>(result.board.hidden?.size??0)) result={board:changed,report};
       if(cells.length===1) return;
       const middle=Math.ceil(cells.length/2);
       tryGroup(cells.slice(0,middle));tryGroup(cells.slice(middle));
