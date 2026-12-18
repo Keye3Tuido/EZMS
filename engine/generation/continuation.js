@@ -15,22 +15,27 @@ function makeGenerationContinuation(deps) {
       trace:report.trace.slice(),traceFacts:(report.traceFacts??[]).slice(),rounds,report};
   }
 
-  function publicAnchorExtension(board,p) {
-    const report=verify(board,p,{certify:true,trace:true,traceFacts:true});
-    if(report.status!=='passed') return;
-    const first=report.trace.find(move=>move.commit);
-    if(!first) return;
-    const visible=board.opening.flatMap(v=>[v]), adjacent=new Set(first.commit.safe.flatMap(v=>board.ns[v]));
-    let best;
-    for(const v of adjacent) {
-      if(visible.includes(v) || first.commit.mines.includes(v)) continue;
-      const candidate={...board,opening:[...visible,v]};
-      let next;
-      try { next=verify(candidate,p,{certify:true,trace:true,traceFacts:true}); }
-      catch(error) { continue; }
-      if(next.status==='passed' && next.clues>report.clues && (!best || next.clues>best.next.clues || next.averageClues>best.next.averageClues)) best={board:candidate,report,next,anchor:v};
+  function publicAnchorExtension(board,p,limit=1) {
+    let current={board,report:verify(board,p,{certify:true,trace:true,traceFacts:true})};
+    if(current.report.status!=='passed') return;
+    let result;
+    for(let depth=0;depth<limit;depth++) {
+      const report=current.report, first=report.trace.find(move=>move.commit);
+      if(!first) break;
+      const visible=current.board.opening.slice(), adjacent=new Set(first.commit.safe.flatMap(v=>current.board.ns[v]));
+      let best;
+      for(const v of adjacent) {
+        if(visible.includes(v) || first.commit.mines.includes(v)) continue;
+        const candidate={...current.board,opening:[...visible,v]};
+        let next;
+        try { next=verify(candidate,p,{certify:true,trace:true,traceFacts:true}); }
+        catch(error) { continue; }
+        if(next.status==='passed' && next.clues>report.clues && (!best || next.clues>best.next.clues || next.averageClues>best.next.averageClues)) best={board:candidate,report,next,anchor:v};
+      }
+      if(!best) break;
+      current={board:best.board,report:best.next}; result=best;
     }
-    return best;
+    return result;
   }
 
   function continuationReplay(p,board,previous,point) {
