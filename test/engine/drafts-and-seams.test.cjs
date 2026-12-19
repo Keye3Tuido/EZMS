@@ -190,6 +190,14 @@ test('联合开局几何统一求雷可形成多个认证轮次',()=>{
   assert.ok(found);assert.ok(found.steps>0);
 });
 
+test('自动采样联合opening rhs并用witness生成高平均雷图',()=>{
+  const engine=require('../../engine/index'),ns=engine.adj(8,8),p={w:8,h:8,mines:16};
+  const board=engine.jointWitnessOpening(p,ns,8,11,16);
+  assert.ok(board);
+  const report=engine.verify(board,p,{certify:true,traceFacts:true});
+  assert.equal(report.status,'passed');assert.ok(report.averageClues>=1.5);assert.ok(report.clues>=6);
+});
+
 test('真实opening rhs约束可生成高平均联合雷图',()=>{
   const engine=require('../../engine/index'),ns=engine.adj(8,8),p={w:8,h:8,mines:16};
   let found;

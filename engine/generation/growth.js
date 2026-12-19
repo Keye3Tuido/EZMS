@@ -6,7 +6,14 @@ function makeGenerationGrowth(deps) {
 
   function constrainedDualSharedOpening(p,ns,count,seed,mines,opening,clues) {
     const cells=opening??[], visible=Array(ns.length).fill(-1);
-    const rows=cells.map(v=>({source:v,rhs:clues?.[v]??0,vs:ns[v].filter(u=>!cells.includes(u)).sort((a,b)=>a-b)}));
+    if(!clues) {
+      for(let sample=0;sample<40;sample++) {
+        const seedBoard=candidate({...p,mines,start:'random'},seed^Math.imul(sample+1,0x27d4eb2d),ns);
+        if(seedBoard && !cells.some(v=>seedBoard.bombs[v])) {clues=ns.map(row=>row.reduce((sum,u)=>sum+Number(seedBoard.bombs[u]),0));break;}
+      }
+    }
+    if(!clues) return;
+    const rows=cells.map(v=>({source:v,rhs:clues[v],vs:ns[v].filter(u=>!cells.includes(u)).sort((a,b)=>a-b)}));
     const base=constraints({...p,mines},visible,new Set(),ns);
     const baseUnknown=base.unknown.filter(v=>!cells.includes(v)), draw=random(seed^0x29c71);
     let best;
@@ -26,6 +33,18 @@ function makeGenerationGrowth(deps) {
       if(best?.report.averageClues>=1.5) break;
     }
     return best?.report.averageClues>=1.5 ? best.board : undefined;
+  }
+
+  function jointWitnessOpening(p,ns,count,seed,mines) {
+    return dualSharedOpening(p,ns,count,seed,mines,(cells,openingSeed)=>{
+      for(let sample=0;sample<12;sample++) {
+        const witness=candidate({...p,mines,start:'random'},openingSeed^Math.imul(sample+1,0x27d4eb2d),ns);
+        if(!witness || cells.some(v=>witness.bombs[v])) continue;
+        const clues=ns.map(row=>row.reduce((sum,u)=>sum+Number(witness.bombs[u]),0));
+        const board=constrainedDualSharedOpening(p,ns,count,openingSeed^sample,mines,cells,clues);
+        if(board) return board;
+      }
+    });
   }
 
   function dualSharedOpening(p,ns,count,seed,mines,makeBoard=(cells,seed)=>{
@@ -358,7 +377,7 @@ function makeGenerationGrowth(deps) {
     return hard ? starts.sort((a,b)=>b.clues-a.clues || b.judgment.depth-a.judgment.depth).slice(0,3) : starts;
   }
 
-  return {constrainedDualSharedOpening,dualSharedOpening,dualSharedGeometry,sharedOpening,finishGrowth,growthSafeCells,hasShortGrowthProof,growthDirections,sharedGrowthDirections,branchedOpenings,growthOptions,compareGrowthOptions,seedOpening,seedCompact,compactOverlap};
+  return {constrainedDualSharedOpening,jointWitnessOpening,dualSharedOpening,dualSharedGeometry,sharedOpening,finishGrowth,growthSafeCells,hasShortGrowthProof,growthDirections,sharedGrowthDirections,branchedOpenings,growthOptions,compareGrowthOptions,seedOpening,seedCompact,compactOverlap};
 }
 
 if(typeof module!=='undefined') module.exports=makeGenerationGrowth;

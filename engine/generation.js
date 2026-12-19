@@ -11,8 +11,8 @@ function makeMinesGeneration(board,model,inference,makeGrowth=makeClueGrowth,mak
   const deps={...board,...model,...inference,...makeGrowth(board),compactCancellation:makeCompact(board,model,inference),junctionTable:table,coreLibrary:makeCores?.(cores),
     ...makeDifficulty()};
   for(const make of [topology,growth,construct,islands,seams,dense,splice,continuation,ranking,session,search]) Object.assign(deps,make(deps));
-  const {growClues,sharedOpening,constrainedDualSharedOpening,dualSharedOpening,dualSharedGeometry,publicAnchorExtension,difficultyDefaults,generationRanking,generationSchedule,generate,topologyOf,topologyTrials,reduceTopology,sharedSeamTotals}=deps;
-  return {growClues,sharedOpening,constrainedDualSharedOpening,dualSharedOpening,dualSharedGeometry,publicAnchorExtension,difficultyDefaults,generationRanking,generationSchedule,generate,topologyOf,topologyTrials,reduceTopology,sharedSeamTotals};
+  const {growClues,sharedOpening,constrainedDualSharedOpening,jointWitnessOpening,dualSharedOpening,dualSharedGeometry,publicAnchorExtension,difficultyDefaults,generationRanking,generationSchedule,generate,topologyOf,topologyTrials,reduceTopology,sharedSeamTotals}=deps;
+  return {growClues,sharedOpening,constrainedDualSharedOpening,jointWitnessOpening,dualSharedOpening,dualSharedGeometry,publicAnchorExtension,difficultyDefaults,generationRanking,generationSchedule,generate,topologyOf,topologyTrials,reduceTopology,sharedSeamTotals};
 }
 
 if(typeof module!=='undefined') module.exports=(board,model,inference)=>makeMinesGeneration(board,model,inference,
