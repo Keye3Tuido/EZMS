@@ -48,7 +48,7 @@ test('主搜索及其替补失败后，仍接收健康辅助线程的达标棋�
       const lane={postMessage(){},terminate(){this.terminated=true;}};
       lanes.push(lane);
       return lane;
-    },onChange(){},onStart(){},onFailure:kind=>failures.push(kind),onResult:value=>results.push(value)});
+    },onChange(){},onStart(){},onCandidate(){},onFailure:kind=>failures.push(kind),onResult:value=>results.push(value)});
   pool.start({w:50,h:50});
   lanes[0].onerror();
   lanes[2].onerror();
@@ -56,7 +56,8 @@ test('主搜索及其替补失败后，仍接收健康辅助线程的达标棋�
   assert.equal(lanes[1].terminated,undefined);
   const result={tried:2,passed:1};
   lanes[1].onmessage({data:{result}});
-  assert.deepEqual(results,[result]);
+  lanes[1].onmessage({data:{question:{...result,board:{}},final:true}});
+  assert.deepEqual(results,[{...result,board:{}}]);
   assert.deepEqual(failures,[]);
   assert.equal(pool.searching,false);
 });
