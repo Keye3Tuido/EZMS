@@ -36,7 +36,7 @@ function makeGenerationGrowth(deps) {
   }
 
   function jointWitnessOpening(p,ns,count,seed,mines) {
-    return dualSharedOpening(p,ns,count,seed,mines,(cells,openingSeed)=>{
+    return dualSharedOpening(p,ns,count,seed,mines,{shapeTrials:48,pairLimit:Infinity,makeBoard:(cells,openingSeed)=>{
       for(let sample=0;sample<12;sample++) {
         const witness=candidate({...p,mines,start:'random'},openingSeed^Math.imul(sample+1,0x27d4eb2d),ns);
         if(!witness || cells.some(v=>witness.bombs[v])) continue;
@@ -44,24 +44,27 @@ function makeGenerationGrowth(deps) {
         const board=constrainedDualSharedOpening(p,ns,count,openingSeed^sample,mines,cells,clues);
         if(board) return board;
       }
-    });
+    }});
   }
 
-  function dualSharedOpening(p,ns,count,seed,mines,makeBoard=(cells,seed)=>{
-    for(let trial=0;trial<160;trial++) {
-      const board=candidate({...p,mines,start:'random'},seed^Math.imul(trial+1,0x45d9f3b),ns);
-      if(!board || cells.some(v=>board.bombs[v])) continue;
-      board.opening=cells;
-      const report=deps.verify?.(board,p,{certify:true,traceFacts:true});
-      if(report?.status==='passed' && new Set((report.stepFacts??[]).map(f=>f.round)).size>=2) return board;
-    }
-  }) {
+  function dualSharedOpening(p,ns,count,seed,mines,options={}) {
+    const {shapeTrials=48,pairLimit=Infinity,makeBoard=(cells,openingSeed)=>{
+      for(let trial=0;trial<160;trial++) {
+        const board=candidate({...p,mines,start:'random'},openingSeed^Math.imul(trial+1,0x45d9f3b),ns);
+        if(!board || cells.some(v=>board.bombs[v])) continue;
+        board.opening=cells;
+        const report=deps.verify?.(board,p,{certify:true,traceFacts:true});
+        if(report?.status==='passed' && new Set((report.stepFacts??[]).map(f=>f.round)).size>=2) return board;
+      }
+    }}=options;
     const shapes=[];
-    for(let i=0;i<48;i++) {
+    for(let i=0;i<shapeTrials;i++) {
       const shape=sharedOpening(p,ns,count,seed^Math.imul(i+1,0x9e3779b9),mines);
       if(shape) shapes.push(shape.givens);
     }
+    let triedPairs=0;
     for(let i=0;i<shapes.length;i++) for(let j=i+1;j<shapes.length;j++) {
+      if(triedPairs++>=pairLimit) return;
       const opening=[...new Set([...shapes[i],...shapes[j]])];
       if(opening.length<count+4) continue;
       const board=makeBoard(opening,seed^Math.imul(i+1,j+1));
