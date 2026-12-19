@@ -2,17 +2,30 @@
 
 // 开局生长：把线索布局补成可认证的开局，并给出继续扩张与紧凑开局的候选。
 function makeGenerationGrowth(deps) {
-  const {range,random,candidate,opening,constraints,transferRows,classifyRows,elementary,analyze,openingProof,growWithin,pickGrowthNode,sharedGrowthRegions,usesAllClues,beginGrowth,growClues,growLayout,topologyOf,branchedTopology}=deps;
+  const {range,random,candidate,opening,constraints,transferRows,transferCounts,classifyRows,elementary,analyze,openingProof,growWithin,pickGrowthNode,sharedGrowthRegions,usesAllClues,beginGrowth,growClues,growLayout,topologyOf,branchedTopology}=deps;
 
-  function constrainedDualSharedOpening(p,ns,count,seed,mines,opening) {
-    const cells=opening??[];
-    for(let trial=0;trial<400;trial++) {
-      const board=candidate({...p,mines,start:'random'},seed^Math.imul(trial+1,0x45d9f3b),ns);
-      if(!board || cells.some(v=>board.bombs[v])) continue;
-      board.opening=cells;
+  function constrainedDualSharedOpening(p,ns,count,seed,mines,opening,clues) {
+    const cells=opening??[], visible=Array(ns.length).fill(-1);
+    const rows=cells.map(v=>({source:v,rhs:clues?.[v]??0,vs:ns[v].filter(u=>!cells.includes(u)).sort((a,b)=>a-b)}));
+    const base=constraints({...p,mines},visible,new Set(),ns);
+    const baseUnknown=base.unknown.filter(v=>!cells.includes(v)), draw=random(seed^0x29c71);
+    let best;
+    for(let trial=0;trial<48;trial++) {
+      const unknown=baseUnknown.slice();
+      for(let i=unknown.length-1;i>0;i--) {const j=draw(i+1);[unknown[i],unknown[j]]=[unknown[j],unknown[i]];}
+      const local=rows.slice();
+      for(let i=local.length-1;i>0;i--) {const j=draw(i+1);[local[i],local[j]]=[local[j],local[i]];}
+      const context={...base,rows:[...local,{source:-1,rhs:mines,vs:unknown}],local,unknown,invalid:false};
+      const solved=transferCounts(visible,context,200000,'witness');
+      if(solved.status!=='complete' || !solved.bombs) break;
+      const bombs=solved.bombs.map(Boolean);
+      if(cells.some(v=>bombs[v])) continue;
+      const board={w:p.w,h:p.h,ns,mines,bombs,first:cells[0],opening:cells,clues:ns.map(row=>row.reduce((sum,u)=>sum+Number(bombs[u]),0))};
       const report=deps.verify?.(board,p,{certify:true,traceFacts:true});
-      if(report?.status==='passed' && report.averageClues>=1.3) return board;
+      if(report?.status==='passed' && (!best || report.averageClues>best.report.averageClues || report.averageClues===best.report.averageClues && report.clues>best.report.clues)) best={board,report};
+      if(best?.report.averageClues>=1.5) break;
     }
+    return best?.report.averageClues>=1.5 ? best.board : undefined;
   }
 
   function dualSharedOpening(p,ns,count,seed,mines,makeBoard=(cells,seed)=>{
