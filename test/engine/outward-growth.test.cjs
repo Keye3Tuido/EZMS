@@ -61,6 +61,83 @@ for(const [w,seed] of [[8,4],[12,2],[20,3],[30,3],[50,3]]) test(`${w}×${w} 真�
   assert.ok(report.steps>0);
 });
 
+test('可选局部CSP按公开整轮构造并保持固定邻域、精确雷数和确定性',()=>{
+  const p={w:8,h:8,mines:14},ns=board.adj(8,8),seed=4;
+  const growth=deps.growLayout(p,ns,6,seed),[start]=deps.finishGrowth(p,ns,seed,14,growth);
+  assert.ok(start);
+  const before={map:start.map.slice(),view:start.view.slice(),givens:start.givens.slice()};
+  const api=makeConstruct(deps),hard={multi:.32,peak:.75};
+  const result=api.construct(p,seed,ns,14,start,undefined,hard,{roundCsp:true});
+  assert.ok(result);assert.deepEqual(api.construct(p,seed,ns,14,start,undefined,hard,{roundCsp:true}),result);
+  assert.deepEqual(start.map,before.map);assert.deepEqual(start.view,before.view);assert.deepEqual(start.givens,before.givens);
+  assert.equal(result.bombs.filter(Boolean).length,14);
+  for(let v=0;v<ns.length;v++)if(before.map[v]>=0)assert.equal(result.bombs[v],before.map[v]===1);
+  for(const v of before.givens)assert.equal(result.clues[v],before.view[v]);
+  assert.deepEqual(result.opening.slice(0,before.givens.length),before.givens);
+  for(const v of result.opening.slice(before.givens.length))assert.equal(result.bombs[v],false);
+  const report=inference.verify(result,p,{certify:true});
+  assert.equal(report.status,'passed');assert.equal(report.openingMinimum,true);
+});
+
+test('可选CSP可注入整轮评分并按其结果排序候选，仍保持认证与确定性',()=>{
+  const p={w:8,h:8,mines:14},ns=board.adj(8,8),seed=4;
+  const growth=deps.growLayout(p,ns,6,seed),[start]=deps.finishGrowth(p,ns,seed,14,growth);
+  assert.ok(start);
+  const calls=[];
+  const roundQuality=(config,view,known,cells,state)=>{calls.push(view.length);assert.equal(cells,ns);assert.equal(state.length,ns.length);return 0;};
+  const api=makeConstruct(deps),hard={multi:.32,peak:.75};
+  const result=api.construct(p,seed,ns,14,start,undefined,hard,{roundCsp:true,roundQuality});
+  assert.ok(calls.length>0,'整轮评分被用于候选排序');
+  assert.ok(result);assert.equal(result.bombs.filter(Boolean).length,14);
+  assert.deepEqual(api.construct(p,seed,ns,14,start,undefined,hard,{roundCsp:true,roundQuality}),result);
+  const report=inference.verify(result,p,{certify:true});
+  assert.equal(report.status,'passed');assert.equal(report.openingMinimum,true);
+});
+
+test('内置整轮评分按公开推理实测本轮平均线索与多线索步，失败时给出负分',()=>{
+  const p={w:8,h:8,mines:14},ns=board.adj(8,8),seed=4;
+  const growth=deps.growLayout(p,ns,6,seed),[start]=deps.finishGrowth(p,ns,seed,14,growth);
+  assert.ok(start);
+  const api=makeConstruct(deps);
+  assert.equal(typeof api.measureRound,'function');
+  const config={...p,mines:14},known=new Set();
+  const score=api.measureRound(config,start.view,known,ns);
+  assert.ok(Number.isFinite(score));
+  assert.equal(api.measureRound(config,start.view,known,ns),score,'同一局面评分确定');
+  const blank=Array(ns.length).fill(-1);
+  assert.ok(api.measureRound(config,blank,known,ns)<0,'没有可证格的局面不能得正分');
+});
+
+test('roundQuality:true 使用内置整轮评分构造并通过完整认证',{timeout:60000},()=>{
+  const p={w:8,h:8,mines:14},ns=board.adj(8,8),seed=4;
+  const growth=deps.growLayout(p,ns,6,seed),[start]=deps.finishGrowth(p,ns,seed,14,growth);
+  let hints=0;const api=makeConstruct({...deps,hint:(...args)=>{hints++;return deps.hint(...args);}}),hard={multi:.32,peak:.75};
+  const result=api.construct(p,seed,ns,14,start,undefined,hard,{roundCsp:true,roundQuality:true});
+  assert.ok(hints>0,'内置评分按公开提示逐步实测');
+  assert.ok(result);assert.equal(result.bombs.filter(Boolean).length,14);
+  for(let v=0;v<ns.length;v++)if(start.map[v]>=0)assert.equal(result.bombs[v],start.map[v]===1);
+  const report=inference.verify(result,p,{certify:true});
+  assert.equal(report.status,'passed');assert.equal(report.openingMinimum,true);
+});
+
+test('50×50可选CSP保留首岛并改善完整余区推理，未达原门槛仍不得发布为达标', {timeout:90000},()=>{
+  const p={w:50,h:50,mines:550},ns=board.adj(50,50),seed=5;
+  const growth=deps.growLayout(p,ns,6,seed),[start]=deps.finishGrowth(p,ns,seed,550,growth);
+  assert.ok(start);
+  const snapshot={map:start.map.slice(),view:start.view.slice(),givens:start.givens.slice()};
+  const result=makeConstruct(deps).construct(p,seed,ns,550,start,undefined,{multi:.32,peak:.75},{roundCsp:true});
+  assert.ok(result);assert.equal(result.bombs.filter(Boolean).length,550);
+  assert.deepEqual(start.map,snapshot.map);assert.deepEqual(start.view,snapshot.view);
+  for(let v=0;v<ns.length;v++)if(snapshot.map[v]>=0)assert.equal(result.bombs[v],snapshot.map[v]===1);
+  for(const v of snapshot.givens)assert.equal(result.clues[v],snapshot.view[v]);
+  const report=inference.verify(result,p,{certify:true});
+  assert.equal(report.status,'passed');assert.equal(report.openingMinimum,true);
+  assert.ok(report.averageClues>=1.25);assert.ok(report.advancedDensity>=.03);assert.ok(report.clues>=5);
+  const {fits}=require('../../engine/index').generationRanking(p);
+  assert.equal(fits(report),report.averageClues>=1.5&&report.advancedDensity>=.08&&report.clues>=5,
+    '中间质量回归不能替代正式达标验收线');
+});
+
 test('真实雷图不能替代公开推理；没有可证步骤则有界失败且不扩大开局',()=>{
   const ns=board.adj(3,3), p={w:3,h:3,mines:2};
   const start={givens:[4],map:Int8Array.from([1,0,0,0,0,0,0,0,1]),view:[-1,-1,-1,-1,2,-1,-1,-1,-1]};
@@ -154,4 +231,27 @@ test('共同补全保持原数字邻域和雷数，不再按角落或矩形堆�
     assert.deepEqual([...api[method](p,ns,p.mines,start,2,1)][0],result);
   }
   assert.deepEqual(start.map,before);
+});
+
+test('大盘普通档补全改用整轮CSP，整轮评分按种子奇偶交替；其他档位与小盘不变',()=>{
+  const api=makeConstruct(deps);
+  assert.equal(typeof api.completionOptions,'function');
+  const big={w:50,h:50,level:'normal'};
+  assert.deepEqual(api.completionOptions(big,10),{roundCsp:true,roundQuality:false});
+  assert.deepEqual(api.completionOptions(big,11),{roundCsp:true,roundQuality:true});
+  assert.deepEqual(api.completionOptions({w:50,h:50,level:'network'},11),{simple:true,fastSimple:true});
+  assert.deepEqual(api.completionOptions({w:20,h:20,level:'normal'},11),{simple:true,fastSimple:false});
+  assert.deepEqual(api.completionOptions({w:50,h:50},11),{simple:true,fastSimple:undefined});
+});
+
+test('50×50普通档的形状补全实际走整轮评分并保持首岛与雷数',{timeout:400000},()=>{
+  const p={w:50,h:50,mines:550,level:'normal'},ns=board.adj(50,50),seed=11;
+  const [start]=deps.finishGrowth(p,ns,seed,550,deps.growLayout(p,ns,6,seed));
+  assert.ok(start);
+  let hints=0;
+  const api=makeConstruct({...deps,hint:(...a)=>{hints++;return deps.hint(...a);}});
+  const first=api.shapedCompletions(p,ns,550,start,seed).next().value;
+  assert.ok(hints>0,'整轮评分调用公开提示');
+  assert.ok(first);assert.equal(first.bombs.filter(Boolean).length,550);
+  for(let v=0;v<ns.length;v++) if(start.map[v]>=0) assert.equal(first.bombs[v],start.map[v]===1);
 });

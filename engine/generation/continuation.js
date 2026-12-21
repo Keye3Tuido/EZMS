@@ -56,9 +56,11 @@ function makeGenerationContinuation(deps) {
         if(round===point) break;
       }
     }
-    const replay=verify(board,p,{certify:true,trace:true,traceFacts:true,measureDifficulty:!point,...start,
-      observeRound:(visible,flags,state)=>rounds.push({visible:visible.slice(),flags:new Set(flags),state})});
-    if(replay.status!=='passed') return;
+    const checkpoint=point?null:verifiedCheckpoint(board,p,{measureDifficulty:true});
+    if(checkpoint) rounds.push(...checkpoint.rounds);
+    const replay=point?verify(board,p,{certify:true,trace:true,traceFacts:true,measureDifficulty:false,...start,
+      observeRound:(visible,flags,state)=>rounds.push({visible:visible.slice(),flags:new Set(flags),state})}):checkpoint?.report;
+    if(replay?.status!=='passed') return;
     const trace=[...prefix,...replay.trace];
     // 前缀的每步事实取自上一份报告（缺 traceFacts 时退回逐步对应的 stepFacts），开局标记随前缀保留。
     const prefixFacts=()=>{
@@ -112,9 +114,9 @@ function makeGenerationContinuation(deps) {
     const near=new Set(), groups=new Map(), signatures=[], mines=[], safe=[];
     for(const [v,kind] of state.entries()) if(kind==='safe') for(const u of board.ns[v]) near.add(u);
     for(const [v,kind] of state.entries()) {
-      if(kind!=='either' || flags.has(v)) continue;
+      if(kind!=='either' || flags.has(v) || board.hidden?.has(v)) continue;
       // 每条线索占两位。两格相加不会进位，可查找互相抵消的两组交换。
-      const signature=board.ns[v].reduce((key,u)=>visible[u]>=0?key+(1n<<(2n*BigInt(u))):key,0n);
+      const signature=board.ns[v].reduce((key,u)=>visible[u]>=0&&!board.hidden?.has(u)?key+(1n<<(2n*BigInt(u))):key,0n);
       if(!groups.has(signature)) groups.set(signature,{mines:[],safe:[]});
       const side=board.bombs[v]?'mines':'safe';
       groups.get(signature)[side].push(v);
@@ -153,11 +155,17 @@ function makeGenerationContinuation(deps) {
     };
   }
 
+  function continuationPoints(p,current) {
+    const rounds=current.rounds.filter(round=>round.commit?.safe.length);
+    if(p.w*p.h<2500) return rounds.filter(round=>round.start<=current.report.steps*.65);
+    const gap=round=>current.report.trace.slice(round.start,round.end)
+      .reduce((sum,move)=>sum+1.5-move.sources.length,0);
+    return rounds.sort((a,b)=>gap(b)-gap(a));
+  }
+
   // keep(report) 为续局下限：不满足的续局不作为当前布局。
   function* extendContinuations(p,board,seed,keep,known,scoreByDifficulty) {
-    const r=random(seed), checkpoint=verifiedCheckpoint(board,p,{measureDifficulty:true});
-    if(!checkpoint) return;
-    const base=continuationReplay(p,board,{report:checkpoint.report,rounds:checkpoint.rounds},undefined);
+    const r=random(seed), base=continuationReplay(p,board);
     if(!base) return;
     const score=scoreByDifficulty??(({report,depth,linkedRounds})=>5*report.advancedDensity+report.averageClues/2+
       .26*Math.max(0,depth-1)+.08*Math.min(linkedRounds,6));
@@ -166,7 +174,7 @@ function makeGenerationContinuation(deps) {
     const swaps=new WeakMap(), tried=new Set();
     // 保留若干早期检查点，给开局解出来的第一批数字和后续数字都留出调整机会。
     for(let trial=0;trial<240;trial++) {
-      const rounds=current.rounds.filter(round=>round.start<=current.report.steps*.65 && round.commit?.safe.length);
+      const rounds=continuationPoints(p,current);
       if(!rounds.length) return;
       const count=trial%5===0?rounds.length:Math.min(rounds.length,6);
       const point=rounds[trial%5===0?Math.min(rounds.length-1,Math.floor(trial/5)%Math.max(1,rounds.length)):r(count)];
@@ -241,7 +249,67 @@ function makeGenerationContinuation(deps) {
     }
   }
 
-  return {verifiedCheckpoint,publicAnchorExtension,continuationReplay,continuationSwaps,extendContinuations,refineLayouts};
+  // 局部换雷：围绕只用一两条线索的步骤交换邻近的雷与安全格，逐个做完整认证。
+  // 开局、公开开局数字的邻域、问号与调用方冻结的格不动；只接受不降低任何下限且严格改进的棋盘。
+  function localMineSwaps(p,board,{frozen=new Set(),seed=1,trials=120,radius=2}={}) {
+    const ns=board.ns, base=verify(board,p,{certify:true,trace:true});
+    if(base?.status!=='passed') return;
+    const locked=new Set(frozen);
+    for(const v of board.opening) {locked.add(v);if(!board.hidden?.has(v)) for(const u of ns[v]) locked.add(u);}
+    for(const v of board.hidden??[]) locked.add(v);
+    const rounds=report=>new Set(report.stepFacts.map(fact=>fact.round)).size, floorRounds=rounds(base);
+    const normal=report=>!p.level || structureScore(assess(report.stepFacts),p.level)===0;
+    const r=random(seed), seen=new Set();
+    let best={board,report:base};
+    for(let i=0;i<trials;i++) {
+      const cheap=best.report.trace.filter(move=>move.sources.length<=2);
+      if(!cheap.length) break;
+      const sites=cheap[r(cheap.length)].sources.filter(v=>v>=0);
+      if(!sites.length) continue;
+      const center=sites[r(sites.length)], reach=i%5===0?radius*2:radius, cx=center%p.w, cy=Math.floor(center/p.w), pool=[];
+      for(let y=Math.max(0,cy-reach);y<=Math.min(p.h-1,cy+reach);y++)
+        for(let x=Math.max(0,cx-reach);x<=Math.min(p.w-1,cx+reach);x++) {const v=y*p.w+x;if(!locked.has(v)) pool.push(v);}
+      const mines=pool.filter(v=>best.board.bombs[v]), safe=pool.filter(v=>!best.board.bombs[v]);
+      if(!mines.length || !safe.length) continue;
+      const swap=[mines[r(mines.length)],safe[r(safe.length)]];
+      if(i%4===0 && mines.length>1 && safe.length>1) {
+        const a=mines.filter(v=>v!==swap[0]), z=safe.filter(v=>v!==swap[1]);
+        swap.push(a[r(a.length)],z[r(z.length)]);
+      }
+      const bombs=best.board.bombs.slice();
+      for(const v of swap) bombs[v]=!bombs[v];
+      const key=bombs.map(Number).join('');
+      if(seen.has(key)) continue;
+      seen.add(key);
+      const next={...best.board,bombs,clues:ns.map(row=>row.reduce((sum,u)=>sum+Number(bombs[u]),0))};
+      const report=verify(next,p,{certify:true,trace:true}), cur=best.report;
+      if(report?.status!=='passed' || !report.openingMinimum || !normal(report)) continue;
+      if(report.steps<base.steps || rounds(report)<floorRounds || report.clues<cur.clues ||
+        report.averageClues<cur.averageClues || report.advancedDensity<cur.advancedDensity) continue;
+      if(report.averageClues>cur.averageClues || report.advancedDensity>cur.advancedDensity) best={board:next,report};
+    }
+    return best.board===board ? undefined : best;
+  }
+
+  // 交出前打磨：交替做问号交换与局部换雷，直到达标、两者都无改进或用完轮数。
+  // 每一步只接受不降低任何下限的认证棋盘，预算由调用方给定，同一种子结果确定。
+  function polishCandidate(p,board,{seed=1,swapTrials=60,exchangeLimit=60,rounds=3,frozen,fits}={}) {
+    const ranking=deps.generationRanking?.(p);
+    const done=fits??ranking?.fits??(report=>report.averageClues>=1.5 && report.advancedDensity>=.08 && report.clues>=5);
+    let best={board,report:verify(board,p,{certify:true,trace:true})};
+    if(best.report?.status!=='passed' || done(best.report)) return best;
+    for(let round=0;round<rounds;round++) {
+      let improved=false;
+      const exchanged=deps.exchangeQuestions?.(best.board,p,{seed:(seed+round)>>>0,limit:exchangeLimit});
+      if(exchanged) {best=exchanged;improved=true;if(done(best.report)) break;}
+      const swapped=localMineSwaps(p,best.board,{frozen,seed:(seed^Math.imul(round+1,0x9e3779b9))>>>0,trials:swapTrials});
+      if(swapped) {best=swapped;improved=true;if(done(best.report)) break;}
+      if(!improved) break;
+    }
+    return best;
+  }
+
+  return {verifiedCheckpoint,publicAnchorExtension,continuationReplay,continuationSwaps,continuationPoints,localMineSwaps,polishCandidate,extendContinuations,refineLayouts};
 }
 
 if(typeof module!=='undefined') module.exports=makeGenerationContinuation;

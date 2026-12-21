@@ -190,6 +190,59 @@ test('联合开局几何统一求雷可形成多个认证轮次',()=>{
   assert.ok(found);assert.ok(found.steps>0);
 });
 
+test('联合witness预算耗尽后继续尝试，且拒绝难度不足和不保留rhs的雷图',()=>{
+  const board=require('../../engine/board')(),model=require('../../engine/constraints')(board);
+  const make=require('../../engine/generation/growth');
+  const ns=board.adj(3,1),p={w:3,h:1,mines:1,minAverage:2,minMultiPercent:20,minPeakClues:3};
+  let calls=0,verified=0;
+  const api=make({...board,...model,transferCounts:()=>{
+    calls++;return calls===1?{status:'budget'}:{status:'complete',bombs:[false,false,true]};
+  },verify:()=>{verified++;return {status:'passed',averageClues:1.5,advancedDensity:0,clues:2};}});
+  assert.equal(api.constrainedDualSharedOpening(p,ns,1,0,1,[1],[0,1,0]),undefined);
+  assert.ok(calls>1,'一次预算失败不能取消后续排序');assert.ok(verified>0);
+  let invalidVerified=0;
+  const invalid=make({...board,...model,transferCounts:()=>({status:'complete',bombs:[false,false,false]}),
+    verify:()=>{invalidVerified++;return {status:'passed',averageClues:3,advancedDensity:1,clues:4};}});
+  assert.equal(invalid.constrainedDualSharedOpening(p,ns,1,0,1,[1],[0,1,0]),undefined);
+  assert.equal(invalidVerified,0,'不满足总雷数和rhs的见证不能进入认证');
+});
+
+test('联合普通档数值达标也不能接受整数推导结构',()=>{
+  const b=require('../../engine/board')(),m=require('../../engine/constraints')(b),difficulty=require('../../engine/difficulty')();
+  const make=require('../../engine/generation/growth'),ns=b.adj(3,1),p={w:3,h:1,mines:1};
+  const api=make({...b,...m,...difficulty,
+    transferCounts:()=>({status:'complete',bombs:[false,false,true]}),
+    verify:()=>({status:'passed',averageClues:2,advancedDensity:.5,clues:6,stepFacts:[{round:0,clues:6,layer:2}]})});
+  assert.equal(api.constrainedDualSharedOpening(p,ns,1,0,1,[1],[0,1,0]),undefined);
+});
+
+test('联合rhs缺失、非法开局或不可能数字在求解前拒绝',()=>{
+  const board=require('../../engine/board')(),model=require('../../engine/constraints')(board),make=require('../../engine/generation/growth');
+  let calls=0;const api=make({...board,...model,transferCounts:()=>{calls++;assert.fail('非法rhs不应送入见证求解');}});
+  const p={w:3,h:1,mines:1},ns=board.adj(3,1);
+  for(const [cells,clues] of [[[1],[]],[[1],[0,3,0]],[[0,1],[1,1,0]],[[1,1],[0,1,0]],[[3],[0,1,0]],[[],[]]])
+    assert.equal(api.constrainedDualSharedOpening(p,ns,1,0,1,cells,clues),undefined);
+  assert.equal(calls,0);
+});
+
+test('50×50联合rhs采样保证开局安全、精确雷数并保留真实方程',()=>{
+  const board=require('../../engine/board')(),model=require('../../engine/constraints')(board),make=require('../../engine/generation/growth');
+  const p={w:50,h:50,mines:450},ns=board.adj(50,50),opening=Array.from({length:32},(_,i)=>i*3);
+  let contexts=0;
+  const api=make({...board,...model,transferCounts:(visible,context)=>{
+    contexts++;const total=context.rows.find(row=>row.source===-1);
+    assert.equal(total.rhs,450);assert.equal(context.unknown.length,2500-opening.length);
+    assert.ok(opening.every(v=>!context.unknown.includes(v)));
+    assert.ok(context.local.every(row=>Number.isInteger(row.rhs)&&row.rhs>=0&&row.rhs<=row.vs.length));
+    const actual=model.transferCounts(visible,context,200000,'witness');
+    assert.equal(actual.status,'complete');assert.equal(actual.bombs.filter(Boolean).length,450);
+    for(const row of context.local) assert.equal(row.vs.filter(v=>actual.bombs[v]).length,row.rhs);
+    return {status:'invalid'};
+  },verify:()=>assert.fail('没有返回见证时不能认证')});
+  assert.equal(api.constrainedDualSharedOpening(p,ns,16,0,450,opening),undefined);
+  assert.equal(contexts,1,'大开局无需反复丢弃含雷样本即可获得合法rhs');
+});
+
 test('自动采样联合opening rhs并用witness生成高平均雷图',()=>{
   const engine=require('../../engine/index'),ns=engine.adj(8,8),p={w:8,h:8,mines:16};
   const board=engine.jointWitnessOpening(p,ns,8,11,16);
@@ -200,14 +253,14 @@ test('自动采样联合opening rhs并用witness生成高平均雷图',()=>{
 
 test('真实opening rhs约束可生成高平均联合雷图',()=>{
   const engine=require('../../engine/index'),ns=engine.adj(8,8),p={w:8,h:8,mines:16};
-  let found;
-  for(let seed=0;seed<80&&!found;seed++) {
-    const base=engine.dualSharedOpening(p,ns,8,seed,16);
-    if(!base) continue;
-    const board=engine.constrainedDualSharedOpening(p,ns,8,seed,16,base.opening,base.clues);
-    if(board) found=engine.verify(board,p,{certify:true,traceFacts:true});
-  }
-  assert.ok(found);assert.ok(found.averageClues>=1.5);assert.ok(found.clues>=6);
+  const base=engine.jointWitnessOpening(p,ns,8,11,16);
+  assert.ok(base);
+  const board=engine.constrainedDualSharedOpening(p,ns,8,0,16,base.opening,base.clues);
+  assert.ok(board);
+  const found=engine.verify(board,p,{certify:true,traceFacts:true});
+  assert.equal(found.status,'passed');assert.ok(found.averageClues>=1.5);
+  assert.ok(found.advancedDensity>=.08);assert.ok(found.clues>=6);
+  assert.equal(engine.structureScore(engine.assessDifficulty(found.stepFacts),'normal'),0);
 });
 
 test('普通逐点生长从已有共同盖格直接延伸，形成三线索交汇', () => {

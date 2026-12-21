@@ -4,19 +4,37 @@
 function makeGenerationGrowth(deps) {
   const {range,random,candidate,opening,constraints,transferRows,transferCounts,classifyRows,elementary,analyze,openingProof,growWithin,pickGrowthNode,sharedGrowthRegions,usesAllClues,beginGrowth,growClues,growLayout,topologyOf,branchedTopology}=deps;
 
+  // 直接在开局以外抽取精确数量的雷，避免大盘因任一开局格含雷而整盘丢弃。
+  function openingWitness(p,ns,cells,seed,mines) {
+    const open=new Set(cells), pool=range(ns.length).filter(v=>!open.has(v)), draw=random(seed);
+    if(!Number.isInteger(mines) || mines<0 || mines>pool.length) return;
+    const bombs=Array(ns.length).fill(false);
+    for(let i=0;i<mines;i++) {
+      const j=i+draw(pool.length-i);[pool[i],pool[j]]=[pool[j],pool[i]];
+      bombs[pool[i]]=true;
+    }
+    return {w:p.w,h:p.h,ns,mines,seed,bombs,first:cells[0],opening:cells.slice(),
+      clues:ns.map(row=>row.reduce((sum,v)=>sum+Number(bombs[v]),0))};
+  }
+
   function constrainedDualSharedOpening(p,ns,count,seed,mines,opening,clues) {
     const cells=opening??[], visible=Array(ns.length).fill(-1);
-    if(!clues) {
-      for(let sample=0;sample<40;sample++) {
-        const seedBoard=candidate({...p,mines,start:'random'},seed^Math.imul(sample+1,0x27d4eb2d),ns);
-        if(seedBoard && !cells.some(v=>seedBoard.bombs[v])) {clues=ns.map(row=>row.reduce((sum,u)=>sum+Number(seedBoard.bombs[u]),0));break;}
-      }
-    }
+    if(!cells.length || new Set(cells).size!==cells.length ||
+      cells.some(v=>!Number.isInteger(v)||v<0||v>=ns.length) ||
+      !Number.isInteger(mines) || mines<0 || mines>ns.length-cells.length) return;
+    if(!clues) clues=openingWitness(p,ns,cells,seed^Math.imul(1,0x27d4eb2d),mines)?.clues;
     if(!clues) return;
+    for(const v of cells) {
+      if(!Number.isInteger(clues[v]) || clues[v]<0 || clues[v]>ns[v].filter(u=>!cells.includes(u)).length) return;
+      visible[v]=clues[v];
+    }
     const rows=cells.map(v=>({source:v,rhs:clues[v],vs:ns[v].filter(u=>!cells.includes(u)).sort((a,b)=>a-b)}));
     const base=constraints({...p,mines},visible,new Set(),ns);
+    if(base.invalid) return;
     const baseUnknown=base.unknown.filter(v=>!cells.includes(v)), draw=random(seed^0x29c71);
-    let best;
+    const fits=report=>report.averageClues>=(p.minAverage??1.5) &&
+      report.advancedDensity>=(p.minMultiPercent??8)/100 && report.clues>=(p.minPeakClues??5) &&
+      (p.level && p.level!=='normal' || report.stepFacts?.every(fact=>(fact.layer??0)===0));
     for(let trial=0;trial<48;trial++) {
       const unknown=baseUnknown.slice();
       for(let i=unknown.length-1;i>0;i--) {const j=draw(i+1);[unknown[i],unknown[j]]=[unknown[j],unknown[i]];}
@@ -24,24 +42,23 @@ function makeGenerationGrowth(deps) {
       for(let i=local.length-1;i>0;i--) {const j=draw(i+1);[local[i],local[j]]=[local[j],local[i]];}
       const context={...base,rows:[...local,{source:-1,rhs:mines,vs:unknown}],local,unknown,invalid:false};
       const solved=transferCounts(visible,context,200000,'witness');
+      if(solved.status==='budget') continue;
       if(solved.status!=='complete' || !solved.bombs) break;
-      const bombs=solved.bombs.map(Boolean);
-      if(cells.some(v=>bombs[v])) continue;
+      const bombs=Array.from(solved.bombs,Boolean);
+      if(bombs.length!==ns.length || bombs.filter(Boolean).length!==mines ||
+        cells.some(v=>bombs[v] || ns[v].reduce((sum,u)=>sum+Number(bombs[u]),0)!==clues[v])) continue;
       const board={w:p.w,h:p.h,ns,mines,bombs,first:cells[0],opening:cells,clues:ns.map(row=>row.reduce((sum,u)=>sum+Number(bombs[u]),0))};
       const report=deps.verify?.(board,p,{certify:true,traceFacts:true});
-      if(report?.status==='passed' && (!best || report.averageClues>best.report.averageClues || report.averageClues===best.report.averageClues && report.clues>best.report.clues)) best={board,report};
-      if(best?.report.averageClues>=1.5) break;
+      if(report?.status==='passed' && fits(report)) return board;
     }
-    return best?.report.averageClues>=1.5 ? best.board : undefined;
   }
 
   function jointWitnessOpening(p,ns,count,seed,mines) {
     return dualSharedOpening(p,ns,count,seed,mines,{shapeTrials:48,pairLimit:Infinity,makeBoard:(cells,openingSeed)=>{
       for(let sample=0;sample<12;sample++) {
-        const witness=candidate({...p,mines,start:'random'},openingSeed^Math.imul(sample+1,0x27d4eb2d),ns);
-        if(!witness || cells.some(v=>witness.bombs[v])) continue;
-        const clues=ns.map(row=>row.reduce((sum,u)=>sum+Number(witness.bombs[u]),0));
-        const board=constrainedDualSharedOpening(p,ns,count,openingSeed^sample,mines,cells,clues);
+        const witness=openingWitness(p,ns,cells,openingSeed^Math.imul(sample+1,0x27d4eb2d),mines);
+        if(!witness) continue;
+        const board=constrainedDualSharedOpening(p,ns,count,openingSeed^sample,mines,cells,witness.clues);
         if(board) return board;
       }
     }});

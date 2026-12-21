@@ -3,13 +3,52 @@
 // 布雷构造：按开局补全雷图，生成形状化补全，并在认证后局部改进。
 function makeGenerationConstruct(deps) {
   const {range,random,candidate,reveal,opening,equivalentGroups,constraints,classifyRows,analyze,minimizeMove,openingProof,batchMove}=deps;
+  const {transferCounts,hint,certificateLayer}=deps;
+
+  // 整轮评分：按公开提示逐步打开本轮全部可证格，实测平均线索与多线索步。
+  // 任一步需要高层证书、超出预算或无法完成本轮时返回负分。
+  function measureRound(config,view,known,ns) {
+    const context=constraints(config,view,known,ns), judged=classifyRows(view,context,24000,true);
+    if(judged.status!=='complete') return -30;
+    const witness=transferCounts(view,context,120000,'witness');
+    if(witness.status!=='complete' || !witness.bombs) return -30;
+    const mine=Array.from(witness.bombs,Boolean);
+    for(const v of known) mine[v]=true;
+    const targets=new Map(context.unknown.filter(v=>judged.state[v]==='safe' || judged.state[v]==='mine').map(v=>[v,judged.state[v]]));
+    const confirmed=new Map();
+    let sum=0,multi=0,count=0;
+    while(confirmed.size<targets.size && count<48) {
+      const answer=hint(config,view,known,new Set(known),{confirmed,partialBatch:true,minimumBudget:16000,ns});
+      const move=answer?.move;
+      if(!move) return -20;
+      const safeKnown=new Set([...confirmed].filter(([,kind])=>kind==='safe').map(([v])=>v));
+      const rows=constraints(config,view,new Set(answer.marks??known),ns,safeKnown).rows.filter(row=>move.sources.includes(row.source));
+      for(const [cells,value] of [[move.safe,0],[move.mines,1]]) for(const v of (cells??[]).slice(0,1))
+        if(certificateLayer(rows,v,value,u=>Number(mine[u]),{cap:24000})!==0) return -40;
+      let fresh=0;
+      for(const [cells,kind] of [[move.safe,'safe'],[move.mines,'mine']]) for(const v of cells??[])
+        if(targets.get(v)===kind && !confirmed.has(v)) {confirmed.set(v,kind);fresh++;}
+      if(!fresh) return -20;
+      sum+=move.sources.length;multi+=Number(move.sources.length>=3);count++;
+    }
+    if(!count || confirmed.size!==targets.size) return -20;
+    return (sum-1.5*count)+4*(multi-.08*count);
+  }
 
   function construct(p,seed,ns,mines,openingSeed,continuation,hard,options={}) {
     let furthest;
     const observe=state=>{if(!furthest || state.opened>furthest.opened) furthest=state;};
-    if(options.simple) options={...options,observe};
+    if(options.simple || options.roundCsp) options={...options,observe};
     const result=grow(p,seed,ns,mines,openingSeed,continuation,hard,options);
-    if(result || !options.simple || options.fastSimple) return result;
+    if(result || options.fastSimple) return result;
+    if(options.roundCsp) {
+      if(furthest) for(let attempt=0;attempt<2;attempt++) {
+        const joined=joinRemainder(p,seed^Math.imul(attempt,0x9e3779b9),ns,mines,openingSeed,furthest);
+        if(joined) return joined;
+      }
+      return null;
+    }
+    if(!options.simple) return result;
     // 保留原生长序列；只在失败后以密度备选重新接合，不增加开局格。
     const density=grow(p,seed,ns,mines,openingSeed,continuation,hard,{...options,densityBranches:true});
     if(density) return density;
@@ -91,13 +130,17 @@ function makeGenerationConstruct(deps) {
   }
 
   function grow(p,seed,ns,mines,openingSeed,continuation,hard,options={}) {
-    const simple=options.simple===true, densityBranches=options.densityBranches===true;
+    const simple=options.simple===true, densityBranches=options.densityBranches===true, roundCsp=options.roundCsp===true;
+    // 可选整轮评分：只在 roundCsp 下替代局部启发分，原局部分保留为小权重的同分区分。
+    const roundQuality=!roundCsp ? undefined : typeof options.roundQuality==='function' ? options.roundQuality :
+      options.roundQuality===true ? measureRound : undefined;
     const r=random(seed), n=ns.length;
     const config={...p,mines};
     const number=(state,v)=>ns[v].reduce((a,i)=>a+Number(state[i]===1),0);
     const amountOpen=view=>view.reduce((a,v)=>a+Number(v>=0),0);
     const {givens}=openingSeed;
     let {map,view:visible}=continuation??openingSeed, marks=new Set(continuation?.marks);
+    const frozen=roundCsp?new Set(range(n).filter(v=>openingSeed.map[v]>=0)):new Set();
     if(simple && !visible) {
       if(!map || !givens?.length || givens.some(v=>map[v]!==0 || ns[v].some(u=>map[u]<0))) return null;
       visible=Array(n).fill(-1);
@@ -222,13 +265,14 @@ function makeGenerationConstruct(deps) {
       if(hard && directed) {
         const exposed=new Set(targets.flatMap(v=>ns[v])), fresh=new Set(targets);
         const rows=constraints(config,view,known,ns).local;
-        for(const group of equivalentGroups(rows.map(row=>({vs:row.vs.filter(v=>!fresh.has(v))})))) {
+        for(const group of equivalentGroups(rows.map(row=>({vs:row.vs.filter(v=>!fresh.has(v) && !frozen.has(v))})))) {
           if(!group.some(v=>exposed.has(v)) || !group.some(v=>fixed[v]===1) || !group.some(v=>fixed[v]===0)) continue;
           for(const v of group) swaps.set(v,group);
         }
       }
       const patterns=directed && (edge.length || swaps.size)?directedRings(fixed,view,known,targets,edge,swaps):[];
-      const samples=edge.length || swaps.size?limit:1;
+      const enumerate=roundCsp && directed && edge.length>0 && edge.length<=8;
+      const samples=enumerate?2**edge.length:edge.length || swaps.size?limit:1;
       const trials=samples+patterns.length;
       const counts=simple ? [fixed.reduce((sum,v)=>sum+Number(v<0),0),mines-fixed.reduce((sum,v)=>sum+Number(v===1),0)] : undefined;
       for(let i=0;i<trials;i++) {
@@ -241,7 +285,11 @@ function makeGenerationConstruct(deps) {
           [state[a],state[b]]=[state[b],state[a]];
         }
         const scale=i===0 ? 1 : !simple && i===limit-1 ? 0 : .4+r(161)/100;
-        if(!commitRing(state,edge.filter(v=>state[v]<0),scale,simple && densityBranches && i%3===2,counts)) continue;
+        if(enumerate && i<samples) {
+          for(let j=0;j<edge.length;j++) state[edge[j]]=i>>j&1;
+          const free=state.filter(v=>v<0).length, placed=state.filter(v=>v===1).length;
+          if(placed>mines || placed+free<mines) continue;
+        } else if(!commitRing(state,edge.filter(v=>state[v]<0),scale,simple && densityBranches && i%3===2,counts)) continue;
         for(const v of targets) next[v]=number(state,v);
         const key=state.join(',');
         if(seen.has(key)) continue;
@@ -249,7 +297,9 @@ function makeGenerationConstruct(deps) {
         const done=amountOpen(next)===n-mines;
         const move=done?null:nextMove(next,known);
         if(!done && !move) continue;
-        options.push({state,next,move,zeros:targets.reduce((sum,v)=>sum+Number(next[v]===0),0)});
+        const rows=roundCsp?constraints(config,next,known,ns).rows:[];
+        const easy=new Set(rows.filter(row=>row.rhs===0 || row.rhs===row.vs.length).flatMap(row=>row.vs)).size;
+        options.push({state,next,move,easy,zeros:targets.reduce((sum,v)=>sum+Number(next[v]===0),0)});
       }
       return options;
     }
@@ -284,14 +334,15 @@ function makeGenerationConstruct(deps) {
       const future=move.safe.length ? propose(state,next,added,move.safe,3) :
         [{move:nextMove(next,added)}].filter(c=>c.move);
       const follow=future?.length ? Math.max(...future.map(c=>c.move?.sources.length??2))-1 : -2;
-      return {score:score+follow,verifiedMove:move};
+      if(roundQuality) return {score:roundQuality(config,next,known,ns,state)+.05*(score+follow),verifiedMove:move};
+      return {score:score+follow-(roundCsp ? .25*option.easy : 0),verifiedMove:move};
     }
 
     // Backtrack only tentative continuation rings. The public opening and
     // its verified proof are shared by every continuation.
     let planned;
     for(let step=0;step<n*3;step++) {
-      if(simple && options.observe) options.observe({opened:amountOpen(visible),map:map.slice(),view:visible.slice(),marks:[...marks]});
+      if(options.observe && (simple || roundCsp)) options.observe({opened:amountOpen(visible),map:map.slice(),view:visible.slice(),marks:[...marks]});
       if(analysisBudget<0) return null;
       if(amountOpen(visible)===n-mines) {
         // Every remaining cell must be a mine by the public total.
@@ -300,8 +351,13 @@ function makeGenerationConstruct(deps) {
         return {w:p.w,h:p.h,ns,mines,seed:openingSeed.seed??seed,first:givens[0],opening:givens,bombs,
           clues:ns.map(row=>row.reduce((a,v)=>a+Number(bombs[v]),0))};
       }
-      let move=planned??nextMove(visible,marks);
-      if(simple && move) {
+      let move=roundCsp?null:planned??nextMove(visible,marks);
+      if(roundCsp) {
+        const context=constraints(config,visible,marks,ns), judged=classifyRows(visible,context,120000,true);
+        move=judged.status==='complete'?{safe:context.unknown.filter(v=>judged.state[v]==='safe'),
+          mines:context.unknown.filter(v=>judged.state[v]==='mine')}:null;
+        if(move && !move.safe.length && !move.mines.length) move=null;
+      } else if(simple && move) {
         // analyze proves targets from public clues, never from the tentative mine map.
         move={safe:move.value?[]:move.vs,mines:move.value?move.vs:[]};
       } else if(move && !planned) {
@@ -414,12 +470,20 @@ function makeGenerationConstruct(deps) {
     yield* shapedCompletions(p,ns,mines,start,seed,2);
   }
 
+  // 大盘普通档用整轮 CSP 补全余区：单次更慢，但实测平均线索与多线索占比明显更高。
+  // 整轮评分在不同种子上有好有坏，按种子奇偶交替开启；其他档位和小盘保持简单补全。
+  function completionOptions(p,seed) {
+    if(p.level==='normal' && p.w*p.h>=2500) return {roundCsp:true,roundQuality:(seed&1)===1};
+    return {simple:true,fastSimple:p.level&&p.w*p.h>=2500};
+  }
+
   function* shapedCompletions(p,ns,mines,start,seed,limit=8) {
     // 大棋盘每轮换用新的首岛；同一首岛只保留一次简单补全，避免把失败回溯重复两遍。
     const attempts=Math.min(limit,p.level&&p.w*p.h>=2500?1:2);
     for(let attempt=0;attempt<attempts;attempt++) {
       const branch=(seed^Math.imul(attempt,0x9e3779b9))>>>0;
-      const board=construct(p,branch,ns,mines,start,undefined,null,{simple:true,fastSimple:p.level&&p.w*p.h>=2500});
+      const options=completionOptions(p,branch);
+      const board=construct(p,branch,ns,mines,start,undefined,options.roundCsp?{multi:.32,peak:.75}:null,options);
       if(board) yield board;
       // 网络档优先使用公开推理外扩；扰动会对大盘重复完整回放，交给后续搜索轮处理。
       if(p.level==='network') continue;
@@ -462,7 +526,7 @@ function makeGenerationConstruct(deps) {
     return best;
   }
 
-  return {construct,rectangularCompletions,shapedCompletions,refine};
+  return {construct,measureRound,completionOptions,rectangularCompletions,shapedCompletions,refine};
 }
 
 if(typeof module!=='undefined') module.exports=makeGenerationConstruct;

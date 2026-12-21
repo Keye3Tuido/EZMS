@@ -107,7 +107,7 @@ function makeInferenceHiding(deps) {
     function tryGroup(cells) {
       if(!cells.length || used>=checks) return;
       used++;
-      const hidden=new Set([...seedResult.board.hidden??[],...cells]);
+      const hidden=new Set([...result.board.hidden??[],...cells]);
       const changed={...board,hidden}, report=verify(changed,p,options);
       const valid=report.status==='passed' && report.steps>=floorSteps && rounds(report)>=floorRounds &&
         report.averageClues>=baseline.averageClues && report.advancedDensity>=baseline.advancedDensity && report.clues>=baseline.clues &&
@@ -122,7 +122,41 @@ function makeInferenceHiding(deps) {
     return result;
   }
 
-  return {hideClues,prepareQuestions};
+  // 恢复一个问号、隐藏两个相邻数字：问号周围两步内找相邻的非零数字对，逐个做完整认证。
+  // 开局格不动；只接受不降低步数、轮数、峰值、层级代价、平均线索与多线索占比且严格改进的棋盘。
+  function exchangeQuestions(board,p,{seed=1,limit=Infinity}={}) {
+    const base=verify(board,p,{certify:true,trace:true});
+    if(base?.status!=='passed' || !board.hidden?.size) return;
+    const rounds=report=>new Set(report.stepFacts.map(fact=>fact.round)).size, floorRounds=rounds(base);
+    const normal=report=>!p.level || structureScore(assess(report.stepFacts),p.level)===0;
+    const cost=report=>assess(report.stepFacts).levels(1), baseCost=cost(base);
+    const opening=new Set(board.opening), plans=[];
+    for(const h of [...board.hidden].sort((x,y)=>x-y)) {
+      if(opening.has(h)) continue;
+      const near=[...new Set(board.ns[h].flatMap(v=>board.ns[v]))].sort((x,y)=>x-y)
+        .filter(v=>!board.bombs[v] && board.clues[v]>0 && !board.hidden.has(v) && !opening.has(v));
+      for(let i=0;i<near.length;i++) for(let j=i+1;j<near.length;j++)
+        if(board.ns[near[i]].includes(near[j])) plans.push([h,near[i],near[j]]);
+    }
+    const r=random(seed>>>0);
+    for(let i=plans.length-1;i>0;i--) {const j=r(i+1);[plans[i],plans[j]]=[plans[j],plans[i]];}
+    let best={board,report:base}, calls=0;
+    for(const [h,a,b] of plans) {
+      if(calls>=limit) break;
+      const current=best.board.hidden;
+      if(!current.has(h) || current.has(a) || current.has(b)) continue;
+      const hidden=new Set([...current,a,b]);hidden.delete(h);
+      const next={...best.board,hidden}, report=verify(next,p,{certify:true,trace:true}), cur=best.report;
+      calls++;
+      if(report?.status!=='passed' || !report.openingMinimum || !normal(report)) continue;
+      if(report.steps<base.steps || rounds(report)<floorRounds || report.clues<cur.clues ||
+        compareLevels(cost(report),baseCost)<0 || report.averageClues<cur.averageClues || report.advancedDensity<cur.advancedDensity) continue;
+      if(report.averageClues>cur.averageClues || report.advancedDensity>cur.advancedDensity) best={board:next,report};
+    }
+    return best.board===board ? undefined : best;
+  }
+
+  return {hideClues,prepareQuestions,exchangeQuestions};
 
 }
 

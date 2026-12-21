@@ -13,10 +13,10 @@ function makeMinesEngine(factories) {
   const {adj,candidate,opening,reveal,numberAction}=board;
   const {equivalentGroups,classify,transfer,possibleMineTotals,selectionTotals,gate}=model;
   const {analyze,minimumProof,enumerateNoGuess,confirmationTargets,advance,verify,verifyPlayable,hint,playableHint,shortestHint,inspect,expand,publicBoard,materialize,hideClues,prepareQuestions}=inference;
-  const {growClues,sharedOpening,constrainedDualSharedOpening,jointWitnessOpening,dualSharedOpening,dualSharedGeometry,publicAnchorExtension,difficultyDefaults,generationRanking,generationSchedule,generate}=generation;
+  const {growClues,sharedOpening,constrainedDualSharedOpening,jointWitnessOpening,dualSharedOpening,dualSharedGeometry,publicAnchorExtension,difficultyDefaults,generationRanking,generationSchedule,generate,polishCandidate}=generation;
   return {version:22,adj,candidate,opening,reveal,numberAction,analyze,equivalentGroups,minimumProof,classify,transfer,
     enumerateNoGuess,growClues,sharedOpening,constrainedDualSharedOpening,jointWitnessOpening,dualSharedOpening,dualSharedGeometry,publicAnchorExtension,possibleMineTotals,selectionTotals,confirmationTargets,gate,advance,verify,verifyPlayable,hint,playableHint,shortestHint,inspect,expand,
-    publicBoard,materialize,hideClues,prepareQuestions,difficultyDefaults,generationRanking,generationSchedule,generate,
+    publicBoard,materialize,hideClues,prepareQuestions,difficultyDefaults,generationRanking,generationSchedule,generate,polishCandidate,
     assessDifficulty:difficulty.assess,levelExponent:difficulty.levelExponent,levelLayer:difficulty.levelLayer,
     structureScore:difficulty.structureScore,levelContent:difficulty.levelContent,difficultyLevels:difficulty.levels};
 }
