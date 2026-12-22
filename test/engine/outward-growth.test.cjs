@@ -6,9 +6,11 @@ const model=require('../../engine/constraints')(board);
 const inference=require('../../engine/inference')(board,model,require('../../engine/shortest-proof')(model));
 const makeConstruct=require('../../engine/generation/construct');
 const makeSearch=require('../../engine/generation/search');
+const makeQuality=require('../../engine/generation/round-quality');
 const deps={...board,...model,...inference,...require('../../engine/clue-growth')(board)};
 Object.assign(deps,require('../../engine/generation/topology')(deps));
 Object.assign(deps,require('../../engine/generation/growth')(deps));
+Object.assign(deps,require('../../engine/generation/round-quality')(deps));
 
 function simpleAPI(overrides={}) {
   const forbidden=()=>assert.fail('简单外扩不应做逐步最少线索认证');
@@ -111,7 +113,7 @@ test('内置整轮评分按公开推理实测本轮平均线索与多线索步�
 test('roundQuality:true 使用内置整轮评分构造并通过完整认证',{timeout:60000},()=>{
   const p={w:8,h:8,mines:14},ns=board.adj(8,8),seed=4;
   const growth=deps.growLayout(p,ns,6,seed),[start]=deps.finishGrowth(p,ns,seed,14,growth);
-  let hints=0;const api=makeConstruct({...deps,hint:(...args)=>{hints++;return deps.hint(...args);}}),hard={multi:.32,peak:.75};
+  let hints=0;const api=makeConstruct((d=>({...d,...makeQuality(d)}))({...deps,hint:(...args)=>{hints++;return deps.hint(...args);}})),hard={multi:.32,peak:.75};
   const result=api.construct(p,seed,ns,14,start,undefined,hard,{roundCsp:true,roundQuality:true});
   assert.ok(hints>0,'内置评分按公开提示逐步实测');
   assert.ok(result);assert.equal(result.bombs.filter(Boolean).length,14);
@@ -120,7 +122,7 @@ test('roundQuality:true 使用内置整轮评分构造并通过完整认证',{ti
   assert.equal(report.status,'passed');assert.equal(report.openingMinimum,true);
 });
 
-test('50×50可选CSP保留首岛并改善完整余区推理，未达原门槛仍不得发布为达标', {timeout:90000},()=>{
+test('50×50可选CSP保留首岛并改善完整余区推理，开局最少即可发布', {timeout:90000},()=>{
   const p={w:50,h:50,mines:550},ns=board.adj(50,50),seed=5;
   const growth=deps.growLayout(p,ns,6,seed),[start]=deps.finishGrowth(p,ns,seed,550,growth);
   assert.ok(start);
@@ -134,8 +136,7 @@ test('50×50可选CSP保留首岛并改善完整余区推理，未达原门槛�
   assert.equal(report.status,'passed');assert.equal(report.openingMinimum,true);
   assert.ok(report.averageClues>=1.25);assert.ok(report.advancedDensity>=.03);assert.ok(report.clues>=5);
   const {fits}=require('../../engine/index').generationRanking(p);
-  assert.equal(fits(report),report.averageClues>=1.5&&report.advancedDensity>=.08&&report.clues>=5,
-    '中间质量回归不能替代正式达标验收线');
+  assert.equal(fits(report),true,'成功条件不看指标');
 });
 
 test('真实雷图不能替代公开推理；没有可证步骤则有界失败且不扩大开局',()=>{
@@ -249,9 +250,18 @@ test('50×50普通档的形状补全实际走整轮评分并保持首岛与雷�
   const [start]=deps.finishGrowth(p,ns,seed,550,deps.growLayout(p,ns,6,seed));
   assert.ok(start);
   let hints=0;
-  const api=makeConstruct({...deps,hint:(...a)=>{hints++;return deps.hint(...a);}});
+  const api=makeConstruct((d=>({...d,...makeQuality(d)}))({...deps,hint:(...a)=>{hints++;return deps.hint(...a);}}));
   const first=api.shapedCompletions(p,ns,550,start,seed).next().value;
   assert.ok(hints>0,'整轮评分调用公开提示');
   assert.ok(first);assert.equal(first.bombs.filter(Boolean).length,550);
   for(let v=0;v<ns.length;v++) if(start.map[v]>=0) assert.equal(first.bombs[v],start.map[v]===1);
+});
+
+test('整轮CSP接受只有雷图和开局数字、没有公开视图的开局',()=>{
+  const p={w:8,h:8,mines:14},ns=board.adj(8,8),seed=4;
+  const [start]=deps.finishGrowth(p,ns,seed,14,deps.growLayout(p,ns,6,seed));
+  const bare={...start,view:undefined};
+  const result=makeConstruct(deps).construct(p,seed,ns,14,bare,undefined,{multi:.32,peak:.75},{roundCsp:true});
+  assert.ok(result);assert.equal(result.bombs.filter(Boolean).length,14);
+  for(const v of start.givens) assert.equal(result.clues[v],start.view[v]);
 });

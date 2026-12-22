@@ -5,11 +5,7 @@ function makeGenerationFlow({$,engine,readDimensions,getGame,isAuto,isProofVisib
   let shardCode='', loadingShard=false;
   const openSearchWorker=code=>openWorker(shardCode+code);
   function dismissSearchResult() {
-    // 预览棋局不可游玩，候选须保留给「开局」。
-    if(generation.searching || getGame()?.preview) return;
-    if(generation.discardCandidate()) {
-      $('useCandidate').disabled=true;
-    }
+    if(generation.searching) return;
     if(!$('searchCard').hidden) saySearch('');
   }
   // 当前最难一局的各项指标，每项一行（docs/difficulty-model.md）：先报本档结构，再按本档的比较顺序报指标，其余指标在后。
@@ -27,10 +23,8 @@ function makeGenerationFlow({$,engine,readDimensions,getGame,isAuto,isProofVisib
     return [`本档结构：${engine.structureScore(a,level)===0?'已达标':'未达标'}（${structures[level]}）`,
       ...first.map(k=>lines[k]),...Object.keys(lines).filter(k=>!first.includes(k)).map(k=>lines[k])];
   }
-  function generationProgress({tried,passed},report,p) {
-    const progress=`已搜索 ${tried} 轮，${passed} 局无猜验证通过`;
-    if(!report) return progress;
-    return [`${progress}。当前最难：`,...difficultyLines(report,p)].join('\n');
+  function generationProgress({tried,passed}) {
+    return `已搜索 ${tried} 轮，${passed} 局无猜验证通过`;
   }
 
   function readSettings() {
@@ -40,35 +34,21 @@ function makeGenerationFlow({$,engine,readDimensions,getGame,isAuto,isProofVisib
     return {w,h,level};
   }
 
-  function preview(candidate) {
-    // 搜索期间棋盘不接受操作，最优候选以只读方式显示，数据栏随验证结果同步。
-    const position=positionGame({board:candidate.board},candidate.p);
-    position.openingVerification=verificationSummary(candidate.report);
-    position.preview=true;
-    mount(position);
-  }
-  // 取消搜索时恢复搜索前的棋局。
-  let previousGame;
-
   const generation=makePool({
     rank:engine.generationRanking,scheduleFor:engine.generationSchedule,
     logicalCores,randomSeed,openWorker:openSearchWorker,
     onChange,
     onStart:()=>saySearch('正在构造开局'),
-    onCandidate:()=>{
-      $('useCandidate').disabled=false;
-      preview(generation.candidate);
+    onProgress(progress) {
+      saySearch(generationProgress(progress));
     },
-    onProgress(progress,report) {
-      saySearch(generationProgress(progress,report,generation.candidate?.p));
-    },
-    onFailure(kind,detail,candidate) {
+    onFailure(kind,detail) {
       const message=kind==='startup' ? '浏览器无法启动生成任务。请用 Edge 或 Chrome 打开本页。' :
         kind==='search' ? `本次生成中止：${detail}` : `生成任务无法运行。${getGame() ? '当前棋局已保留。' : ''}`;
-      if(candidate) saySearch(`${message} ${generationProgress(candidate.progress,candidate.report,candidate.p)}`,'error');
-      else saySearch(message,'error');
+      saySearch(message,'error');
     },
-    onResult:(result,p,tried)=>mountGenerated(result,p,`已开局 · 共搜索 ${tried} 轮，无猜验证通过`)
+    // 成功后照常显示难度统计，只供参考，不作为生成条件。
+    onResult:(result,p,tried)=>mountGenerated(result,p,[`已开局 · 共搜索 ${tried} 轮，无猜验证通过`,...difficultyLines(result.report,p)].join('\n'))
   });
 
   function generate(e) {
@@ -94,7 +74,6 @@ function makeGenerationFlow({$,engine,readDimensions,getGame,isAuto,isProofVisib
       render();
     }
     say('');
-    previousGame=getGame()?.preview ? previousGame : getGame();
     generation.start(p);
   }
 
@@ -109,15 +88,7 @@ function makeGenerationFlow({$,engine,readDimensions,getGame,isAuto,isProofVisib
   $('settings').addEventListener('submit',generate);
   $('cancel').onclick = () => {
     generation.stop();
-    if(getGame()?.preview) mount(previousGame);
     saySearch(`已取消生成。${getGame() ? '当前棋局已保留。' : ''}`);
-  };
-  $('useCandidate').onclick = () => {
-    if(!generation.candidate) return;
-    const candidate=generation.candidate;
-    generation.stop();
-    mountGenerated(candidate,candidate.p,`已开局 · 共搜索 ${candidate.progress?.tried??0} 轮`);
-    $('board').querySelector('[tabindex="0"]')?.focus({preventScroll:true});
   };
   return {generation,dismissSearchResult};
 }

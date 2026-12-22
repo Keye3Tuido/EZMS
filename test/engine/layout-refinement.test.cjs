@@ -205,7 +205,7 @@ test('交出前打磨：交替问号交换与局部换雷，有预算上限，�
   assert.equal(typeof api.polishCandidate,'function');
   const orig=api.localMineSwaps;
   const base=inference.verify(prepared,p,{certify:true});
-  const out=api.polishCandidate(p,prepared,{seed:7,swapTrials:20,exchangeLimit:20,rounds:2});
+  const out=api.polishCandidate(p,prepared,{seed:7,swapTrials:20,exchangeLimit:20,rounds:2,fits:()=>false});
   assert.ok(exchanges>0,'调用问号交换');
   assert.ok(out?.board && out.report.status==='passed');
   const r=out.report,b=out.board;
@@ -214,7 +214,7 @@ test('交出前打磨：交替问号交换与局部换雷，有预算上限，�
   for(const v of b.hidden??[]) assert.equal(b.bombs[v],false);
   assert.ok(r.steps>=base.steps && r.clues>=base.clues && r.averageClues>=base.averageClues && r.advancedDensity>=base.advancedDensity);
   assert.equal(difficulty.structureScore(difficulty.assess(r.stepFacts),'normal'),0);
-  const again=api.polishCandidate(p,prepared,{seed:7,swapTrials:20,exchangeLimit:20,rounds:2});
+  const again=api.polishCandidate(p,prepared,{seed:7,swapTrials:20,exchangeLimit:20,rounds:2,fits:()=>false});
   assert.deepEqual(again.board.bombs,b.bombs);assert.deepEqual([...again.board.hidden].sort(),[...b.hidden].sort());
   // 已达标的棋盘原样返回，不再耗费预算。
   const done=api.polishCandidate(p,prepared,{fits:()=>true});

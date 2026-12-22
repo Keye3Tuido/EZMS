@@ -119,35 +119,17 @@ onmessage({data:message});`,{
       }})
     });
     assert.deepEqual(modes,[true,true]);
-    const candidate={report:{averageClues:2,advancedDensity:.3,clues:8,openingMinimum:true}};
-    const candidateLane=initial===1?replacement:launched[1];
-    candidateLane.onmessage({data:{progress:{tried:1000,passed:1},candidate}});
-    assert.equal(generation.candidate.report.clues,8);
-    // 新的最优候选立即以只读方式显示在棋盘上。
-    assert.equal(mounted.length,1);
-    assert.equal(mounted[0].result.board,candidate.board);
     const active=launched.filter(lane=>!lane.terminated);
-    const limit=failStartup?1:schedule.limit;
-    assert.equal(active.length,limit);
-    assert.deepEqual(active.filter(lane=>lane.message.originalTarget),[replacement]);
-    for(const lane of active) if(lane!==replacement) lane.onerror();
-    assert.equal(draws,launched.length+Number(failStartup));
-    assert.deepEqual(launched.slice(0,2).map(lane=>lane.message.seed),[0xffffffff,failStartup?0x31415926:0xffffffff]);
-    assert.deepEqual(errors,[]);
-    replacement.onerror();
-    assert.equal(launched.length,limit+1);
-    assert.ok(launched.every(lane=>lane.terminated));
-    assert.equal(errors.length,1);
+    assert.ok(active.includes(replacement));
+    // 首个成功棋局（final 问号消息）直接开局，其余线程终止。
+    const board={},report={openingMinimum:true,stepFacts:[]};
+    replacement.onmessage({data:{question:{board,report},final:true}});
     assert.equal(generation.searching,false);
-    assert.equal(generation.candidate.report,candidate.report);
-    const useCandidate=elements.get('useCandidate');
-    assert.equal(useCandidate.disabled,false);
-    useCandidate.onclick();
-    assert.equal(mounted.length,2);
-    assert.equal(mounted[1].result.board,candidate.board);
-    assert.match(mounted[1].text,/^已开局/);
-    assert.equal(generation.candidate,undefined);
-    assert.equal(useCandidate.disabled,true);
+    assert.ok(launched.every(lane=>lane.terminated));
+    assert.equal(mounted.length,1);
+    assert.equal(mounted[0].result.board,board);
+    assert.match(mounted[0].text,/^已开局/);
+    assert.deepEqual(errors,[]);
   }
 });
 
@@ -162,23 +144,8 @@ test('五档难度按各轮代价的不同汇总比较候选',()=>{
   assert.deepEqual(order({level:'dense'}),[single,twin,many]);
   assert.deepEqual(order({level:'network'}),[single,twin,many]);
   assert.equal(engine.generationRanking({w:20,h:20,level:'dense'}).target.peak,399);
-  assert.equal(engine.generationSchedule({w:20,h:20,level:'normal'},4).continuous,true);
+  assert.equal(engine.generationSchedule({w:20,h:20,level:'normal'},4).continuous,false);
   assert.equal(engine.generationSchedule({w:20,h:20},4).continuous,false);
-});
-
-
-test('普通与网络档按会话抽取的目标线索数比较候选，未抽取时保持原顺序',()=>{
-  // 均满足两档结构：单轮、只含 ±1、没有三数共盖格。
-  const report=clues=>({stepFacts:[{round:0,clues}],clues,advancedDensity:.1,averageClues:1.5});
-  const few=report(8), many=report(16);
-  const order=(level,p)=>[few,many].sort(engine.generationRanking({w:12,h:12,level,...p}).compareClosest);
-  // 会话目标为 8 时贴近 8 的候选优先，目标为 16 时反过来。
-  for(const level of ['normal','network']) {
-    assert.deepEqual(order(level,{variant:{peak:8}}),[few,many]);
-    assert.deepEqual(order(level,{variant:{peak:16}}),[many,few]);
-    // 未抽取目标时旧顺序不变：峰值与各轮难度更大的在前。
-    assert.deepEqual(order(level,{}),[many,few]);
-  }
 });
 
 
@@ -190,33 +157,6 @@ test('认证报告记录单步推导牵涉的多集合数',()=>{
   assert.ok(Number.isInteger(report.multiSets) && report.multiSets>=1);
   const plain=engine.verify({w:3,h:1,ns:engine.adj(3,1),bombs:[false,false,true],clues:[0,1,0],opening:[0],first:0,mines:1},{w:3,h:1},{certify:true});
   assert.equal(plain.multiSets,0);
-});
-
-
-test('持续搜索在线程找到达标局后换新种子，并保留最优候选直到开局',()=>{
-  const makePool=require('../../features/generation/worker-pool');
-  const lanes=[], candidates=[];
-  const pool=makePool({rank:engine.generationRanking,scheduleFor:engine.generationSchedule,logicalCores:()=>2,
-    randomSeed:()=>lanes.length+1,onChange(){},onStart(){},onProgress(){},onFailure(){},onCandidate:()=>candidates.push(pool.candidate),
-    onResult:()=>assert.fail('持续搜索不应结束'),
-    openWorker:code=>{const lane={code,postMessage(message){this.message=message;},terminate(){this.terminated=true;}};lanes.push(lane);return lane;}});
-  pool.start({w:8,h:8,level:'normal'});
-  const first=lanes[0];
-  const result=report=>({data:{result:{board:{},report,tried:3,passed:1}}});
-  first.onmessage(result({clues:4,advancedDensity:.2,averageClues:1.5,multiSets:1}));
-  assert.ok(first.terminated);
-  assert.equal(pool.searching,true);
-  assert.equal(candidates.length,1);
-  const next=lanes.at(-1);
-  assert.notEqual(next,first);
-  next.onmessage(result({clues:6,advancedDensity:.1,averageClues:1.5,multiSets:1}));
-  assert.equal(pool.candidate.report.advancedDensity,.2);
-  lanes.at(-1).onmessage(result({clues:3,advancedDensity:.3,averageClues:1.5,multiSets:0}));
-  assert.equal(pool.candidate.report.advancedDensity,.3);
-  assert.equal(candidates.length,2);
-  pool.stop(true);
-  assert.equal(pool.searching,false);
-  assert.ok(lanes.every(lane=>lane.terminated));
 });
 
 
@@ -239,7 +179,6 @@ test('游戏内的可能取值包含下一步需要猜的公开局面',()=>{
   assert.deepEqual(engine.selectionTotals(position,visible,new Map(),new Map([[0,1],[2,-1]])),
     {status:'complete',values:[-1,1]});
 });
-
 
 
 test('选区动态规划保留大幅正负系数产生的稀疏取值',()=>{
@@ -368,17 +307,6 @@ test('逆向构造与独立的 3×2 穷举回放得到同一批可通关开局',
 });
 
 
-test('高峰值生长未达标时继续搜索并保留已认证候选', () => {
-  const p={w:5,h:13,minPeakClues:24,minAverage:1,minMultiPercent:0};
-  const generator=engine.generate(p,9);
-  const results=Array.from({length:6},()=>generator.next().value);
-  const [previous,current]=results.slice(-2);
-  assert.ok(current.constructed>previous.constructed);
-  assert.ok(current.candidate);
-  assert.deepEqual(engine.verify(current.candidate.board,p,{certify:true}),current.candidate.report);
-});
-
-
 test('数字草稿精确列出总雷数，包括取值之间有空档的局面', () => {
   const p={w:4,h:4};
   const visible=[-1,-1,-1,-1,-1,3,-1,2,1,-1,-1,2,-1,1,1,-1];
@@ -387,21 +315,6 @@ test('数字草稿精确列出总雷数，包括取值之间有空档的局面',
   assert.deepEqual(engine.possibleMineTotals({w:3,h:1},[2,-1,-1]),{status:'invalid'});
   assert.deepEqual(engine.possibleMineTotals({w:3,h:1},[-1,-1,-1]),{status:'complete',values:[0,1,2,3]});
   assert.deepEqual(engine.possibleMineTotals(p,visible,0),{status:'budget'});
-});
-
-
-test('5×5 高峰值搜索从随机相消结构得到已认证的强候选', () => {
-  const p={w:5,h:5,minPeakClues:11,minAverage:1,minMultiPercent:0};
-  const rounds=engine.generate(p,1,undefined,{originalTarget:true});
-  let result;
-  for(let round=0;round<100;round++) {
-    result=rounds.next().value;
-    assert.equal(result.target.peak,11);
-    if(result.board || result.candidate?.report.clues>=9) break;
-  }
-  const {board,report}=result.board ? result : result.candidate;
-  assert.ok(report.clues>=9,`实际认证峰值为 ${report.clues}`);
-  assert.deepEqual(engine.verify(board,p,{certify:true}),report);
 });
 
 
@@ -445,17 +358,4 @@ test('10×10 峰值 30 从不同种子生成的雷位不局限于两个对称类
   }
   assert.ok(layouts.size>2,`棋局仅有 ${layouts.size} 种非对称布局`);
   assert.ok(openings.size>2,`开局仅有 ${openings.size} 种非对称局面`);
-});
-
-
-test('10×10 峰值 30 优先认证首步没有短解的密排棋局', () => {
-  const p={w:10,h:10,minPeakClues:30};
-  const rounds=engine.generate(p,2,undefined,{originalTarget:true});
-  let result;
-  for(let i=0;i<50 && !result?.board;i++) result=rounds.next().value;
-  assert.ok(result?.board,'未找到达标棋局');
-  assert.equal(result.route,'dense-transfer');
-  assert.ok(result.constructed<=30,`送交完整认证的布局有 ${result.constructed} 个`);
-  assert.ok(engine.generationRanking(p).fits(result.report));
-  assert.deepEqual(engine.verify(result.board,p,{certify:true}),result.report);
 });

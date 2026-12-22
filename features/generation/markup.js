@@ -16,10 +16,6 @@ const generationMarkup = {
       </fieldset>
     </form>
 `,
-  'start-candidate': `
-          <button id="useCandidate" type="button" class="primary start-candidate" aria-describedby="status candidateHint" disabled><svg class="icon" aria-hidden="true"><use href="#play"/></svg>开局</button>
-          <p id="candidateHint" class="start-hint">搜索越久，棋局难度可能越高</p>
-`,
   'search-card': `
           <div id="searchCard" class="board-card search-card" hidden>
             <div class="search-summary">

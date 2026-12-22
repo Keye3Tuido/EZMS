@@ -2,34 +2,6 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const {engine,format,makeMarkHistory,makeManualBatch,inkTrails,settings,search,oracle}=require('./helpers.cjs');
 
-test('高峰搜索能在不同随机棋局中重复生长出多格三线索交汇', () => {
-  const p={w:20,h:20,minPeakClues:399,minAverage:1,minMultiPercent:0};
-  let multiple=0;
-  const starts=new Set();
-  for(let seed=0;seed<12;seed++) {
-    const {candidate}=engine.generate(p,seed,undefined,{originalTarget:true}).next().value;
-    if(!candidate) continue;
-    assert.ok(candidate.report.clues>=36);
-    const {board}=candidate;
-    starts.add(board.first);
-    const opened=new Set(board.opening), byOwners=new Map();
-    for(const [cell,neighbors] of board.ns.entries()) {
-      if(opened.has(cell)) continue;
-      const owners=neighbors.filter(v=>opened.has(v));
-      for(let i=0;i<owners.length;i++) for(let j=i+1;j<owners.length;j++) for(let k=j+1;k<owners.length;k++) {
-        const key=[owners[i],owners[j],owners[k]].join(',');
-        if(!byOwners.has(key)) byOwners.set(key,[]);
-        byOwners.get(key).push(cell);
-      }
-    }
-    const regions=new Set([...byOwners.values()].filter(cells=>cells.length>=2).map(cells=>cells.join(',')));
-    if(regions.size>=2 && candidate.sharedGrowth>=2) multiple++;
-  }
-  assert.ok(starts.size>=8);
-  assert.ok(multiple>=7,`12 个随机种子中至少 7 局应连续长出多个交汇，实测 ${multiple}`);
-});
-
-
 test('同峰且其余难度达标的候选按真实交汇区排序', () => {
   const {compareCandidates}=engine.generationRanking({minPeakClues:20});
   const {countSharedIntersections}=require('../../engine/clue-growth')({});
@@ -46,18 +18,6 @@ test('同峰且其余难度达标的候选按真实交汇区排序', () => {
 });
 
 
-test('高峰搜索在初始线索网无法配平雷数时仍找到较小的认证候选', () => {
-  const p={w:8,h:8,mines:37,minPeakClues:22,minAverage:1,minMultiPercent:0};
-  const search=engine.generate(p,3,undefined,{originalTarget:true});
-  let result;
-  for(let i=0;i<24 && !result?.candidate;i++) result=search.next().value;
-  assert.ok(result.candidate,'搜索需要换用较小的线索网，不能一直构造失败');
-  assert.equal(result.target.peak,22);
-  assert.equal(result.candidate.board.mines,37);
-  assert.equal(engine.verify(result.candidate.board,p,{certify:true}).status,'passed');
-});
-
-
 test('未触及线索上界的搜索可超过旧轮次限制，也可手动停止', () => {
   const rounds=engine.generate({w:2,h:3,mines:4,minPeakClues:2,minAverage:2,minMultiPercent:0},12345);
   for(let i=1;i<=3001;i++) {
@@ -68,27 +28,6 @@ test('未触及线索上界的搜索可超过旧轮次限制，也可手动停�
   }
   assert.equal(rounds.return().done,true);
   assert.equal(rounds.next().done,true);
-});
-
-
-test('随机生长的六线索开局通过最少线索与整局认证', () => {
-  const p={w:8,h:8,minAverage:1.2,minMultiPercent:5,minPeakClues:6};
-  const {board,report,target}=search(p,0,4);
-  assert.ok(board);
-  assert.deepEqual(target,{average:1.2,multiPercent:5,peak:6});
-  assert.deepEqual(engine.generate({...p,minMultiPercent:0},3).next().value.target,{...target,multiPercent:0});
-  assert.ok(report.averageClues>=1.2 && report.advancedDensity>=.05 && report.clues>=6);
-  const replay=engine.verify(board,p,{certify:true,trace:true});
-  assert.deepEqual({...replay,trace:[]},report);
-  const [move]=replay.trace;
-  assert.ok(move.positionMinimum && move.sources.length===6);
-  assert.ok(move.safe.length && move.mines.length);
-  const inputs=format.summands(move.inequality);
-  assert.equal(inputs.length,move.sources.length);
-  assert.deepEqual(new Set(move.sources),new Set(board.opening));
-  const cancelled=format.cancellation(inputs.map(input=>input.terms)).cancelled;
-  assert.ok(cancelled.length>0);
-  assert.ok(move.proofs.every(proof=>proof.sources.length===move.sources.length));
 });
 
 
@@ -452,7 +391,6 @@ test('红标批次和移旗可整批撤销，提交后清除对应历史',()=>{
   assert.equal(flags.has(0),false);
   assert.equal(notes.canUndo,false);
 });
-
 
 
 test('选区雷数保留离散取值和负系数，并遵守全局总雷数',()=>{

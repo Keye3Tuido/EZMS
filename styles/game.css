@@ -270,9 +270,7 @@ input, select { background: #fcfcfe; }
 #operationText:not([hidden]) + .operation-round .round-feedback { visibility: hidden; }
 #roundText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :where(#commitMarks) { grid-area: 1 / 2; font-size: 13px; }
-#useCandidate:disabled, #useCandidate:disabled + .start-hint { display: none; }
-/* 开局按钮下方悬浮提示；搜索卡悬浮在棋盘区底部、每项指标一行；底栏保留固定高度，内容变化不推动其他元素。 */
-.start-hint { position: absolute; z-index: 6; inset-block-start: calc(50% + 34px); inset-inline-start: 50%; translate: -50% 0; margin: 0; padding: 2px 10px; border-radius: 999px; background: #ffffffe6; color: var(--muted); font-size: 12px; white-space: nowrap; pointer-events: none; }
+/* 搜索卡悬浮在棋盘区底部、每项指标一行；底栏保留固定高度，内容变化不推动其他元素。 */
 #status { min-inline-size: 0; white-space: pre-line; }
 #gameViewport:not(.mobile-proof-split) .board-footer { min-block-size: 54px; }
 .search-card { position: absolute; z-index: 7; inset-inline-start: 12px; inset-block-end: calc(100% + 8px); inline-size: min(calc(100% - 24px), 24em); max-block-size: calc(var(--stage) / 2 - 44px); overflow: auto; box-shadow: 0 6px 18px #18224526; font-size: 12px; line-height: 1.4; }
@@ -344,23 +342,6 @@ input, select { background: #fcfcfe; }
 /* 棋盘区高度固定为 --stage，搜索、开局与换棋盘尺寸都不改变下方元素的位置。 */
 #gameViewport:not(.mobile-proof-split) .board-stage { block-size: var(--stage); }
 .board-stage > .board-scroll { max-block-size: 100%; }
-.start-candidate {
-  position: absolute;
-  z-index: 6;
-  inset-block-start: 50%;
-  inset-inline-start: 50%;
-  translate: -50% -50%;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 48px;
-  padding: 0 28px;
-  border-radius: 999px;
-  font-size: 17px;
-  font-weight: 750;
-  box-shadow: 0 12px 30px #18224538, 0 2px 8px #1822451f;
-}
-.start-candidate .icon { width: 18px; height: 18px; }
 #verificationStatus { min-height: 1.5em; margin: 0; font-size: 13px; }
 .edit-tools > .mode-switch { align-self: start; }
 .editor-shortcuts {

@@ -8,18 +8,17 @@ function makeGenerationView({$,fields}) {
     status.dataset.tone=tone;
   }
 
-  function showSearchControls(searching,candidate) {
+  function showSearchControls(searching) {
     const cancel=$('cancel');
     cancel.classList.toggle('is-inactive',!searching);
     cancel.setAttribute('aria-hidden',String(!searching));
     cancel.disabled=!searching;
-    $('useCandidate').disabled=!candidate;
   }
 
-  function controls({searching,busy,auto,candidate}) {
+  function controls({searching,busy,auto}) {
     for(const id of fields) $(id).disabled=searching;
     $('generate').disabled=searching || busy && !auto;
-    showSearchControls(searching,candidate);
+    showSearchControls(searching);
   }
   function showMode(editing) { $('settings').hidden=editing; }
 

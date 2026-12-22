@@ -92,9 +92,7 @@ function makeInferenceHiding(deps) {
     const original=new Set(board.hidden), options={certify:true};
     const baseline=verify(board,p,options);
     if(baseline.status!=='passed' || !baseline.steps) return {board,report:baseline};
-    const rounds=r=>new Set((r.stepFacts??[]).map(f=>f.round)).size;
-    const floorSteps=baseline.steps, floorRounds=rounds(baseline);
-    const q=levelExponent(p), baseAssessment=assess(baseline.stepFacts), baseLevels=baseAssessment.levels(q);
+    const baseAssessment=assess(baseline.stepFacts);
     const r=random((board.seed>>>0)^0x73ac), order=board.bombs.flatMap((mine,v)=>
       !mine && board.clues[v]>0 && !original.has(v)?[v]:[]);
     for(let i=order.length-1;i>0;i--) {const j=r(i+1);[order[i],order[j]]=[order[j],order[i]];}
@@ -109,9 +107,8 @@ function makeInferenceHiding(deps) {
       used++;
       const hidden=new Set([...result.board.hidden??[],...cells]);
       const changed={...board,hidden}, report=verify(changed,p,options);
-      const valid=report.status==='passed' && report.steps>=floorSteps && rounds(report)>=floorRounds &&
-        report.averageClues>=baseline.averageClues && report.advancedDensity>=baseline.advancedDensity && report.clues>=baseline.clues &&
-        compareLevels(assess(report.stepFacts).levels(q),baseLevels)>=0 &&
+      // 只要求仍然无猜、开局仍最少且推理结构仍符合本档；不再要求各项难度指标不低于删除前。
+      const valid=report.status==='passed' && report.steps>0 && report.openingMinimum!==false &&
         (!p.level || structureScore(assess(report.stepFacts),p.level)>=structureScore(baseAssessment,p.level));
       if(valid && hidden.size>(result.board.hidden?.size??0)) result={board:changed,report};
       if(cells.length===1) return;

@@ -63,24 +63,6 @@
   .board-head:not(:has(#editTools:not([hidden]))) #markHistory.is-inactive { display: none; }
 }
 
-/* 候选出现后，搜索卡片从提示框下方开始，保留原来的滚动空间。 */
-@media (max-width: 760px), (pointer: coarse) and (max-width: 1000px) {
-  .game {
-    --start-hint-offset: 34px;
-    --start-hint-line-height: 1.2rem;
-    --start-hint-padding: 2px;
-  }
-  .start-hint {
-    inset-block-start: calc(50% + var(--start-hint-offset));
-    line-height: var(--start-hint-line-height);
-    padding-block: var(--start-hint-padding);
-  }
-  #gameViewport:not(.mobile-proof-split) .game:has(#useCandidate:not(:disabled)) .search-card {
-    --start-hint-end: calc(var(--start-hint-offset) + var(--start-hint-line-height) + 2 * var(--start-hint-padding));
-    /* 搜索卡片以底栏为定位基准，减去棋盘下半部的高度。 */
-    inset-block: calc(var(--start-hint-end) + 4px - var(--stage) / 2) auto;
-  }
-}
 
 /* 没有鼠标悬停时，「鼠标指向格子后按键」的说明用不上。 */
 @media (hover: none) and (pointer: coarse) {

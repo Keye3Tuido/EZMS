@@ -47,7 +47,6 @@ function makeGenerationRanking(deps) {
     const target=levelTargets(p)??{average:p.minAverage??defaults.minAverage,multiPercent:p.minMultiPercent??defaults.minMultiPercent,
       peak:p.minPeakClues??defaults.minPeakClues};
     const multi=target.multiPercent/100;
-    const fits=report=>report.averageClues>=target.average && report.advancedDensity>=multi && report.clues>=target.peak;
     const exponents=p.level ? levelExponents(p) : null, scores=new WeakMap();
     const sessionPeak=levelPeakTarget(p);
     const score=report=>{
@@ -105,6 +104,9 @@ function makeGenerationRanking(deps) {
     const atLeast=(a,b)=>!b || (exponents ? comparePriority(a,b)<=0 : a.clues>=b.clues);
     // 是否达到本档的推理结构；未设档位时总为真。
     const structured=report=>!exponents || !!report?.stepFacts && score(report).structure===0;
+    // 成功条件：整局无猜（调用方已按认证通过筛选）、开局线索最少、推理结构符合本档。
+    // 平均线索、多线索占比与峰值只用于显示和同档候选比较，不作为生成门槛。
+    const fits=report=>report?.openingMinimum===true && structured(report);
     return {target,fits,compare,compareClosest,compareCandidates,primary,atLeast,structured};
   }
 
@@ -121,8 +123,8 @@ function makeGenerationRanking(deps) {
     // 大棋盘的单轮搜索通常更耗时，因此更早增加搜索路数。
     const roundsPerSeed=area<=64 ? 32 : area<=256 ? 16 : 8;
     const lanesAt=rounds=>Math.min(limit,initial+Math.floor(rounds/roundsPerSeed));
-    // 设有难度档时持续搜索，线程找到达标局后换新种子继续，由玩家决定何时开局。
-    return {initial,limit,lanesAt,continuous:!!p.level};
+    // 各档都在首个成功棋局处结束，不再持续搜索候选。
+    return {initial,limit,lanesAt,continuous:false};
   }
 
   return {compareOpening,standardDifficulty,difficultyDefaults,usesLargeTopology,levelExponents,levelTargets,generationRanking,generationSchedule};

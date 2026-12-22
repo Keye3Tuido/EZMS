@@ -324,43 +324,6 @@ test("浏览器实测（12/12）：zoom-and-mobile",{skip,timeout:150000},t=>wit
     assert.equal(await page('boardClicks'),1,'7px 以内的移动仍算点击');
   });
 
-  await t.test('生成中同尺寸候选替换时棋盘不重播载入动画',async()=>{
-    await loadGame(undefined,()=>size(960,720));
-    await page("q('width').value=8;q('height').value=8;q('generate').click()");
-    await until(()=>page("!q('useCandidate').disabled"),'未出现候选',20000);
-    await page(`window.boardAnimations=0;window.firstCell=q('board').querySelector('[data-cell]');
-      const animate=Element.prototype.animate;
-      q('board').animate=function(...args) {boardAnimations++;return animate.apply(this,args);};`);
-    await until(()=>page("q('board').querySelector('[data-cell]')!==firstCell"),'候选未更新',20000);
-    assert.equal(await page('boardAnimations'),0,'候选替换不应让棋盘跳动');
-    await page("q('cancel').click()");
-  });
-
-  await t.test('矮屏搜索候选时难度提示完整可见，且不挡住开局按钮和搜索卡片',async()=>{
-    await send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:5});
-    try {
-      await loadGame(undefined,()=>phoneSize(320,568));
-      await page("Object.defineProperty(navigator,'hardwareConcurrency',{value:2}); q('width').value=8; q('height').value=8; q('generate').click()");
-      await until(()=>page("!q('useCandidate').disabled && !q('searchCard').hidden && q('status').textContent.includes('当前最难')"),'未出现候选和搜索进度',20000);
-      const layout=await page(`(() => {
-        const hint=q('candidateHint'), button=q('useCandidate');
-        hint.scrollIntoView({block:'center'});
-        const bounds=element=>element.getBoundingClientRect();
-        const hintBox=bounds(hint), buttonBox=bounds(button), cardBox=bounds(q('searchCard'));
-        const text=document.createRange(); text.selectNodeContents(hint);
-        const {left,right,top,bottom}=text.getBoundingClientRect();
-        return {text:hint.textContent, readable:right>left && bottom>top && left>=0 && right<=innerWidth && top>=0 && bottom<=innerHeight,
-          cardBelowHint:cardBox.top>=hintBox.bottom, hintBelowButton:hintBox.top>=buttonBox.bottom,
-          buttonExposed:document.elementFromPoint(buttonBox.x+buttonBox.width/2,buttonBox.y+buttonBox.height/2)?.closest('button')===button};
-      })()`);
-      assert.deepEqual(layout,{text:'搜索越久，棋局难度可能越高',readable:true,cardBelowHint:true,hintBelowButton:true,buttonExposed:true});
-      await page("q('useCandidate').click()");
-      assert.equal(await page("getComputedStyle(q('candidateHint')).display"),'none','开局后应隐藏提示');
-    } finally {
-      await send('Emulation.setTouchEmulationEnabled',{enabled:false});
-    }
-  });
-
   await t.test('窄屏游戏完整显示两位数及更长的总雷数和棋盘规格',async()=>{
     await send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:5});
     try {

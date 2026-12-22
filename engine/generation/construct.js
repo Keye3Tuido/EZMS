@@ -3,38 +3,7 @@
 // 布雷构造：按开局补全雷图，生成形状化补全，并在认证后局部改进。
 function makeGenerationConstruct(deps) {
   const {range,random,candidate,reveal,opening,equivalentGroups,constraints,classifyRows,analyze,minimizeMove,openingProof,batchMove}=deps;
-  const {transferCounts,hint,certificateLayer}=deps;
-
-  // 整轮评分：按公开提示逐步打开本轮全部可证格，实测平均线索与多线索步。
-  // 任一步需要高层证书、超出预算或无法完成本轮时返回负分。
-  function measureRound(config,view,known,ns) {
-    const context=constraints(config,view,known,ns), judged=classifyRows(view,context,24000,true);
-    if(judged.status!=='complete') return -30;
-    const witness=transferCounts(view,context,120000,'witness');
-    if(witness.status!=='complete' || !witness.bombs) return -30;
-    const mine=Array.from(witness.bombs,Boolean);
-    for(const v of known) mine[v]=true;
-    const targets=new Map(context.unknown.filter(v=>judged.state[v]==='safe' || judged.state[v]==='mine').map(v=>[v,judged.state[v]]));
-    const confirmed=new Map();
-    let sum=0,multi=0,count=0;
-    while(confirmed.size<targets.size && count<48) {
-      const answer=hint(config,view,known,new Set(known),{confirmed,partialBatch:true,minimumBudget:16000,ns});
-      const move=answer?.move;
-      if(!move) return -20;
-      const safeKnown=new Set([...confirmed].filter(([,kind])=>kind==='safe').map(([v])=>v));
-      const rows=constraints(config,view,new Set(answer.marks??known),ns,safeKnown).rows.filter(row=>move.sources.includes(row.source));
-      for(const [cells,value] of [[move.safe,0],[move.mines,1]]) for(const v of (cells??[]).slice(0,1))
-        if(certificateLayer(rows,v,value,u=>Number(mine[u]),{cap:24000})!==0) return -40;
-      let fresh=0;
-      for(const [cells,kind] of [[move.safe,'safe'],[move.mines,'mine']]) for(const v of cells??[])
-        if(targets.get(v)===kind && !confirmed.has(v)) {confirmed.set(v,kind);fresh++;}
-      if(!fresh) return -20;
-      sum+=move.sources.length;multi+=Number(move.sources.length>=3);count++;
-    }
-    if(!count || confirmed.size!==targets.size) return -20;
-    return (sum-1.5*count)+4*(multi-.08*count);
-  }
-
+  const {measureRound}=deps; // 整轮评分来自 round-quality.js
   function construct(p,seed,ns,mines,openingSeed,continuation,hard,options={}) {
     let furthest;
     const observe=state=>{if(!furthest || state.opened>furthest.opened) furthest=state;};
@@ -141,7 +110,7 @@ function makeGenerationConstruct(deps) {
     const {givens}=openingSeed;
     let {map,view:visible}=continuation??openingSeed, marks=new Set(continuation?.marks);
     const frozen=roundCsp?new Set(range(n).filter(v=>openingSeed.map[v]>=0)):new Set();
-    if(simple && !visible) {
+    if((simple || roundCsp) && !visible) {
       if(!map || !givens?.length || givens.some(v=>map[v]!==0 || ns[v].some(u=>map[u]<0))) return null;
       visible=Array(n).fill(-1);
       for(const v of givens) visible[v]=number(map,v);
@@ -470,8 +439,7 @@ function makeGenerationConstruct(deps) {
     yield* shapedCompletions(p,ns,mines,start,seed,2);
   }
 
-  // 大盘普通档用整轮 CSP 补全余区：单次更慢，但实测平均线索与多线索占比明显更高。
-  // 整轮评分在不同种子上有好有坏，按种子奇偶交替开启；其他档位和小盘保持简单补全。
+  // 大盘普通档用整轮 CSP 补全余区，整轮评分按种子奇偶交替；其他档位和小盘保持简单补全。
   function completionOptions(p,seed) {
     if(p.level==='normal' && p.w*p.h>=2500) return {roundCsp:true,roundQuality:(seed&1)===1};
     return {simple:true,fastSimple:p.level&&p.w*p.h>=2500};

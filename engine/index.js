@@ -26,7 +26,7 @@ function minesEngineWorkerSource() {
   return [makeMinesBoard,makeSelectionTotals,makeConstraintRows,makeConstraintTransfer,makeConstraintTree,makeConstraintComponents,makeConstraintSearch,makeMinesConstraints,makeMinesShortestProof,makeProofTechniques,
     makeInferenceCertificate,makeInferenceAnalysis,makeInferencePieces,makeInferenceMinimum,makeInferenceHint,makeInferenceVerify,makeInferencePlayable,makeInferenceHiding,makeMinesInference,
     makeClueGrowth,makeCompactCancellation,makeMinesDifficulty,makeCoreLibrary,
-    makeGenerationTopology,makeGenerationGrowth,makeGenerationConstruct,makeGenerationIslands,makeGenerationSeams,makeGenerationDense,makeGenerationSplice,makeGenerationContinuation,makeGenerationRanking,makeGenerationSession,makeGenerationSearch,makeMinesGeneration,makeMinesEngine].map(factory=>factory.toString()).join('\n')+
+    makeGenerationTopology,makeGenerationGrowth,makeGenerationRoundQuality,makeGenerationConstruct,makeGenerationIslands,makeGenerationSeams,makeGenerationDense,makeGenerationSplice,makeGenerationContinuation,makeGenerationRanking,makeGenerationSession,makeGenerationSearch,makeMinesGeneration,makeMinesEngine].map(factory=>factory.toString()).join('\n')+
     `\nconst junctionTable=${JSON.stringify(typeof junctionTable!=='undefined'?junctionTable:[])};`+
     `\nconst coreBlocks=${JSON.stringify(typeof coreBlocks!=='undefined'?coreBlocks:[])};`;
 }

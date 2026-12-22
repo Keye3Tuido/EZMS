@@ -48,7 +48,7 @@
     $('board').setAttribute('aria-busy',String(busy));
     // 搜索中和预览候选时棋盘灰白，表示不可游玩。
     $('board').classList.toggle('inactive',searching || !!game?.preview);
-    generationView.controls({searching,busy,auto,candidate:generation.candidate});
+    generationView.controls({searching,busy,auto});
     editorView.controls({game,editing,locked,hasParkedGame:!!editorModel.parkedGame,draftMinesValid,draftTotals});
     seedView.controls({game,locked,draftMinesValid,draftTotals});
     gameView.controls({game,editing,searching,busy,auto});

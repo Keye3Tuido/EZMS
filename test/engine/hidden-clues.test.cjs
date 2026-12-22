@@ -62,31 +62,7 @@ test('问号数量不参与难度排序，达标与未达标候选均相同',()=
   }
 });
 
-test('生成线程对候选和成品通用准备问号，保留连接问号且缓存',async()=>{
-  const code=require('../../features/generation/search-worker');
-  const vm=require('node:vm'), sent=[];
-  const b={hidden:new Set([3]),bombs:[false,false,false,false]};
-  const candidate={board:b,report:{status:'passed'}}, result={...candidate,tried:2};
-  let calls=0;
-  const context={postMessage:data=>sent.push(data),performance:{now:()=>1000},setTimeout,
-    makeMinesEngine:()=>({prepareQuestions(board){calls++;return {board,report:{status:'passed'}};},
-      dualSharedOpening(){return null;},generationRanking(){return {target:{}};},verify(){return {status:'stuck'};},
-      *generate(p,seed,progress){progress({candidate,tried:1});yield result;}})};
-  vm.createContext(context);
-  vm.runInContext(code,context);
-  await context.onmessage({data:{p:{w:2,h:2},seed:1}});
-  await new Promise(resolve=>setTimeout(resolve,0));
-  assert.equal(sent.length,4);
-  assert.equal(calls,1);
-  assert.equal(sent[0].candidate.board,b);
-  assert.equal(sent[1].result.board,b);
-  assert.deepEqual([...sent[1].result.board.hidden],[3]);
-  assert.equal(sent[2].question.board,b);
-  assert.equal(sent[3].question.board,b);
-});
-
-
-test('通用问号不增加开局格，保留零格，且实际难度及推进过程不下降',()=>{
+test('通用问号不增加开局格，保留零格与雷位，结构仍合档',()=>{
   const p={w:8,h:8,level:'normal'};
   let source;for(const r of engine.generate(p,1)) if(r.board){source=r.board;break;}
   const before=engine.verify(source,p,{certify:true});
@@ -94,13 +70,9 @@ test('通用问号不增加开局格，保留零格，且实际难度及推进�
   assert.equal(result.report.status,'passed');
   assert.deepEqual(result.board.opening,source.opening);
   assert.deepEqual(result.board.bombs,source.bombs);
-  assert.ok(result.report.steps>=before.steps);
-  const rounds=r=>new Set(r.stepFacts.map(f=>f.round)).size;
-  assert.ok(rounds(result.report)>=rounds(before));
+  assert.equal(result.report.openingMinimum,true);
   for(const v of result.board.hidden??[]) assert.ok(source.clues[v]>0);
-  const a=engine.assessDifficulty(before.stepFacts).levels(1),b=engine.assessDifficulty(result.report.stepFacts).levels(1);
-  const first=[2,1,0].find(i=>Math.abs(b[i]-a[i])>1e-9);
-  assert.ok(first===undefined || b[first]>a[first]);
+  assert.equal(engine.structureScore(engine.assessDifficulty(result.report.stepFacts),'normal'),0);
 });
 
 test('隐藏零格不能改变真实零格统计，也不按零格比例拒绝难度达标局',()=>{
@@ -109,7 +81,7 @@ test('隐藏零格不能改变真实零格统计，也不按零格比例拒绝�
   const a=engine.verify(b,{w:16,h:16},{certify:true});
   assert.equal(a.zeroShare,1);
   const rank=engine.generationRanking({w:16,h:16,minAverage:1,minMultiPercent:0,minPeakClues:1});
-  assert.ok(rank.fits({averageClues:1,advancedDensity:0,clues:1,zeroShare:1}));
+  assert.ok(rank.fits({averageClues:1,advancedDensity:0,clues:1,zeroShare:1,openingMinimum:true}));
 });
 
 test('删线索回放同轮批量开格只复制一次轮前状态',()=>{
@@ -137,19 +109,6 @@ test('问号准备累积独立有效删线索分组，每次仍完整认证',()=
   assert.equal(result.board.hidden.size,3,'不止保留最大单个分组，应累积多组合法删法');
   assert.ok(checked.some(hidden=>hidden.length===3));
   assert.equal(result.report.status,'passed');
-});
-
-test('问号准备不能以分层汇总上升抵消平均线索或多线索占比下降',()=>{
-  const make=require('../../engine/inference/hiding');
-  const b={w:2,h:1,ns:[[1],[0]],bombs:[false,false],clues:[1,1],mines:0,opening:[0],seed:1};
-  const base={status:'passed',steps:2,averageClues:2,advancedDensity:.5,clues:3,stepFacts:[{round:0}]};
-  for(const changed of [{averageClues:1.9},{advancedDensity:.4},{clues:2}]) {
-    const api=make({random:()=>()=>0,opening:()=>[1,-1],reveal:(b,v,i)=>{v[i]=1;return 1;},
-      constraints:()=>({unknown:[1]}),classifyRows:()=>({status:'complete',state:['open','safe']}),
-      verify:board=>({...base,...(board.hidden?.size?changed:{})}),
-      assess:()=>({levels:()=>[1,0,0]}),compareLevels:()=>1,levelExponent:()=>1});
-    assert.equal(api.prepareQuestions(b,{}).board,b);
-  }
 });
 
 test('恢复一个问号、隐藏两个相邻数字：只接受不降低任何下限且严格改进的认证棋盘',{timeout:180000},()=>{
@@ -211,98 +170,4 @@ test('问号交换的接受规则：降低步数的候选被拒绝，严格改�
   assert.equal(out.report.averageClues,1.2);
   // 候选与原棋盘持平：不算改进。
   assert.equal(run(()=>({})),undefined);
-});
-
-test('Worker 只在交出最终结果前打磨一次，打磨失败或未认证时保留原问号结果',async()=>{
-  const code=require('../../features/generation/search-worker');
-  const vm=require('node:vm');
-  const run=async polish=>{
-    const sent=[],b={hidden:new Set([3]),bombs:[false,false,false,false]},polished={hidden:new Set([1,2]),bombs:b.bombs};
-    const candidate={board:b,report:{status:'passed'}},result={...candidate,tried:2};
-    let calls=0;
-    const context={postMessage:data=>sent.push(data),performance:{now:()=>1000},setTimeout,
-      makeMinesEngine:()=>({prepareQuestions(board){return {board,report:{status:'passed'}};},
-        polishCandidate(p,board,options){calls++;assert.ok(options.swapTrials>0 && options.exchangeLimit>0);return polish(board,polished);},
-        dualSharedOpening(){return null;},generationRanking(){return {target:{}};},verify(){return {status:'stuck'};},
-        *generate(p,seed,progress){progress({candidate,tried:1});yield result;}})};
-    vm.createContext(context);vm.runInContext(code,context);
-    await context.onmessage({data:{p:{w:2,h:2},seed:1}});
-    await new Promise(resolve=>setTimeout(resolve,0));
-    return {sent,calls,b,polished};
-  };
-  const good=await run((board,polished)=>({board:polished,report:{status:'passed',averageClues:1.6}}));
-  assert.equal(good.calls,1,'进度候选不打磨，最终结果打磨一次');
-  const final=good.sent.find(m=>m.final);
-  assert.equal(final.question.board,good.polished);
-  assert.equal(final.question.report.averageClues,1.6);
-  const bad=await run(()=>({report:{status:'stuck'}}));
-  assert.equal(bad.sent.find(m=>m.final).question.board,bad.b);
-});
-
-test('持续搜索档位：最终结果持续打磨，每次改进都作为候选交出，连续无改进后交出结果',async()=>{
-  const code=require('../../features/generation/search-worker');
-  const vm=require('node:vm'),sent=[];
-  const b={hidden:new Set([3]),bombs:[false,false,false,false]};
-  const candidate={board:b,report:{status:'passed',averageClues:1}},result={...candidate,tried:2};
-  let calls=0;const seeds=new Set();
-  const context={postMessage:data=>sent.push(data),performance:{now:()=>1000},setTimeout,
-    makeMinesEngine:()=>({prepareQuestions(board){return {board,report:{status:'passed',averageClues:1}};},
-      polishCandidate(p,board,options){calls++;seeds.add(options.seed);
-        // 前两次各改进一次，之后不再改进。
-        if(calls<=2) return {board:{hidden:new Set([calls]),bombs:board.bombs},report:{status:'passed',averageClues:1+calls/10}};
-        return {board,report:{status:'passed',averageClues:1.2}};},
-      dualSharedOpening(){return null;},generationRanking(){return {target:{},fits:r=>r.averageClues>=1.5};},verify(){return {status:'stuck'};},
-      *generate(p,seed,progress){progress({candidate,tried:1});yield result;}})};
-  vm.createContext(context);vm.runInContext(code,context);
-  await context.onmessage({data:{p:{w:2,h:2,level:'normal'},seed:1}});
-  await new Promise(resolve=>setTimeout(resolve,0));
-  assert.equal(calls,5,'两次改进后再连续三次无改进才停');
-  assert.equal(seeds.size,5,'每轮换种子');
-  const improved=sent.filter(m=>m.question && !m.final && m.question.report.averageClues>1);
-  assert.deepEqual(improved.map(m=>m.question.report.averageClues),[1.1,1.2]);
-  const final=sent.find(m=>m.result);
-  assert.equal(final.result.report.averageClues,1.2);
-  assert.deepEqual([...final.result.board.hidden],[2]);
-});
-
-test('持续打磨达标即停，不再继续耗时',async()=>{
-  const code=require('../../features/generation/search-worker');
-  const vm=require('node:vm'),sent=[];
-  const b={hidden:new Set([3]),bombs:[false]};
-  const result={board:b,report:{status:'passed',averageClues:1},tried:1};
-  let calls=0;
-  const context={postMessage:data=>sent.push(data),performance:{now:()=>1000},setTimeout,
-    makeMinesEngine:()=>({prepareQuestions(board){return {board,report:{status:'passed',averageClues:1}};},
-      polishCandidate(p,board){calls++;return {board:{hidden:new Set(),bombs:board.bombs},report:{status:'passed',averageClues:1.6}};},
-      dualSharedOpening(){return null;},generationRanking(){return {target:{},fits:r=>r.averageClues>=1.5};},verify(){return {status:'stuck'};},
-      *generate(){yield result;}})};
-  vm.createContext(context);vm.runInContext(code,context);
-  await context.onmessage({data:{p:{w:2,h:2,level:'normal'},seed:1}});
-  await new Promise(resolve=>setTimeout(resolve,0));
-  assert.equal(calls,1);
-  assert.equal(sent.find(m=>m.result).result.report.averageClues,1.6);
-});
-
-test('搜索中：轮次之间打磨当前最好候选，改进即交出；新的更好候选替换打磨对象；连续三次无改进后暂停',async()=>{
-  const code=require('../../features/generation/search-worker');
-  const vm=require('node:vm'),sent=[];
-  const mk=(id,avg)=>({board:{id,hidden:new Set(),bombs:[false]},report:{status:'passed',averageClues:avg,advancedDensity:0}});
-  const first=mk('a',1),second=mk('b',1.3);
-  const polished=[];
-  const context={postMessage:data=>sent.push(data),performance:{now:()=>1000},setTimeout,
-    makeMinesEngine:()=>({prepareQuestions(board){return {board,report:board.id==='b'?second.report:first.report};},
-      polishCandidate(p,board,options){polished.push(board.id);assert.equal(options.rounds,1);
-        if(board.id==='a' && polished.filter(x=>x==='a').length===1) return {board:{id:'a2',hidden:new Set(),bombs:[false]},report:{status:'passed',averageClues:1.1,advancedDensity:0}};
-        return {board,report:{status:'passed',averageClues:board.id==='b'?1.3:1.1,advancedDensity:0}};},
-      dualSharedOpening(){return null;},generationRanking(){return {target:{},fits:r=>r.averageClues>=1.5};},verify(){return {status:'stuck'};},
-      *generate(p,seed,progress){progress({candidate:first,tried:1});yield {tried:1};yield {tried:2};
-        progress({candidate:second,tried:3});for(let i=0;i<6;i++) yield {tried:4+i};}})};
-  vm.createContext(context);vm.runInContext(code,context);
-  await context.onmessage({data:{p:{w:2,h:2,level:'normal'},seed:1}});
-  await new Promise(resolve=>setTimeout(resolve,0));
-  assert.deepEqual(polished.slice(0,2),['a','a2'],'先打磨首个候选，再接着打磨改进后的棋盘');
-  assert.ok(polished.includes('b'),'更好的候选出现后改为打磨它');
-  assert.equal(polished.filter(x=>x==='b').length,3,'对同一候选连续三次无改进后暂停');
-  const improved=sent.filter(m=>m.question && !m.final && m.question.board.id==='a2');
-  assert.equal(improved.length,1);assert.equal(improved[0].question.report.averageClues,1.1);
 });

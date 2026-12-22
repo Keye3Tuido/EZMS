@@ -2,62 +2,6 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const {engine,positionSeeds,search,wideFixture}=require('./helpers.cjs');
 
-test('10×10 密排搜索保留峰值 30 的认证候选，同时继续搜索原目标', () => {
-  const p={w:10,h:10,minPeakClues:40,minAverage:3,minMultiPercent:30};
-  const updates=[];
-  const generator=engine.generate(p,2,progress=>updates.push(progress),{originalTarget:true});
-  let progress;
-  for(let round=0;round<20;round++) {
-    progress=generator.next().value;
-    assert.equal(progress.target.peak,p.minPeakClues);
-    if(progress.candidate?.report.clues>=30) break;
-  }
-  assert.equal(progress.board,undefined);
-  const {board,report}=progress.candidate;
-  assert.equal(report.clues,30);
-  assert.equal(report.openingMinimum,true);
-  assert.deepEqual(engine.verify(board,p,{certify:true}),report);
-  const {compareClosest}=engine.generationRanking(p);
-  for(let i=1;i<updates.length;i++) {
-    assert.ok(compareClosest(updates[i].candidate.report,updates[i-1].candidate.report)<0);
-  }
-  const next=generator.next().value;
-  assert.equal(next.target.peak,p.minPeakClues);
-  assert.ok(next.candidate.report.clues>=30);
-});
-
-
-test('峰值已达标时，搜索会发布同峰值且多线索步骤占比更高的候选', () => {
-  const p={w:10,h:10,minPeakClues:30,minAverage:1,minMultiPercent:30};
-  const updates=[];
-  const rounds=engine.generate(p,2,progress=>{
-    if(progress.closest.peak===p.minPeakClues) updates.push(progress.candidate);
-  },{originalTarget:true});
-  const improved=()=>updates.length>=2 && updates.at(-1).report.advancedDensity>updates[0].report.advancedDensity;
-  for(let i=0;i<50 && !improved();i++) assert.equal(rounds.next().value.board,undefined);
-  assert.ok(improved(),'缺少同峰值且多线索步骤占比更高的候选');
-  for(const {board,report} of [updates[0],updates.at(-1)]) assert.deepEqual(engine.verify(board,p,{certify:true}),report);
-});
-
-
-test('原目标高峰值搜索同时保留已认证的中间档候选', () => {
-  const cases=[[16,2,undefined,12],[18,1,20,9]];
-  for(const [peak,seed,mines,expected] of cases) {
-    const p={w:8,h:8,mines,minPeakClues:peak,minAverage:1,minMultiPercent:0};
-    const rounds=engine.generate(p,seed,undefined,{originalTarget:true});
-    let best;
-    for(let round=0;round<25;round++) {
-      const result=rounds.next().value;
-      assert.equal(result.target.peak,peak);
-      best=result.board ? result : result.candidate;
-      if(result.board) break;
-    }
-    assert.ok(best?.report.clues>=expected,`目标 ${peak} 的最佳候选峰值为 ${best?.report.clues}`);
-    assert.deepEqual(engine.verify(best.board,p,{certify:true}),best.report);
-  }
-});
-
-
 test('高峰值搜索采用通过认证的十五线索生长棋局', () => {
   const p={w:20,h:20,minAverage:1,minMultiPercent:0,minPeakClues:15};
   const generator=engine.generate(p,2);
@@ -99,95 +43,6 @@ test('20×20 的十五线索混合图开局，去掉任何一条后都没有固�
     assert.equal(weakened.status,'complete');
     assert.ok(weakened.state.every(state=>state!=='safe' && state!=='mine'));
   }
-});
-
-
-test('高峰值生成续接困难回合，新揭示的数字使原本不确定的格可推导', () => {
-  const p={w:20,h:20,minPeakClues:15,minAverage:2,minMultiPercent:30};
-  const candidates=[];
-  const generator=engine.generate(p,1,({candidate})=>candidates.push(candidate),{originalTarget:true});
-  for(let round=0;round<4;round++) generator.next();
-  const linked=candidates.find(({board,report},i)=>candidates.slice(0,i).some(earlier=>
-    report.clues>=p.minPeakClues && report.clues===earlier.report.clues &&
-    report.advancedDensity>earlier.report.advancedDensity && board.mines===earlier.board.mines &&
-    engine.opening(board).join()===engine.opening(earlier.board).join()));
-  assert.ok(linked);
-  const {board}=linked, rounds=[];
-  const {trace,...report}=engine.verify(board,p,{certify:true,trace:true,observeRound:(visible,flags,state)=>{
-    rounds.push({visible:visible.slice(),flags:new Set(flags),state});
-  }});
-  assert.deepEqual({...report,trace:[]},linked.report);
-  let round=0, dependencyFound=false;
-  for(const move of trace) {
-    if(round && move.sources.length>=3) for(const target of move.safe) {
-      if(rounds[round-1].state[target]!=='either') continue;
-      for(const source of move.sources) {
-        if(source<0 || rounds[round-1].visible[source]>=0) continue;
-        const {visible,flags}=rounds[round], without=visible.slice();
-        without[source]=-1;
-        const weakened=engine.transfer(board,without,{knownSafe:new Set([source]),proven:flags});
-        if(weakened.status==='complete' && weakened.state[target]==='either') dependencyFound=true;
-      }
-    }
-    if(move.commit) round++;
-  }
-  assert.ok(dependencyFound);
-});
-
-
-test('随机生长的分叉和闭环可在首步之后达到十五条必要线索', () => {
-  const p={w:20,h:20,minPeakClues:15,minAverage:1,minMultiPercent:0};
-  const origins=new Set();
-  let multiple=0;
-  for(const seed of [1,20,26]) {
-    const run=engine.generate(p,seed,undefined,{originalTarget:true});
-    let result;
-    for(let i=0;i<4 && !result?.board;i++) result=run.next().value;
-    assert.equal(result.route,'junction-transfer');
-    const {board}=result;
-    const report=engine.verify(board,p,{certify:true,trace:true});
-    assert.equal(report.status,'passed');
-    assert.ok(engine.generationRanking(p).fits(report));
-    assert.ok(report.openingClues<report.clues);
-    origins.add(board.first);
-
-    const base={...board,opening:board.opening.slice(0,15)};
-    const baseReport=engine.verify(base,p,{certify:true,trace:true});
-    assert.equal(baseReport.status,'passed');
-    const {sources,positionMinimum}=baseReport.trace[0];
-    assert.deepEqual(new Set(sources),new Set(base.opening));
-    assert.ok(positionMinimum);
-    for(const v of sources) {
-      const visible=engine.opening(base);
-      visible[v]=-1;
-      const weakened=engine.transfer(board,visible,{knownSafe:new Set([v])});
-      assert.equal(weakened.status,'complete');
-      assert.ok(weakened.state.every(state=>state!=='mine' && state!=='safe'),`种子 ${seed} 去掉线索 ${v}`);
-    }
-
-    const opened=new Set(board.opening), groups=new Map(), links=new Map(board.opening.map(v=>[v,new Set()]));
-    for(const [cell,row] of board.ns.entries()) {
-      if(opened.has(cell)) continue;
-      const owners=row.filter(v=>opened.has(v));
-      if(owners.length<2) continue;
-      for(const a of owners) for(const b of owners) if(a!==b) links.get(a).add(b);
-      if(owners.length===3 && owners.some(v=>!base.opening.includes(v))) {
-        const key=owners.join(',');
-        groups.set(key,(groups.get(key)??0)+1);
-      }
-    }
-    const reached=new Set([board.first]);
-    for(const v of reached) for(const u of links.get(v)) reached.add(u);
-    assert.equal(reached.size,opened.size);
-    const degrees=[...links.values()].map(neighbors=>neighbors.size);
-    assert.ok(degrees.reduce((sum,n)=>sum+n,0)/2>=opened.size);
-    assert.ok(degrees.some(n=>n>=3));
-    const intersections=[...groups.values()].filter(count=>count>=2).length;
-    assert.ok(intersections>=1);
-    multiple+=Number(intersections>=2);
-  }
-  assert.equal(origins.size,3);
-  assert.ok(multiple>=2);
 });
 
 
@@ -338,7 +193,6 @@ test('可行的 7×7 数字草稿可在默认预算内生成完整雷图', () =>
     assert.equal(board.clues[v],value);
   }
 });
-
 
 
 test('7×7 数字草稿的最少线索验证能给出第一步并完成首轮确认', () => {
