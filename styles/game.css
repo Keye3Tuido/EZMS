@@ -274,6 +274,8 @@ input, select { background: #fcfcfe; }
 #status { min-inline-size: 0; white-space: pre-line; }
 #gameViewport:not(.mobile-proof-split) .board-footer { min-block-size: 54px; }
 .search-card { position: absolute; z-index: 7; inset-inline-start: 12px; inset-block-end: calc(100% + 8px); inline-size: min(calc(100% - 24px), 24em); max-block-size: calc(var(--stage) / 2 - 44px); overflow: auto; box-shadow: 0 6px 18px #18224526; font-size: 12px; line-height: 1.4; }
+.search-card { transition: opacity .6s ease; }
+.search-card.fading { opacity: 0; pointer-events: none; }
 .mobile-proof-split .search-card { position: static; inline-size: auto; max-block-size: none; box-shadow: none; }
 .selection-readout { margin: 0; font: 600 13px/1.45 ui-monospace, Consolas, monospace; }
 .selection-readout > div { display: grid; grid-template-columns: 2.25em minmax(0,1fr); gap: 4px; padding-block: 1px; }
